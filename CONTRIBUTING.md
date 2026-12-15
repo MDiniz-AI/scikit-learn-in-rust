@@ -22,6 +22,7 @@ Install [elan](https://github.com/leanprover/elan) for the pinned Lean proofs.
 cargo fmt --all --check
 cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo test --locked --example prequential_lesson
 cargo test --locked --features full,serde
 cargo test --locked -p sklearn-cli
 cargo test --locked -p sklearn-bench
@@ -46,9 +47,29 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
+uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+uv run --no-project pytest -q tests
+uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
 ```
+
+### How CI chooses checks
+
+[Test](.github/workflows/ci.yml) checks the PR merge tree. The
+[planner](.github/ci.py) narrows checks only for recognized Python, guide,
+notebook and proof changes. Exports, shared inputs, uncertain diffs and
+pushes to `main` get the full set. The required `rust` check verifies every
+planned result. Run `python3 .github/test_ci.py` and `actionlint` when
+changing routing. Playbook deployment requires a successful run on the
+current `main` commit.
+
+Changes to SVM, seed handling and model selection also run focused reference
+tests, for example `cargo xtask reference svm_reference`.
+[Extended checks](.github/workflows/extended.yml) run the full reference
+suite, a Python 3.10 NumPy-only wheel check and macOS ARM64 parity nightly.
+Sunday and manual runs also audit dependencies and save timing, memory and
+quality reports for 30 days. Compare like-for-like workloads; shared-runner
+timings are observations, not pass criteria. External datasets stay opt-in.
 
 ## Bounded input regressions
 

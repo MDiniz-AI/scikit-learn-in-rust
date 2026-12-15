@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
+      references: ${{ steps.select.outputs.references }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,6 +131,15 @@ jobs:
       - run: cargo test --locked -p sklearn-bench
       - run: cargo run --release --locked --example stream
       - run: cargo test --locked -p xtask --test benchmarks -- --ignored
+      - name: Compare affected solvers with pinned scikit-learn
+        if: needs.plan.outputs.references != ''
+        env:
+          REFERENCES: ${{ needs.plan.outputs.references }}
+        run: |
+          read -ra suites <<< "$REFERENCES"
+          for suite in "${suites[@]}"; do
+            cargo xtask reference "$suite"
+          done
 
   lean:
     needs: plan
