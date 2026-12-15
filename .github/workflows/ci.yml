@@ -16,7 +16,7 @@ concurrency:
 env:
   OPENBLAS_NUM_THREADS: 1
   OMP_NUM_THREADS: 1
-  CARGO_PROFILE_DEV_DEBUG: 0
+  SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   plan:
@@ -28,6 +28,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
+          # Only the planner needs blobs; git diff --name-only uses the trees.
+          sparse-checkout: .github
           persist-credentials: false
       - id: select
         run: python3 .github/ci.py >> "$GITHUB_OUTPUT"
@@ -37,6 +39,8 @@ jobs:
     if: contains(fromJSON(needs.plan.outputs.jobs), 'native')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,7 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.SAVE_CACHE }}
       - run: sudo apt-get update -qq
       - run: sudo apt-get install -y libopenblas-dev
       - run: cargo clippy --workspace --exclude sklearn-rust-python --all-targets --all-features --locked -- -D warnings
@@ -76,10 +80,11 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
         with:
-          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-cache: ${{ env.SAVE_CACHE }}
+      # Keep the release wheel cache independent of the debug test profile.
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.SAVE_CACHE }}
       - if: "!contains(fromJSON(needs.plan.outputs.jobs), 'native')"
         run: cargo xtask reliability
       - run: sudo apt-get update -qq
@@ -98,6 +103,8 @@ jobs:
     if: contains(fromJSON(needs.plan.outputs.jobs), 'benchmarks')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v6
         with:
@@ -108,10 +115,10 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
         with:
-          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-cache: ${{ env.SAVE_CACHE }}
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.SAVE_CACHE }}
       - run: cargo test --locked -p sklearn-bench
       - run: cargo run --release --locked --example stream
       - run: cargo test --locked -p xtask --test benchmarks -- --ignored
@@ -124,6 +131,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          # Cone mode also checks out the root lakefile and toolchain pins.
+          sparse-checkout: proofs
           persist-credentials: false
       - uses: leanprover/lean-action@v1
         with:
