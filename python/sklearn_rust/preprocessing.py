@@ -174,6 +174,13 @@ def _category_key(value):
     return np.nan if isinstance(value, (float, np.floating)) and np.isnan(value) else value
 
 
+def _wide_ids(values):
+    # Include the endpoints: a query of 2**53 + 1 must not match a learned
+    # 2**53 just because both round to the same double.
+    return (values.dtype.kind in "iu" and values.itemsize >= 8 and values.size > 0
+            and (int(values.max()) >= 2**53 or int(values.min()) <= -(2**53)))
+
+
 def _category_codes(x, lookups):
     if x.ndim != 2 or x.shape[1] != len(lookups):
         raise ValueError("Expected one column per vocabulary")
@@ -231,23 +238,40 @@ class TargetEncoder(_Transformer):
     def _fit(self, X, y, training, groups=None):
         raw = np.asarray(X) if hasattr(X, "dtype") else np.asarray(X, dtype=object)
         vocab = tables = categories = None
-        if raw.dtype.kind in "biuf":
+        # Send compact codes, not rounded identifiers, through the f64
+        # binding. Keep the ordinary numeric path for small integer IDs.
+        explicit = not isinstance(self.categories, str)
+        wide = _wide_ids(raw) or (explicit and raw.dtype.kind in "iu"
+                                  and any(_wide_ids(np.asarray(v)) for v in self.categories))
+        if raw.dtype.kind in "biuf" and not wide:
             x = _array(raw)
             if np.isinf(x).any():
                 raise ValueError("Infinite category")
-            if not isinstance(self.categories, str):
+            if explicit:
                 categories = [_array(v).tolist() for v in self.categories]
             elif self.categories != "auto":
                 raise ValueError("Unknown vocabulary option")
         else:
-            vocab, tables = _vocabulary(raw, self.categories)
-            x = _category_codes(raw, tables)
+            objects = np.asarray(raw, dtype=object)
+            vocab, tables = _vocabulary(objects, self.categories)
+            if wide:
+                if any(np.any(v[:-1] >= v[1:]) for v in vocab):
+                    raise ValueError("Expected a sorted, distinct vocabulary per feature")
+                if not explicit:
+                    vocab = [v.astype(raw.dtype) for v in vocab]
+            x = _category_codes(objects, tables)
             categories = [list(range(len(v))) for v in vocab]
         labels = np.asarray(y)
         if labels.ndim != 1:
             raise ValueError("Expected one target per row")
         classes = None
-        if self.target_type != "continuous" and labels.dtype.kind not in "biuf":
+        # A Python list crossing i64::MAX can infer float64 before we ever
+        # see a uint64 array. Recover integer keys from the original list.
+        if (self.target_type != "continuous" and not hasattr(y, "dtype")
+                and labels.dtype.kind == "f" and labels.size and labels.max() >= 2**63
+                and all(isinstance(v, numbers.Integral) for v in y)):
+            labels = np.asarray(y, dtype=object)
+        if self.target_type != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
             classes, labels = np.unique(labels, return_inverse=True)
         shuffle = True if self.shuffle == "deprecated" else self.shuffle
         seed = None if self.random_state == "deprecated" else self.random_state
@@ -295,7 +319,7 @@ class TargetEncoder(_Transformer):
 
 
 class PolynomialFeatures(_Transformer):
-    """Generate polynomial and interaction features."""
+    """Expand monomials into a NumPy array, or CSR for sparse inputs."""
     _sparse_input = True
     _params = ("degree", "interaction_only", "include_bias")
 
@@ -316,9 +340,7 @@ class PolynomialFeatures(_Transformer):
         return self._store(model, x)
 
     def transform(self, X):
-        from scipy.sparse import issparse
-        sparse = issparse(X)
-        return _unpack(self._fitted().transform(_features(X), sparse))
+        return _unpack(self._fitted().transform(_features(X)))
 
 
 def _to_seq_list(y):
@@ -402,19 +424,22 @@ class MultiLabelBinarizer(_Transformer):
     def __init__(self, *, sparse_output=False):
         self.sparse_output = sparse_output
 
-    def fit(self, y):
-        rows = [list(r) for r in y]
-        model = _native.MultiLabelBin(rows)
+    def _fit(self, y, sparse):
+        model, output = _native.MultiLabelBin.fit(y, sparse)
+        z = _unpack(output)
         self.classes_ = np.asarray(model.classes())
         self._model = model
+        return z
+
+    def fit(self, y):
+        self._fit(y, None)
         return self
 
     def transform(self, y):
-        rows = [list(r) for r in y]
-        return _unpack(self._fitted().transform(rows, bool(self.sparse_output)))
+        return _unpack(self._fitted().transform(y, bool(self.sparse_output)))
 
     def fit_transform(self, y):
-        return self.fit(y).transform(y)
+        return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, yt):
         return [tuple(r) for r in self._fitted().inverse(_features(yt))]
