@@ -41,6 +41,7 @@ fn average_path(n: usize) -> f64 {
 pub struct FittedIsolationForest {
     trees: Vec<Tree>,
     width: usize,
+    bootstrap: bool,
     pub max_samples: usize,
     pub offset: f64,
 }
@@ -67,6 +68,17 @@ impl IsolationForest {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<FittedIsolationForest> {
+        self.fit_trees(x, false)
+    }
+
+    /// Sample rows and candidate features with replacement. This preserves
+    /// the Python binding's seeded finite-data results (ferrolearn-tree 0.5).
+    /// Requests for more than the training size are capped at that size.
+    pub fn fit_with_replacement(&self, x: &Matrix) -> Result<FittedIsolationForest> {
+        self.fit_trees(x, true)
+    }
+
+    fn fit_trees(&self, x: &Matrix, bootstrap: bool) -> Result<FittedIsolationForest> {
         check_missing(x, x.ncols())?;
         if self.n_estimators == 0 {
             return Err("n_estimators must be positive");
@@ -77,7 +89,11 @@ impl IsolationForest {
         {
             return Err("contamination must be in (0, 0.5]");
         }
-        let n = self.max_samples.unwrap_or(x.nrows().min(256));
+        let n = match self.max_samples {
+            None => x.nrows().min(256),
+            Some(n) if bootstrap => n.min(x.nrows()),
+            Some(n) => n,
+        };
         if n == 0 || n > x.nrows() {
             return Err("max_samples must be in 1..=n_samples");
         }
@@ -92,21 +108,29 @@ impl IsolationForest {
             .try_reserve_exact(self.n_estimators)
             .map_err(|_| "too many trees")?;
         for _ in 0..self.n_estimators {
-            let mut rows: Vec<_> = (0..x.nrows()).collect();
-            rows.shuffle(&mut rng);
-            rows.truncate(n);
-            trees.push(Tree::fit(x, rows, depth, &mut rng));
+            trees.push(if bootstrap {
+                Tree::bootstrap(x, n, depth, &mut rng)
+            } else {
+                let mut rows: Vec<_> = (0..x.nrows()).collect();
+                rows.shuffle(&mut rng);
+                rows.truncate(n);
+                Tree::fit(x, rows, depth, &mut rng)
+            });
         }
         let mut fit = FittedIsolationForest {
             trees,
             width: x.ncols(),
+            bootstrap,
             max_samples: n,
             offset: -0.5,
         };
         if let Some(c) = self.contamination {
             let mut scores = fit.score_samples(x)?.to_vec();
             scores.sort_by(f64::total_cmp);
-            let pos = c * (scores.len() - 1) as f64;
+            // The former Python backend took a percentile, then converted
+            // back to a fraction before interpolating. Keep its rounding.
+            let q = if bootstrap { (100. * c) / 100. } else { c };
+            let pos = q * (scores.len() - 1) as f64;
             let lo = pos.floor() as usize;
             let hi = pos.ceil() as usize;
             fit.offset = scores[lo] + (scores[hi] - scores[lo]) * (pos - lo as f64);
@@ -131,6 +155,9 @@ impl FittedIsolationForest {
                 .sum();
             if normalizer == 0. {
                 -0.5
+            } else if self.bootstrap {
+                // Rounding the mean first can decide a tie at the offset.
+                -2_f64.powf(-(path / self.trees.len() as f64) / normalizer)
             } else {
                 -2_f64.powf(-path / (self.trees.len() as f64 * normalizer))
             }

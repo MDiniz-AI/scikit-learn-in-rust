@@ -17,6 +17,61 @@ struct Cut {
     missing_left: Option<bool>,
 }
 
+// In the shuffled search, retry a rounded upper endpoint at the minimum.
+// The historical Python sampler instead rejects the cut and draws again.
+#[derive(Clone, Copy)]
+enum Draw {
+    Shuffled,
+    WithReplacement,
+}
+
+fn isolation_cut(
+    x: &Matrix,
+    rows: &[usize],
+    feature: usize,
+    rng: &mut StdRng,
+    draw: Draw,
+) -> Option<Cut> {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut missing = false;
+    for &i in rows {
+        let value = x[[i, feature]];
+        min = min.min(value);
+        max = max.max(value);
+        missing |= value.is_nan();
+    }
+    if min > max || (min == max && !missing) {
+        return None;
+    }
+    let missing_left = missing.then(|| rng.random());
+    // With one observed value, only a right-going NaN can create two
+    // nonempty children at this threshold.
+    if min == max && missing_left == Some(true) {
+        return None;
+    }
+    let threshold = match draw {
+        Draw::Shuffled => {
+            let u: f64 = rng.random();
+            let t = min * (1. - u) + max * u;
+            if t >= min && t < max { t } else { min }
+        }
+        Draw::WithReplacement => {
+            let u = rng.next_u64() as f64 / u64::MAX as f64;
+            let t = min + u * (max - min);
+            if !t.is_finite() || t < min || (t >= max && missing_left != Some(false)) {
+                return None;
+            }
+            t
+        }
+    };
+    Some(Cut {
+        feature,
+        threshold,
+        missing_left,
+    })
+}
+
 fn goes_left(v: f64, threshold: f64, missing_left: bool) -> bool {
     if v.is_nan() {
         missing_left
@@ -61,39 +116,24 @@ impl Tree {
             if depth >= max_depth || rows.len() < 2 {
                 return None;
             }
-            for &feature in &features {
-                let mut min = f64::INFINITY;
-                let mut max = f64::NEG_INFINITY;
-                let mut missing = false;
-                for &i in rows {
-                    let value = x[[i, feature]];
-                    min = min.min(value);
-                    max = max.max(value);
-                    missing |= value.is_nan();
-                }
-                // All missing, or constant with no missing observations.
-                if min > max || (min == max && !missing) {
-                    continue;
-                }
-                let missing_left = missing.then(|| rng.random());
-                // With one observed value, only a right-going NaN can
-                // create two nonempty children at this threshold.
-                if min == max && missing_left == Some(true) {
-                    continue;
-                }
-                let u: f64 = rng.random();
-                let mut threshold = min * (1. - u) + max * u;
-                // Rounding can put a threshold at the upper endpoint.
-                if threshold >= max || threshold < min || !threshold.is_finite() {
-                    threshold = min;
-                }
-                return Some(Cut {
-                    feature,
-                    threshold,
-                    missing_left,
-                });
+            features
+                .iter()
+                .find_map(|&j| isolation_cut(x, rows, j, rng, Draw::Shuffled))
+        })
+    }
+
+    pub fn bootstrap(x: &Matrix, size: usize, max_depth: usize, rng: &mut StdRng) -> Self {
+        let rows = (0..size)
+            .map(|_| rng.next_u64() as usize % x.nrows())
+            .collect();
+        Self::build(x, rows, |rows, depth| {
+            if depth >= max_depth || rows.len() < 2 {
+                return None;
             }
-            None
+            (0..2 * x.ncols()).find_map(|_| {
+                let j = rng.next_u64() as usize % x.ncols();
+                isolation_cut(x, rows, j, rng, Draw::WithReplacement)
+            })
         })
     }
 

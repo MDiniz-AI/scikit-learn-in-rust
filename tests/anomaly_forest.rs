@@ -77,6 +77,54 @@ fn a_missing_reading_can_be_isolated_from_identical_observations() -> Result<()>
     Ok(())
 }
 
+#[cfg(feature = "full")]
+#[test]
+fn preserve_finite_python_isolation_scores_and_offset_ties() -> Result<()> {
+    use ferrolearn_core::{Fit, Predict};
+    use sklearn_rust::ensemble::backend;
+
+    // Constant and repeated features exercise retries. Threshold ties must
+    // survive both percentile rounding and the choice of division order.
+    let rows = |start, n| {
+        Matrix::from_shape_fn((n, 5), |(i, j)| match j {
+            0 | 3 => 7.,
+            _ => (((start + i) * (11 + j)) % (13 + j)) as f64 / 7.,
+        })
+    };
+    let (x, q) = (rows(0, 97), rows(97, 31));
+    for seed in 0..8 {
+        for n in [1, 32, 100] {
+            let old = backend::IsolationForest::new()
+                .with_random_state(seed)
+                .with_n_estimators(11)
+                .with_max_samples(n)
+                .with_contamination(0.29)
+                .fit(&x, &())
+                .unwrap();
+            let new = IsolationForest::new()
+                .with_random_state(seed)
+                .with_n_estimators(11)
+                .with_max_samples(Some(n))
+                .with_contamination(Some(0.29))
+                .fit_with_replacement(&x)?;
+            assert_eq!(new.max_samples, n.min(x.nrows()));
+            assert_eq!(old.offset(), new.offset);
+            for data in [&x, &q] {
+                assert_eq!(old.score_samples(data).unwrap(), new.score_samples(data)?);
+                assert_eq!(
+                    old.decision_function(data).unwrap(),
+                    new.decision_function(data)?
+                );
+                assert_eq!(
+                    old.predict(data).unwrap(),
+                    new.predict(data)?.mapv(|v| v as isize)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn ranking_seeded_subsampling_and_thresholds() -> Result<()> {
     let x = Matrix::from_shape_fn((101, 2), |(i, j)| {
