@@ -7,8 +7,8 @@ use sklearn_rust::{
     Axis, Matrix, Vector, array,
     csr::Features,
     linear_model::{
-        ElasticNet, LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM, SGDRegressor,
-        SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop,
+        ElasticNet, HuberRegressor, LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM,
+        SGDRegressor, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop,
     },
 };
 
@@ -251,6 +251,74 @@ fn common_sign_cancels_but_mixed_weights_can_reverse_curvature() -> PyResult<()>
                 }
                 assert!(cfg.fit_with_sample_weight(input, &y, &mixed).is_err());
             }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn signed_huber_can_stop_at_a_saddle_without_warning() -> PyResult<()> {
+    reference(|py| {
+        let x = array![[0.], [0.], [1.]];
+        let y = array![1., 0., 0.];
+        let csr = Features::from(&x).to_csr().unwrap();
+        let dense = x.clone().into_pyarray(py).into_any();
+        let sparse = py
+            .import("scipy.sparse")?
+            .call_method1("csr_matrix", (&dense,))?;
+        let target = y.clone().into_pyarray(py);
+        let cfg = HuberRegressor::new()
+            .with_fit_intercept(false)
+            .with_alpha(0.)
+            .with_epsilon(2.)
+            .with_tol(1e-9)
+            .with_max_iter(12);
+        let options = PyDict::new(py);
+        options.set_item("fit_intercept", cfg.fit_intercept)?;
+        options.set_item("alpha", cfg.alpha)?;
+        options.set_item("epsilon", cfg.epsilon)?;
+        options.set_item("tol", cfg.tol)?;
+        options.set_item("max_iter", cfg.max_iter)?;
+        let objective = py
+            .import("sklearn.linear_model._huber")?
+            .getattr("_huber_loss_and_gradient")?;
+        for (input, data) in [
+            (Features::from(&x), &dense),
+            (Features::from(&csr), &sparse),
+        ] {
+            let positive = array![1., 0.5, 0.5];
+            let native = cfg.fit_with_sample_weight(input, &y, &positive).unwrap();
+            let (model, warned) = fit("HuberRegressor", &options, data, &target, Some(&positive))?;
+            assert!(native.converged && !warned);
+            near(native.scale, 0.5_f64.sqrt(), 1e-14);
+            near(native.scale, model.getattr("scale_")?.extract()?, 1e-8);
+            near(native.coef[0], values(&model.getattr("coef_")?)?[0], 1e-14);
+
+            // The same total mass 2 now rewards missing the last target.
+            let mixed = array![2., 1., -1.];
+            assert!(cfg.fit_with_sample_weight(input, &y, &mixed).is_err());
+            let (model, warned) = fit("HuberRegressor", &options, data, &target, Some(&mixed))?;
+            assert!(!warned && model.getattr("n_iter_")?.extract::<usize>()? == 0);
+            assert_eq!(values(&model.getattr("coef_")?)?[0], 0.);
+            assert_eq!(model.getattr("scale_")?.extract::<f64>()?, 1.);
+            // Check the actual upstream objective on both sides of clipping.
+            let weights = mixed.into_pyarray(py);
+            for (b, loss) in [(0., 4.), (1., 3.), (2., 0.), (3., -4.), (4., -8.)] {
+                let params = array![b, 1.].into_pyarray(py);
+                let point =
+                    objective.call1((params, data, &target, cfg.epsilon, cfg.alpha, &weights))?;
+                assert_eq!(point.get_item(0)?.extract::<f64>()?, loss);
+                if b == 0. {
+                    assert_eq!(values(&point.get_item(1)?)?, array![0., 0.]);
+                }
+            }
+
+            // With every weight negative the loss also falls as scale grows.
+            let negative = array![-1., -1., -1.];
+            assert!(cfg.fit_with_sample_weight(input, &y, &negative).is_err());
+            let (model, warned) = fit("HuberRegressor", &options, data, &target, Some(&negative))?;
+            assert!(warned && model.getattr("scale_")?.extract::<f64>()? > 1.);
         }
         Ok(())
     })

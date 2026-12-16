@@ -14,6 +14,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Reversing every weight leaves predictions unchanged. Python treats a
   finite scalar as unweighted. A vector of zeros or mixed signs still
   raises an error ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
+- Python `HuberRegressor` accepts a [positive scalar weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-a-uniform-weight-change-a-huber-fit)
+  like a constant vector. If a convergence warning stops a refit, the
+  previous scale, outlier flags and diagnostics stay with the fitted
+  model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
 
 ## 0.6.0 — 2026-12-17
 
