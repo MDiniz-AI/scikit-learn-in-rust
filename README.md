@@ -5,7 +5,7 @@
 [![Learn on GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Start%20learning-91e8d0?logo=github)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Status: Experimental](https://img.shields.io/badge/status-experimental-ff875a)](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog)
 [![Test](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml)
-[![Playbook](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/pages.yml/badge.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Playbook](https://img.shields.io/github/deployments/dmoliveira/scikit-learn-in-rust/github-pages?label=Playbook)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-ff875a?logo=rust)](Cargo.toml)
 [![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/Streaming.lean)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)

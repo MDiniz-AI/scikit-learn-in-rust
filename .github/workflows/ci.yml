@@ -31,6 +31,7 @@ jobs:
           # Only the planner needs blobs; git diff --name-only uses the trees.
           sparse-checkout: .github
           persist-credentials: false
+      - run: python3 .github/test_ci.py
       - id: select
         run: python3 .github/ci.py >> "$GITHUB_OUTPUT"
 
@@ -49,6 +50,14 @@ jobs:
         with:
           components: clippy,rustfmt
       - run: cargo fmt --all --check
+      - name: Lint GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 --max-time 60 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
@@ -57,6 +66,7 @@ jobs:
       - run: sudo apt-get install -y libopenblas-dev
       - run: cargo clippy --workspace --exclude sklearn-rust-python --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --example prequential_lesson
       - run: cargo test --locked --features full,serde
       - run: cargo test --locked -p sklearn-cli
       - run: cargo run --locked --example workflow --features full
@@ -85,18 +95,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ env.SAVE_CACHE }}
-      - if: "!contains(fromJSON(needs.plan.outputs.jobs), 'native')"
+      - if: ${{ !contains(fromJSON(needs.plan.outputs.jobs), 'native') && !contains(fromJSON(needs.plan.outputs.jobs), 'playbook') }}
         run: cargo xtask reliability
       - run: sudo apt-get update -qq
       - run: sudo apt-get install -y libopenblas-dev
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets -- -D warnings
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets --features full -- -D warnings
       - run: uv venv --python 3.12
-      # sklearn 1.10's HDBSCAN epsilon traversal uses NumPy's legacy scalar coercion.
-      - run: uv pip install . pytest 'scikit-learn==1.10.0' 'numpy>=2.3,<2.4' scipy maturin
-      - run: uv run --no-project pytest -q tests
-      - run: uv run --no-project maturin develop --release --features full
-      - run: uv run --no-project pytest -q tests
+      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+      - name: Test the installed default wheel
+        run: |
+          uv run --no-project python -c 'from sklearn_rust import _native; assert not hasattr(_native, "FerroSvc")'
+          uv run --no-project pytest -q tests
+      - run: uv run --no-project maturin develop --locked --release --features full
+      - name: Require full bindings before running parity tests
+        run: |
+          uv run --no-project python -c 'from sklearn_rust._native import FerroSvc'
+          uv run --no-project pytest -q tests
 
   benchmarks:
     needs: plan
@@ -141,11 +156,16 @@ jobs:
           test: false
           use-github-cache: false
 
+  playbook:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'playbook')
+    uses: ./.github/workflows/pages.yml
+
   # Keep the protected check name. Only deliberate skips may pass this gate:
   # a failed planner, cancelled dependency or missing job must block the PR.
   rust:
     if: always()
-    needs: [plan, native, python, benchmarks, lean]
+    needs: [plan, native, python, benchmarks, lean, playbook]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -168,3 +188,27 @@ jobs:
               if data["result"] != expected:
                   raise SystemExit(f"Expected {job} to report {expected}")
           PY
+
+  # Build in parallel, but deploy only this run's artifact after its checks.
+  deploy:
+    needs: [rust, python, lean, playbook]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check that this run still represents main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/deploy-pages@v5
+        id: deployment

@@ -6,18 +6,30 @@ import re
 import subprocess
 
 
-ALL = {"native", "python", "benchmarks", "lean"}
+ALL = {"native", "python", "benchmarks", "lean", "playbook"}
 
 
 def jobs_for(paths):
     jobs = set()
     for path in paths:
-        if path == "python/sklearn_rust/__init__.py":
-            # cargo xtask catalog checks the binding exports.
+        if path in {"python/sklearn_rust/__init__.py", "docs/svm.md"}:
+            # The catalog reads __all__, and Rust includes the SVM guide.
             return ALL
         if re.fullmatch(r"python/sklearn_rust/\w+\.py|tests/test_\w+\.py", path):
             jobs.add("python")
+        elif path == "docs/playbook.js":
+            # tests/test_playbook.py executes the embedded Python lessons.
+            jobs.update(("python", "playbook"))
+        elif re.fullmatch(r"proofs/\w+\.lean", path):
+            # The staged evidence dashboard also checks theorem links.
+            jobs.update(("lean", "playbook"))
+        elif path in {"README.md", "CONTRIBUTING.md"} or re.fullmatch(
+            r"docs/[\w-]+\.(md|html|css|js)|notebooks/[\w-]+\.ipynb", path
+        ):
+            jobs.add("playbook")
         else:
+            # In particular, benchmarks embed files from docs/streams/ and
+            # docs/benchmarks/. Don't skip Rust for an entire directory.
             return ALL
     return jobs or ALL
 
