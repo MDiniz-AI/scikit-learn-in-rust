@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  with `cargo xtask profile-summary`. The Rust summary checks the recorded
+  worker order before resampling two-round blocks.
 - Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
   with `cargo xtask streams calendar`. Compare daily polling coverage,
   missing answers and repeat-last errors across completed recordings.
@@ -86,6 +89,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
   sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
   validation and refit. For unsupervised models, you can omit `y` in `fit` and `score`.
+- Before generating files, `cargo xtask` checks whether a shared Cargo
+  target supplied a command built from different launcher sources
+  ([#370](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370)).
 
 ## 0.4.0 — 2026-12-16
 
