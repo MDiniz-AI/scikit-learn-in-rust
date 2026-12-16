@@ -6,6 +6,7 @@ use crate::{
     csr::{CsrMatrix, Features},
 };
 use rayon::prelude::*;
+use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PolynomialFeatures {
@@ -186,20 +187,60 @@ impl PolynomialMap {
         self.output
     }
 
-    /// One row per monomial and one column per input feature. Only request
-    /// this dense table for expansions small enough to fit in memory.
-    pub fn powers(&self) -> Result<Array2<usize>> {
-        let mut powers = zeros(self.output, self.width)?;
+    fn visit_terms(&self, mut visit: impl FnMut(usize, &[usize])) {
         let mut scratch = Vec::new();
         for g in &self.groups {
             let mut j = g.offset;
             terms(self.width, g.degree, self.distinct, &mut scratch, |ids| {
-                for &i in ids {
-                    powers[[j, i]] += 1;
-                }
+                visit(j, ids);
                 j += 1;
             });
         }
+    }
+
+    /// Name each output in fitted order, using `x0`, `x1`, … by default.
+    /// This allocates a string per output, but no dense exponent table.
+    pub fn feature_names(&self, inputs: Option<&[String]>) -> Result<Vec<String>> {
+        if inputs.is_some_and(|names| names.len() != self.width) {
+            return Err("expected one name per input feature");
+        }
+        let mut names = Vec::new();
+        names
+            .try_reserve_exact(self.output)
+            .map_err(|_| "polynomial feature names too large to store")?;
+        if self.bias {
+            names.push("1".into());
+        }
+        self.visit_terms(|_, ids| {
+            let mut name = String::new();
+            // Equal indices are adjacent. Distinct columns can have the same label.
+            for (i, run) in ids.chunk_by(|a, b| a == b).enumerate() {
+                if i != 0 {
+                    name.push(' ');
+                }
+                if let Some(inputs) = inputs {
+                    name.push_str(&inputs[run[0]]);
+                } else {
+                    write!(name, "x{}", run[0]).unwrap();
+                }
+                if run.len() > 1 {
+                    write!(name, "^{}", run.len()).unwrap();
+                }
+            }
+            names.push(name);
+        });
+        Ok(names)
+    }
+
+    /// One row per monomial and one column per input feature. Only request
+    /// this dense table for expansions small enough to fit in memory.
+    pub fn powers(&self) -> Result<Array2<usize>> {
+        let mut powers = zeros(self.output, self.width)?;
+        self.visit_terms(|j, ids| {
+            for &i in ids {
+                powers[[j, i]] += 1;
+            }
+        });
         Ok(powers)
     }
 

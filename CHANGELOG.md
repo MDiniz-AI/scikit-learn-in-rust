@@ -9,6 +9,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Use `get_feature_names_out()` on six one-to-one preprocessors, eleven
+  selectors and both mini-batch dictionary and sparse PCA models. Names
+  follow the fitted columns, including repeated input labels
+  ([#331](https://github.com/dmoliveira/scikit-learn-in-rust/issues/331)).
+- Name neighbor graph columns, fitted projections, isotonic responses,
+  TF-IDF columns and [polynomial terms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/polynomial.md).
+  `PolynomialFeatures(order="F")` produces Fortran-contiguous dense output
+  ([#333](https://github.com/dmoliveira/scikit-learn-in-rust/issues/333)).
 - Save or copy fitted text, dictionary and polynomial transforms. Keep
   [the original column order and term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-if-the-columns-trade-places)
   when sending a pipeline to another process.
@@ -62,6 +70,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Python help and `inspect.signature` list the supported tree, forest
+  and gradient boosting parameters with their defaults
+  ([#330](https://github.com/dmoliveira/scikit-learn-in-rust/issues/330)).
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
 - Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
   entry per tree per row. Pass `sparse_output=False` **before fitting** for
@@ -71,6 +82,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `AdditiveChi2Sampler` keeps feature names and transformed columns
+  aligned after `set_params`. It also works in a [frozen pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_kernels.py)
+  before fitting.
 - Python `RandomTreesEmbedding` accepts a fractional `min_samples_split`,
   rounded up against the training size. Changing `sparse_output` takes
   effect on the next successful fit
