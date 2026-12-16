@@ -168,8 +168,10 @@ allocator overhead and are distinct from sampled process memory.
 Each table gives one vote to each round. **Paired change** is the median
 of `current − baseline` for the same job and round. It can differ from
 subtracting the two medians. Check the lower / equal / higher counts
-alongside the time, peak RSS and extra RSS columns. The command reads
-the `builds` and `runs` format, not the Rust vs Python `report.json`.
+alongside the time, starting RSS, peak RSS and extra RSS. Extra RSS is
+`peak − start` **in each worker**. Subtracting the median start from
+the median peak can give a different answer. The command reads the
+`builds` and `runs` format, not the Rust vs Python `report.json`.
 
 ### Does copying a fitted model need a file format?
 
@@ -194,8 +196,8 @@ timing and **higher extra RSS in all 18 pairs**.
 
 The widest pickle peaked higher in all six pairs, although its starting
 RSS was about 8 MiB lower. The saved bytes matched exactly at every width
-(1,398, 152,499 and 9,473,599 bytes). The cause of the RSS change is
-[open](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307).
+(1,398, 152,499 and 9,473,599 bytes). [Changing just the importer](#can-importing-a-library-change-the-memory-result)
+made the wide comparison much closer.
 RSS includes allocator reuse; the 0.5 ms sampler can miss short peaks.
 In particular, 0.03 MiB of extra RSS does **not** mean an 8 MiB matrix
 fits in 30 KiB.
@@ -224,6 +226,72 @@ OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREAD
 Read the archive with `cargo xtask profile-summary docs/profiles/fitted-copy.json`
 on current `main`. Recorded 16 December 2026 on Apple M5 Pro, macOS 26.4.1
 arm64, Rust 1.100.1, CPython 3.12.16 and NumPy 2.3.5.
+
+### Can importing a library change the memory result?
+
+Yes. The old driver read the whole extension into a temporary buffer to
+check its hash. The two libraries are 8,361,216 and 8,415,072 bytes.
+They straddle the size of the Ridge matrix (8,388,608 bytes). Although
+the buffer was gone before training, the allocator could reuse its pages.
+The [new importer](benchmarks/src/binding.rs) copies and hashes the same
+bytes in 64 KiB chunks before importing either library.
+
+The [bounded replay](docs/profiles/fitted-copy-bounded.json) kept both
+extensions, Python sources, inputs and call counts fixed. With 1,024
+features the median starting RSS for the two pickle workers was now
+83.28 and 83.34 MiB. Peak and extra RSS each went up in three pairs and
+down in three. The original six higher peaks no longer repeated. The
+**small** control still showed a difference: extra RSS rose in all six
+8-feature pairs (0.17 → 0.25 MiB) and four of six 128-feature pairs
+(0.41 → 0.47 MiB).
+
+**Hold the model fixed.** In a [24-worker cross-check](docs/profiles/fitted-import.json)
+we switched **drivers** on the same library and reversed the order each
+round. On the earlier library alone, starting RSS fell from 91.52 to
+83.55 MiB and the peak **rose** from 95.23 to 102.35 MiB in all six
+pairs. On the later library, peaks went both ways (103.69 → 103.82 MiB).
+This isolates the effect of the importer. It doesn't establish which
+individual allocation reused a page. See the [Rust replay](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307#issuecomment-7758289248).
+
+Direct copies were again faster in 18 of 18 pairs. At 1,024 features
+they took 22.39 → 0.22 ms, with peaks of 102.32 → 83.35 MiB. These are
+comparisons **within** each run. Different runs had different loads.
+
+**Where is the memory used?** In a [separate run](docs/profiles/fitted-pickle-split.json),
+each save or load got its own fresh process. For `dumps`, the driver
+only restored the result **after** measurement. For `loads`, it had
+already built the input bytes before taking the starting RSS. The
+[native reducer](bindings/src/state.rs) copies its CBOR buffer into a
+Python `bytes` object; on load it reads a borrowed byte slice and builds
+checked, owned statistics.
+
+| 1,024 features | Start MiB | Peak MiB | Extra MiB | Higher extra / 6 | Median ms |
+|---|---:|---:|---:|---:|---:|
+| Round trip, original importer | 91.56 → 83.55 | 95.84 → 103.20 | 4.22 → 19.65 | 6 | 23.91 → 24.51 |
+| Round trip, bounded importer | 83.28 → 83.34 | 102.58 → 102.68 | 19.27 → 19.30 | 3 | 21.24 → 22.78 |
+| Save only, bounded | 83.48 → 83.35 | 94.41 → 93.66 | 10.95 → 10.62 | 3 | 12.26 → 11.18 |
+| Load only, bounded | 94.43 → 93.90 | 103.12 → 102.89 | 9.36 → 9.49 | 4 | 21.47 → 19.92 |
+
+The arrows compare the same two **extensions** in each row. Don't add
+the separate timings or peaks: the workers have different starting
+allocations. Load-only extra RSS rose in all 12 narrow pairs, by median
+paired differences of 0.047 MiB at 8 features and 0.039 MiB at 128.
+Other processes were active; the fifth round included wide worker
+medians above 150 ms. All rounds are included. The unchanged control
+doesn't establish a pickle speedup.
+
+**Reproduce.** Keep both libraries from the [first run](#does-copying-a-fitted-model-need-a-file-format).
+Build the driver at `ab8b806` for the bounded replay, then at `6feb01c`
+for the split run. Run the last command from the first run each time,
+choosing a new `--output` and adding `--split-pickle` for the second.
+All 216 workers across the three reports matched on input hashes, saved
+bytes and predictions before and after the next batch.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-bench --features reference --example fitted_copy
+cargo xtask profile-summary docs/profiles/fitted-copy.json docs/profiles/fitted-copy-bounded.json docs/profiles/fitted-pickle-split.json
+cargo xtask profile-summary docs/profiles/fitted-import.json
+```
 
 ### What does a validation plan cost during fit?
 

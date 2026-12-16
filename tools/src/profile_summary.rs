@@ -28,9 +28,17 @@ fn median(mut data: Vec<f64>) -> f64 {
     f64::midpoint(data[(n - 1) / 2], data[n / 2])
 }
 
-// Each worker contributes one median and one independently sampled RSS
-// peak. Pooling timed calls would give some rounds disproportionate weight.
-fn measurement(phase: &Value) -> Result<[f64; 3]> {
+const METRICS: [&str; 4] = [
+    "Time (ms)",
+    "RSS before the call (MiB)",
+    "Peak RSS (MiB)",
+    "Extra RSS (MiB)",
+];
+type Measurement = [f64; METRICS.len()];
+
+// Pooling timed calls would give some rounds disproportionate weight.
+// Keep the sampled start: median(peak) - median(extra) need not equal it.
+fn measurement(phase: &Value) -> Result<Measurement> {
     let number = |key: &str| {
         phase[key]
             .as_f64()
@@ -55,10 +63,10 @@ fn measurement(phase: &Value) -> Result<[f64; 3]> {
         start >= 0. && peak >= start && (peak - start - extra).abs() < 1e-9,
         "inconsistent RSS"
     );
-    Ok([time, peak, extra])
+    Ok([time, start, peak, extra])
 }
 
-type Pair = [Option<[f64; 3]>; 2];
+type Pair = [Option<Measurement>; 2];
 type Evidence<'a> = BTreeMap<&'a str, &'a Value>;
 
 // Stacking profiles share dataset settings across widths, but each width
@@ -200,6 +208,11 @@ fn summarize(report: &Value) -> Result<String> {
         rounds = rounds.max(round);
         let mut job = run.get("job").unwrap_or(&report["job"]).clone();
         ensure!(job.is_object(), "missing job settings");
+        if report["artifact"] == "driver" {
+            // This hash is part of the case key, so changing the extension
+            // cannot form a matched pair between two different drivers.
+            sha256(&job["extension_sha256"]).context("checking fixed extension")?;
+        }
         for key in WIDTHS {
             if let Some(width) = run.get(key) {
                 ensure!(job.get(key).is_none_or(|v| v == width), "conflicting {key}");
@@ -221,6 +234,8 @@ fn summarize(report: &Value) -> Result<String> {
     if report["artifact"] == "extension" {
         let runner = sha256(&report["runner_sha256"]).context("checking extension driver")?;
         write!(text, " (extensions) · shared driver `{}`", &runner[..12])?;
+    } else if report["artifact"] == "driver" {
+        text.push_str(" (drivers) · fixed extension per case");
     }
     if let Some(threads) = report["threads"].as_u64() {
         let unit = if threads == 1 { "thread" } else { "threads" };
@@ -272,12 +287,9 @@ fn summarize(report: &Value) -> Result<String> {
     }
     writeln!(
         text,
-        "\nMedians across rounds. Paired change = median(current − baseline). Lower is better."
+        "\nMedians across rounds. Paired change = median(current − baseline). Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
-    for (metric, title) in ["Time (ms)", "Peak RSS (MiB)", "Extra RSS (MiB)"]
-        .iter()
-        .enumerate()
-    {
+    for (metric, title) in METRICS.iter().enumerate() {
         writeln!(
             text,
             "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |\n|---:|---|---:|---:|---:|---:|"
@@ -373,6 +385,20 @@ mod tests {
     }
 
     #[test]
+    fn driver_pairs_hold_the_measured_extension_fixed() -> Result<()> {
+        let mut data = report();
+        data["artifact"] = json!("driver");
+        assert!(summarize(&data).is_err());
+        for run in data["runs"].as_array_mut().unwrap() {
+            run["job"]["extension_sha256"] = json!("d".repeat(64));
+        }
+        assert!(summarize(&data)?.contains("(drivers) · fixed extension per case"));
+        data["runs"][1]["job"]["extension_sha256"] = json!("e".repeat(64));
+        assert!(summarize(&data).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn exact_payloads_follow_the_build_even_when_worker_order_reverses() -> Result<()> {
         let mut data = report();
         for run in data["runs"].as_array_mut().unwrap() {
@@ -395,9 +421,35 @@ mod tests {
             serde_json::from_str(include_str!("../../docs/profiles/stacking-kfold.json"))?;
         let text = summarize(&data)?;
         assert!(text.contains("32 workers · 4 rounds"));
-        assert_eq!(text.matches("| fit |").count(), 4 * 3);
+        assert_eq!(text.matches("| fit |").count(), 4 * METRICS.len());
         assert!(text.contains("\"parallel_fits\":null"));
         assert!(text.contains("\"parallel_fits\":4"));
+        Ok(())
+    }
+
+    #[test]
+    fn starting_rss_cannot_be_reconstructed_from_two_other_medians() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            if run["build"] == "current" {
+                let index = run["round"].as_u64().unwrap() as usize - 1;
+                let (start, peak) = [(1, 10), (3, 4), (7, 12)][index];
+                let fit = &mut run["result"]["fit"];
+                fit["baseline_mib"] = json!(start);
+                fit["peak_mib"] = json!(peak);
+                fit["extra_mib"] = json!(peak - start);
+            }
+        }
+        let text = summarize(&data)?;
+        // Median start is 3; subtracting medians would give 10 - 5 = 5.
+        let table = text.split_once("RSS before the call (MiB)").unwrap().1;
+        assert!(
+            table
+                .split_once("###")
+                .unwrap()
+                .0
+                .contains("2.0000 | 3.0000 | +1.0000 | 1 / 0 / 2")
+        );
         Ok(())
     }
 

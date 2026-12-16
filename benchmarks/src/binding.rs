@@ -5,9 +5,31 @@ use anyhow::{Result, ensure};
 use pyo3::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{
-    fs,
+    fs::{self, File},
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
+
+// A library-sized allocation can be reused by fit and change the RSS
+// baseline of a later operation. Hash exactly the bytes being installed
+// with the same bounded buffer for both sides of the comparison.
+fn install(extension: &Path, package: &Path, hash: &mut Sha256) -> Result<()> {
+    let mut input = File::open(extension)?;
+    let mut output = File::create_new(package.join(if cfg!(windows) {
+        "_native.pyd"
+    } else {
+        "_native.so"
+    }))?;
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(());
+        }
+        hash.update(&buffer[..n]);
+        output.write_all(&buffer[..n])?;
+    }
+}
 
 pub fn with_module<T>(
     extension: &Path,
@@ -53,23 +75,13 @@ fn with_package<T>(
     if let Some((module, wrapper)) = replacement {
         fs::write(package.join(module), wrapper)?;
     }
-    let bytes = fs::read(extension)?;
     if let Some(expected) = expected_sha256 {
-        ensure!(
-            hex(Sha256::new().chain_update(&bytes)) == expected,
-            "extension changed before import"
-        );
+        let mut library = Sha256::new();
+        install(extension, &package, &mut library)?;
+        ensure!(hex(library) == expected, "extension changed before import");
     } else {
-        shared.update(&bytes);
+        install(extension, &package, &mut shared)?;
     }
-    fs::write(
-        package.join(if cfg!(windows) {
-            "_native.pyd"
-        } else {
-            "_native.so"
-        }),
-        bytes,
-    )?;
     Python::initialize();
     Python::attach(|py| {
         let path = py.import("sys")?.getattr("path")?;

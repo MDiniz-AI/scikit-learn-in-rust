@@ -24,6 +24,9 @@ struct Args {
     /// Current compiled extension. --baseline and --save-worker also use extensions.
     #[arg(long)]
     extension: PathBuf,
+    /// Measure pickle.dumps and pickle.loads in separate fresh processes.
+    #[arg(long)]
+    split_pickle: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
@@ -32,6 +35,8 @@ struct Args {
 enum Method {
     Deepcopy,
     Pickle,
+    Dumps,
+    Loads,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -103,12 +108,29 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
         let pickle = py.import("pickle")?;
         let dumps = pickle.getattr("dumps")?;
         let loads = pickle.getattr("loads")?;
-        let (copy, other) = measure(1, job.repeats, || {
-            Ok(match job.method {
-                Method::Deepcopy => deepcopy.call1((&line,))?,
-                Method::Pickle => loads.call1((dumps.call1((&line, PROTOCOL))?,))?,
-            })
-        })?;
+        let save = || -> Result<_> { Ok(dumps.call1((&line, PROTOCOL))?) };
+        // Keep the load input resident before the RSS baseline. For save,
+        // do not construct a second fitted model until measurement ends.
+        let (copy, saved, other) = match job.method {
+            Method::Dumps => {
+                let (phase, saved) = measure(1, job.repeats, save)?;
+                let other = loads.call1((&saved,))?;
+                (phase, saved, other)
+            }
+            Method::Loads => {
+                let saved = save()?;
+                let (phase, other) = measure(1, job.repeats, || Ok(loads.call1((&saved,))?))?;
+                (phase, saved, other)
+            }
+            Method::Deepcopy => {
+                let (phase, other) = measure(1, job.repeats, || Ok(deepcopy.call1((&line,))?))?;
+                (phase, save()?, other)
+            }
+            Method::Pickle => {
+                let (phase, other) = measure(1, job.repeats, || Ok(loads.call1((save()?,))?))?;
+                (phase, save()?, other)
+            }
+        };
 
         // Check both prediction buffers and the state used only by the next fit.
         ensure!(
@@ -119,7 +141,6 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
             !other.getattr("_stats")?.is(line.getattr("_stats")?),
             "shared statistics"
         );
-        let saved = dumps.call1((&line, PROTOCOL))?;
         let bytes = saved.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes();
         let pickle_sha256 = paired::hex(Sha256::new().chain_update(bytes));
         let batch = (next.into_pyarray(py), z.into_pyarray(py));
@@ -156,9 +177,14 @@ fn main() -> Result<()> {
     }
     let mut args = Args::parse();
     args.pairs.extension = Some(args.extension);
+    let methods = if args.split_pickle {
+        [Method::Dumps, Method::Loads]
+    } else {
+        [Method::Deepcopy, Method::Pickle]
+    };
     let mut jobs = Vec::new();
     for features in [8, 128, 1024] {
-        for method in [Method::Deepcopy, Method::Pickle] {
+        for method in methods {
             jobs.push(Job {
                 features,
                 method,
