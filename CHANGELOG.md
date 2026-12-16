@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Compare memory on the first and second Ridge load with
+  `fitted_copy --load-control`. The [narrow-model comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-the-first-load-cost-more-memory)
+  shows why less growth during a call can still mean a higher peak.
+
 ## 0.3.0 — 2026-12-16
 
 You can now pause a training stream, save the fitted model and give it
