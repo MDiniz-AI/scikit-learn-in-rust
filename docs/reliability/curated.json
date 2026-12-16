@@ -1,4 +1,5 @@
 {
+  "operation_reports": ["docs/reliability/runs/operations-f9bf942.json"],
   "estimators": [
     {
       "checks": [
@@ -1942,6 +1943,28 @@
           "name": "ridge_spectral_residual",
           "path": "proofs/Coordinate.lean",
           "scope": "Scalar ridge residual identity along one spectral direction."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "RidgeClassifier",
+      "tests": [
+        "tests/ridge.rs",
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/tests/ridge_classifier_reference.rs"
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference multi_reference",
+          "date": "2026-12-16",
+          "options": "Composition only: VarianceThreshold → RidgeClassifier inside MultiOutputClassifier. Checks class spaces and 12,291 labels, not standalone margins.",
+          "scope": "pipeline",
+          "report": "docs/reliability/runs/classifier-pipeline-2026-12-16.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "classifier_pipeline_preserves_per_output_labels",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },

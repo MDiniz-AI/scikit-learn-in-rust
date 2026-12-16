@@ -293,6 +293,13 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
     Ok(())
 }
 
+#[test]
+#[ignore = "requires Chrome; runs directly against docs without staging the full site"]
+fn evidence_viewer() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    check_evidence(&mut Browser::launch()?, &url)
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -339,6 +346,16 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             filter('module','');filter('status','');filter('search','higgs');
             if(cards.querySelectorAll('a[href^="runs/higgs"]').length!==6 || cards.textContent.includes('SUSY'))
                 throw Error('scaling series filter');
+            filter('search','RidgeClassifier'); filter('scope','directly compared');
+            if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
+                'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))
+                throw Error('missing standalone or composition evidence');
+            for(const detail of cards.querySelectorAll('details')) detail.open=true;
+            await frame();
+            if(document.documentElement.scrollWidth>innerWidth) throw Error('operation evidence overflow');
+            filter('scope','known difference'); filter('search','RandomForestClassifier');
+            if(!cards.textContent.includes('bootstrap')) throw Error('missing seeded discrepancy');
+            filter('scope','');
             filter('search','KNeighborsClassifier');
             return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
         "#)?;

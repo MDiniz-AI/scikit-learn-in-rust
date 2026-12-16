@@ -1,5 +1,65 @@
 # Reliability evidence inputs
 
+## Can I rely on this operation?
+
+Open [RidgeClassifier](./?model=linear_model.RidgeClassifier). The earlier
+[pipeline result](runs/classifier-pipeline-2026-12-16.txt) checked final class
+spaces and labels after variance filtering, separately for each output.
+It did not check the individual estimator's scores. In the new
+[standalone case](../../benchmarks/fixtures/ridge-classifier.json), the
+zero-weight row `[500, -800]` should have no leverage. The column order is
+`[3, 41, 97]`, the four predictions are `[3, 97, 41, 41]` and the largest
+absolute difference across twelve margins was `5.55e-16` (limit `1e-10`).
+The [native reference test](../../benchmarks/tests/ridge_classifier_reference.rs)
+also checks that swapping two class IDs alone breaks the comparison.
+
+At revision `f9bf9427caf20fa7ae1339d04da42f3f680b8a7e`, the new
+[operation archive](runs/operations-f9bf942.json) covers **10 of 207 paths**
+directly, up from zero with this revision-and-digest format. Nine were
+previously unmapped; logistic regression already had dated checks.
+**One** existing composition check was linked to another estimator. Two
+new end-to-end comparisons exercise five more pipeline memberships. The
+187 earlier check mappings did not record operation scope consistently;
+they are not counted again as direct evidence. A link, a Python export,
+a theorem, a timed benchmark and a successful numerical comparison measure
+different things. Every result here is historical, including after a rebuild.
+
+Run from that checkout with CPython 3.12 and a Rust compiler:
+
+```sh
+cargo test --locked --test ridge
+cargo xtask reference ridge_classifier_reference
+cargo xtask reference multi_reference
+# In a virtual environment with the benchmark pins installed:
+python -m pip install -r benchmarks/requirements.txt
+RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/operations.py
+```
+
+`--record docs/reliability/runs/operations-NEW.json` writes a new file only
+from committed model, binding and fixture sources. Add the path to the
+`operation_reports` allowlist in `curated.json`; keep older revisions.
+The runner builds the release extension and records the canonical JSON
+input string (`null` means numeric NaN), its UTF-8 SHA-256, operation,
+representation, versions, commit, tolerance and both response vectors.
+Vectors concatenate the named outputs in order, row-major. Discrete labels
+are integer-valued and all tolerances are below one. For invalid input,
+`1` means the expected `ValueError`; the reference must reject. The validator
+recomputes both the digest and maximum absolute error. An unexplained
+excess is a failure. An explained excess is a **known difference**, not a pass.
+
+Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
+uses word unigrams and compares vocabulary before weights. SVD compares
+Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
+tolerance allows different L-BFGS stopping paths; ridge and projection
+tolerances allow small floating-point roundoff. Target means cross-fit three
+ordered folds. Mini-batch centers start fixed, with reassignment disabled;
+the second weighted batch tests continuation in memory only. With all rows
+and features the forest fixtures agree. With seven bootstrap trees and seed
+42 they return identical labels but differ by **1/7** in probability. Equal
+seed integers do not specify identical draw sequences.
+
+## Archive format
+
 `curated.json` is an explicit allowlist keyed by the same `module` and `name`
 as `../estimators.json`. Each estimator may contain:
 
@@ -9,7 +69,7 @@ as `../estimators.json`. Each estimator may contain:
 | `tests` | Repository-relative test file paths. A test-file link is not a test result. |
 | `theorems` | Objects with a Lean `path`, exact declaration `name` and plain-language `scope`. The validator checks the declaration text. Run `cargo xtask proofs` to build the proofs and validate the dashboard together. |
 | `benchmarks` | Objects with the exact `case` identifier from a report. Optional `report` selects an archived `docs/reliability/runs/<name>.json`; when omitted it uses `../benchmarks/report.json`. Include `revision` for a matched before/after comparison. The report's estimator name must match the inventory entry. |
-| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. |
+| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. Optional `scope: "pipeline"` labels composition evidence. Missing revisions remain unknown. |
 
 All paths are checked offline and must resolve to files inside the checkout.
 Archived reports are restricted to `docs/reliability/runs/`. Benchmark
@@ -29,11 +89,12 @@ the model worker, while shared dataset preparation runs in a separate process.
 `evidence.json` is generated from the curated map, estimator inventory, and
 benchmark report. Run `cargo xtask reliability --write` after editing inputs.
 Run `cargo xtask reliability` to check references and confirm generated data
-is current. The status counts are deliberately exclusive: an uncurated path
-is `unknown`; a curated path without an explicit result is `untested`.
-Take the most recent dated result for each suite and test name. Any failure
-in that set means `failed`; otherwise a nonempty set means `passed`.
-“Imported” counts curated paths, not positive results.
+is current. The status counts are deliberately exclusive: an unmapped path
+is `unknown`; a mapped path without a pass or failure is `untested`.
+Take the most recent dated result for each legacy suite and test name,
+plus the archived operations. Any failure in that set means `failed`;
+otherwise any pass means `passed`. Scope counts overlap.
+“Imported” counts mapped paths, not positive results.
 
 The December 14, 2026 [reference log](runs/reference-2026-12-14.txt)
 records `cargo xtask reference`. A check can cover multiple estimators;

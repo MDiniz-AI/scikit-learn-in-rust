@@ -1,9 +1,12 @@
 {
   "inventory_count": 207,
-  "imported_count": 90,
-  "unknown_count": 117,
+  "direct_count": 10,
+  "pipeline_count": 6,
+  "difference_count": 1,
+  "imported_count": 99,
+  "unknown_count": 108,
   "untested_count": 0,
-  "passed_count": 90,
+  "passed_count": 99,
   "failed_count": 0,
   "estimators": [
     {
@@ -12,6 +15,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/calibration.rs"
@@ -40,6 +47,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/affinity.rs"
@@ -55,6 +66,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/cluster/agglomerative.rs"
@@ -107,6 +122,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/cluster/birch.rs"
@@ -144,6 +163,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/bisect.rs"
@@ -159,6 +182,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/cluster/density.rs"
@@ -194,6 +221,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/agglomerative.rs"
@@ -209,6 +240,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/cluster/hdbscan.rs"
@@ -248,6 +283,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/cluster/centroid.rs"
@@ -360,6 +399,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/mean_shift.rs"
@@ -374,8 +417,59 @@
       "name": "MiniBatchKMeans",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "partial_fit → predict, centers",
+          "representation": "dense",
+          "fixture_sha256": "0225e1708a208afebed86003ef221bff527c3cc75980479cbb91502e55186c5c",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "partial_fit → predict, centers",
+          "representation": "CSR",
+          "fixture_sha256": "21de3bc6393ee1a036f7682ed73cb1d1530db23820743c61ff4a902ee6439860",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "1d04fc3ffe95e627f0d72e625277240ead60d9b9961270172d22a5b08b8d42c1",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/cluster/mini_batch.rs"
       ],
@@ -390,6 +484,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/optics.rs"
@@ -405,6 +503,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/spectral.rs"
@@ -420,6 +522,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/cut.rs"
@@ -435,6 +541,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cluster/spectral.rs"
@@ -450,6 +560,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/compose.rs"
@@ -478,6 +592,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/compose.rs",
@@ -552,6 +670,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance/robust.rs"
@@ -567,6 +689,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance.rs"
@@ -582,6 +708,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance/graphical.rs"
@@ -597,6 +727,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance/graphical.rs"
@@ -612,6 +746,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance.rs"
@@ -627,6 +765,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance/robust.rs"
@@ -642,6 +784,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance.rs"
@@ -657,6 +803,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/covariance.rs"
@@ -672,6 +822,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cross_decomposition.rs"
@@ -687,6 +841,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cross_decomposition.rs"
@@ -702,6 +860,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cross_decomposition.rs"
@@ -717,6 +879,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/cross_decomposition.rs"
@@ -732,6 +898,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/dictionary.rs"
@@ -747,6 +917,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/latent/factor.rs"
@@ -762,6 +936,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/latent/ica.rs"
@@ -777,6 +955,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/decomposition/projection/incremental.rs"
@@ -825,6 +1007,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/kernel.rs"
@@ -840,6 +1026,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/decomposition/topics.rs"
@@ -882,6 +1072,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition.rs"
@@ -897,6 +1091,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/decomposition/nonnegative/online.rs"
@@ -934,6 +1132,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/sparse_axes.rs"
@@ -949,6 +1151,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/nonnegative.rs"
@@ -964,6 +1170,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/decomposition/projection.rs",
@@ -1022,6 +1232,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition.rs"
@@ -1037,6 +1251,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/decomposition/sparse_axes.rs"
@@ -1051,8 +1269,75 @@
       "name": "TruncatedSVD",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → singular values, transformed Gram matrix",
+          "representation": "dense",
+          "fixture_sha256": "40fb65f7611a1df8c9797033e57327208b1e8d5967080844ef09342d805178da",
+          "tolerance": 1e-9,
+          "observed": 1.7763568394002505e-15,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → singular values, transformed Gram matrix",
+          "representation": "CSR",
+          "fixture_sha256": "5ffd6fcc18714b94c89e6fa6b97ea38a58967581d84a2a2e0e3a22c2f129b82d",
+          "tolerance": 1e-9,
+          "observed": 1.7763568394002505e-15,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "f12128469e904fda5440dea12671959bde12ddf3b9785a86f27a6adfa243192d",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "pipeline",
+          "outcome": "passed",
+          "operation": "TF-IDF → rank-2 SVD → transformed Gram matrix",
+          "representation": "documents → CSR",
+          "fixture_sha256": "41c97b7a1647143d53919781e57163db73713b76c3e4e508af89d19509900c54",
+          "tolerance": 1e-9,
+          "observed": 9.992007221626409e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/decomposition/projection/truncated.rs"
       ],
@@ -1067,6 +1352,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/discriminant_analysis.rs"
@@ -1082,6 +1371,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/discriminant_analysis.rs"
@@ -1097,6 +1390,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/dummy.rs"
@@ -1112,6 +1409,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/dummy.rs"
@@ -1127,6 +1428,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/adaboost.rs"
@@ -1155,6 +1460,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/adaboost.rs"
@@ -1183,6 +1492,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/bagging.rs"
@@ -1211,6 +1524,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/bagging.rs"
@@ -1239,6 +1556,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree/forest.rs"
@@ -1254,6 +1575,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree/forest.rs"
@@ -1269,6 +1594,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree/boosting.rs"
@@ -1284,6 +1613,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree/boosting.rs"
@@ -1299,6 +1632,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/histogram.rs",
@@ -1625,6 +1962,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/histogram.rs",
@@ -1950,6 +2291,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/isolation_forest.rs"
@@ -1977,8 +2322,75 @@
       "name": "RandomForestClassifier",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "directly compared",
+        "known difference"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, predict_proba",
+          "representation": "dense",
+          "fixture_sha256": "1f73ccc245de13213081434d2bc209a1b9f6e22bb25ed88c0eb69487c15872c0",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, predict_proba",
+          "representation": "dense",
+          "fixture_sha256": "7349404b71403dd8d613ff488c1a61ed73aa3041897d30f7a8e96ecfaf773249",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "a50dcce18d1850484381ea11ee95e756d30aa34d94607a75478291db76a879e7",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "stochastic",
+          "outcome": "known difference",
+          "operation": "bootstrap fit → classes, labels, probabilities",
+          "representation": "dense",
+          "fixture_sha256": "e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159",
+          "tolerance": 1e-12,
+          "observed": 0.1428571428571429,
+          "reason": "Seed 42 controls each implementation separately; bootstrap and feature draws are not aligned.",
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/tree/forest.rs"
       ],
@@ -1993,6 +2405,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/tree/forest.rs"
@@ -2101,6 +2517,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/random_trees_embedding.rs"
@@ -2135,6 +2555,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/stacking.rs"
@@ -2171,6 +2595,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/stacking.rs"
@@ -2222,6 +2650,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble/voting_classifier.rs"
@@ -2267,6 +2699,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/ensemble.rs"
@@ -2303,6 +2739,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/feature_extraction/text.rs"
@@ -2318,6 +2758,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_extraction.rs",
@@ -2356,6 +2800,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/feature_extraction.rs"
@@ -2371,6 +2819,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/feature_extraction.rs"
@@ -2386,6 +2838,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/feature_extraction.rs"
@@ -2401,6 +2857,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/feature_extraction/text.rs"
@@ -2415,8 +2875,75 @@
       "name": "TfidfVectorizer",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → vocabulary, IDF, transform",
+          "representation": "documents → CSR",
+          "fixture_sha256": "adacf0a2bdb8c35d570e8267d9c61ac0c560a21f714758c6cddf219399aade57",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → vocabulary, IDF, transform",
+          "representation": "documents → CSR",
+          "fixture_sha256": "f5171942e9aea758ec210692ed294e3227fa6843998ff779ddc1468cddd4cad2",
+          "tolerance": 1e-12,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "documents → CSR",
+          "fixture_sha256": "baf4a4b0da411c90a293343810be3ab8a76348f8dadf451e5b2d36afe61c8deb",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "pipeline",
+          "outcome": "passed",
+          "operation": "TF-IDF → rank-2 SVD → transformed Gram matrix",
+          "representation": "documents → CSR",
+          "fixture_sha256": "41c97b7a1647143d53919781e57163db73713b76c3e4e508af89d19509900c54",
+          "tolerance": 1e-9,
+          "observed": 9.992007221626409e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/feature_extraction/text.rs"
       ],
@@ -2431,6 +2958,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2461,6 +2992,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2499,6 +3034,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2570,6 +3109,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2620,6 +3163,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2649,6 +3196,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2687,6 +3238,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2716,6 +3271,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2777,6 +3336,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2827,6 +3390,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection.rs"
@@ -2882,6 +3449,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/feature_selection/variance.rs",
@@ -3074,6 +3645,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/frozen.rs"
@@ -3089,6 +3664,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/gaussian_process/classifier.rs",
@@ -3151,6 +3730,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/gaussian_process.rs",
@@ -3229,6 +3812,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/impute/iterative.rs"
@@ -3244,6 +3831,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/impute/knn.rs"
@@ -3259,6 +3850,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/impute.rs"
@@ -3273,8 +3868,75 @@
       "name": "SimpleImputer",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → transform",
+          "representation": "dense",
+          "fixture_sha256": "fd769431612fd9397847a74e2186cbfe09223eaa43bf8495c3500cb3aca23576",
+          "tolerance": 1e-14,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → transform",
+          "representation": "dense",
+          "fixture_sha256": "a60b6a6a3f21962d8b631807e3da708df9c17408f4d4d25d5239ac28ef2828ba",
+          "tolerance": 1e-14,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "pipeline",
+          "outcome": "passed",
+          "operation": "median → ignore unknowns → logistic labels and probabilities",
+          "representation": "dense → CSR",
+          "fixture_sha256": "d82427514f0e24c82ce62ab9de51459dffc3850df97f72a4a9a4794bf73871ef",
+          "tolerance": 1e-6,
+          "observed": 5.266731495368049e-11,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/impute.rs"
       ],
@@ -3289,6 +3951,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/isotonic.rs"
@@ -3304,6 +3970,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/kernel_approximation.rs"
@@ -3319,6 +3989,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/kernel_approximation.rs"
@@ -3334,6 +4008,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/kernel_approximation.rs"
@@ -3349,6 +4027,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/kernel_approximation.rs"
@@ -3364,6 +4046,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/kernel_approximation.rs"
@@ -3379,6 +4065,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/kernel_ridge.rs"
@@ -3440,6 +4130,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/bayesian/ard.rs"
@@ -3455,6 +4149,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/bayesian.rs"
@@ -3470,6 +4168,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/coordinate.rs"
@@ -3527,6 +4229,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/coordinate/cv.rs"
@@ -3542,6 +4248,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/glm.rs"
@@ -3557,6 +4267,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/robust/huber.rs"
@@ -3572,6 +4286,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/lars.rs"
@@ -3587,6 +4305,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/selection.rs"
@@ -3602,6 +4324,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/coordinate.rs"
@@ -3654,6 +4380,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/coordinate/cv.rs"
@@ -3669,6 +4399,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/lars.rs"
@@ -3684,6 +4418,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/selection.rs"
@@ -3699,6 +4437,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/selection.rs"
@@ -3714,6 +4456,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/least_squares.rs",
@@ -3745,6 +4491,74 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared",
+        "archived check"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, predict_proba",
+          "representation": "dense",
+          "fixture_sha256": "6fcf2f7679cb3819298ef755b226fc9a9c59d81e4caaf942aa5fe60962cdee85",
+          "tolerance": 1e-6,
+          "observed": 6.608180669331887e-11,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, predict_proba",
+          "representation": "CSR",
+          "fixture_sha256": "07146cad9951823a934bdf1047705d284ad78d858743a85b9e712a6e36324f78",
+          "tolerance": 1e-6,
+          "observed": 1.4911656076588287e-9,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "153490e90a8cfd5f68c9c5f6fd8c7a9fe32ac0eb20a3f7d088a2edb31a152505",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "pipeline",
+          "outcome": "passed",
+          "operation": "median → ignore unknowns → logistic labels and probabilities",
+          "representation": "dense → CSR",
+          "fixture_sha256": "d82427514f0e24c82ce62ab9de51459dffc3850df97f72a4a9a4794bf73871ef",
+          "tolerance": 1e-6,
+          "observed": 5.266731495368049e-11,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
       "imported": true,
       "source": [
         "src/linear_model/logistic.rs"
@@ -3952,6 +4766,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/logistic/cv.rs"
@@ -3967,6 +4785,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/coordinate.rs"
@@ -4008,6 +4830,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/coordinate/cv.rs"
@@ -4023,6 +4849,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/coordinate.rs"
@@ -4064,6 +4894,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/coordinate/cv.rs"
@@ -4079,6 +4913,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/pursuit.rs"
@@ -4094,6 +4932,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/pursuit.rs"
@@ -4109,6 +4951,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model.rs"
@@ -4124,6 +4970,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/glm.rs"
@@ -4139,6 +4989,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/robust/quantile.rs"
@@ -4154,6 +5008,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/robust/ransac.rs"
@@ -4196,6 +5054,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model.rs"
@@ -4633,8 +5495,59 @@
       "name": "RidgeCV",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "leave-one-out → alpha, predict, deleted losses",
+          "representation": "dense",
+          "fixture_sha256": "e2fb589c49b9c9f7019e10d3f36c2a740a41f66c08c3ebf45abb85189f8ed4bd",
+          "tolerance": 1e-9,
+          "observed": 4.618527782440651e-14,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "leave-one-out → alpha, predict, deleted losses",
+          "representation": "dense",
+          "fixture_sha256": "6872153dfebf60c9ba94b6ecd2ecdfc441f684955c1d87284c2f94c235ae8e4f",
+          "tolerance": 1e-9,
+          "observed": 3.197442310920451e-14,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "48e5bd58e33f7f1d099618a2f56a379fe56dd425ba4b9932e064ab16d662cf64",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/linear_model/ridge/cv.rs"
       ],
@@ -4648,14 +5561,82 @@
       "name": "RidgeClassifier",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, decision_function",
+          "representation": "dense",
+          "fixture_sha256": "e66598c6a474b391a6ab1e66396d410df8c7c60449432c34f6de5f57777470b5",
+          "tolerance": 1e-10,
+          "observed": 2.220446049250313e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → classes, predict, decision_function",
+          "representation": "dense",
+          "fixture_sha256": "55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d",
+          "tolerance": 1e-10,
+          "observed": 5.551115123125783e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "720303a880f9b69c0fd7b3ce1d407ace7b8c1c7057a36e84339b2e2d7dae46fa",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/linear_model/ridge.rs"
       ],
-      "tests": [],
+      "tests": [
+        "tests/ridge.rs",
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/tests/ridge_classifier_reference.rs"
+      ],
       "theorems": [],
-      "checks": [],
+      "checks": [
+        {
+          "test": "classifier_pipeline_preserves_per_output_labels",
+          "scope": "pipeline",
+          "status": "passed",
+          "date": "2026-12-16",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Composition only: VarianceThreshold → RidgeClassifier inside MultiOutputClassifier. Checks class spaces and 12,291 labels, not standalone margins.",
+          "command": "cargo xtask reference multi_reference",
+          "report": "docs/reliability/runs/classifier-pipeline-2026-12-16.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -4664,6 +5645,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/ridge/cv.rs"
@@ -4679,6 +5664,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/stochastic.rs"
@@ -6565,6 +7554,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/stochastic.rs"
@@ -6605,6 +7598,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/stochastic.rs"
@@ -6954,6 +7951,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/linear_model/robust.rs"
@@ -6984,6 +7985,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/linear_model/glm.rs"
@@ -6999,6 +8004,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/manifold/scaling.rs"
@@ -7014,6 +8023,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/manifold/isomap.rs"
@@ -7029,6 +8042,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/manifold/local.rs"
@@ -7044,6 +8061,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/manifold/scaling.rs"
@@ -7059,6 +8080,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/manifold/spectral.rs"
@@ -7074,6 +8099,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/manifold/tsne.rs"
@@ -7140,6 +8169,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/mixture.rs"
@@ -7168,6 +8201,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/mixture.rs"
@@ -7196,6 +8233,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/model_selection/threshold.rs"
@@ -7224,6 +8265,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/model_selection.rs"
@@ -7252,6 +8297,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/model_selection/randomized.rs"
@@ -7280,6 +8329,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/model_selection/threshold.rs"
@@ -7308,6 +8361,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multiclass.rs"
@@ -7336,6 +8393,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multiclass.rs"
@@ -7364,6 +8425,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multiclass.rs"
@@ -7392,6 +8457,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multioutput/chain.rs"
@@ -7420,6 +8489,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multioutput.rs"
@@ -7459,6 +8532,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multioutput.rs"
@@ -7499,6 +8576,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/multioutput/chain.rs"
@@ -7527,6 +8608,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/naive_bayes/discrete.rs"
@@ -7584,6 +8669,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/naive_bayes/categorical.rs"
@@ -7631,6 +8720,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/naive_bayes/discrete.rs"
@@ -7678,6 +8771,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/naive_bayes.rs"
@@ -7772,6 +8869,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/naive_bayes/discrete.rs"
@@ -7824,6 +8925,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/neighbors/exact.rs"
@@ -8505,6 +9610,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors/exact.rs"
@@ -8520,6 +9629,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors.rs"
@@ -8535,6 +9648,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/neighbors.rs"
@@ -8630,6 +9747,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors/outlier.rs"
@@ -8645,6 +9766,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors.rs"
@@ -8660,6 +9785,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors/search.rs"
@@ -8675,6 +9804,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors.rs"
@@ -8690,6 +9823,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors/exact.rs"
@@ -8705,6 +9842,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors/exact.rs"
@@ -8720,6 +9861,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/neighbors.rs"
@@ -8735,6 +9880,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/neural_network.rs",
@@ -8782,6 +9931,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "bindings/src/mlp.rs",
@@ -9732,6 +10885,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "bindings/src/mlp.rs",
@@ -9834,6 +10991,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/pipeline.rs"
@@ -9862,6 +11023,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/pipeline.rs",
@@ -9914,6 +11079,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing.rs"
@@ -9929,6 +11098,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/function.rs"
@@ -9944,6 +11117,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/bins.rs"
@@ -9959,6 +11136,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing.rs"
@@ -9974,6 +11155,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/labels.rs"
@@ -9989,6 +11174,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/labels.rs"
@@ -10004,6 +11193,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/scaling.rs"
@@ -10019,6 +11212,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/scaling.rs"
@@ -10034,6 +11231,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/labels.rs"
@@ -10049,6 +11250,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing.rs"
@@ -10063,8 +11268,75 @@
       "name": "OneHotEncoder",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "tested in a pipeline",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "fit → transform (CSR output)",
+          "representation": "dense",
+          "fixture_sha256": "3bf695715c5b703d814c13d98e0e7f4669706d787624aefad6d7fd5f1f8914b2",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "fit → transform (CSR output)",
+          "representation": "dense",
+          "fixture_sha256": "40821d40f12a2a4082d423ae2df5d32bcb1b373c64ae02cd9d87ffc0b58a0bc0",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "6d5499dac17bdc6a4cc9d7d1cdab327c4ee89866688cb131f67d323bd79e1382",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "pipeline",
+          "outcome": "passed",
+          "operation": "median → ignore unknowns → logistic labels and probabilities",
+          "representation": "dense → CSR",
+          "fixture_sha256": "d82427514f0e24c82ce62ab9de51459dffc3850df97f72a4a9a4794bf73871ef",
+          "tolerance": 1e-6,
+          "observed": 5.266731495368049e-11,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/preprocessing/categorical.rs"
       ],
@@ -10079,6 +11351,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
@@ -10116,6 +11392,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/polynomial.rs"
@@ -10131,6 +11411,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/power.rs"
@@ -10146,6 +11430,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/quantiles.rs"
@@ -10161,6 +11449,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/scaling.rs"
@@ -10176,6 +11468,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/preprocessing/splines.rs"
@@ -10191,6 +11487,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/preprocessing/standard.rs",
@@ -10596,8 +11896,59 @@
       "name": "TargetEncoder",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "evidence": [
+        "exported",
+        "directly compared"
+      ],
+      "operations": [
+        {
+          "case": "ordinary",
+          "outcome": "passed",
+          "operation": "cross-fit training rows → transform",
+          "representation": "dense",
+          "fixture_sha256": "22ef9ef9fe442c352fd20136628d92a85552292fcb0ca6395ef4322a346dca78",
+          "tolerance": 1e-12,
+          "observed": 4.440892098500626e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "difficult",
+          "outcome": "passed",
+          "operation": "cross-fit training rows → transform",
+          "representation": "dense",
+          "fixture_sha256": "0fac182301cce30eb82194f67f7e68e1a4b6b67b022f5bdce7a513c63bcff0f5",
+          "tolerance": 1e-12,
+          "observed": 8.881784197001252e-16,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        },
+        {
+          "case": "invalid",
+          "outcome": "passed",
+          "operation": "reject invalid input (ValueError)",
+          "representation": "dense",
+          "fixture_sha256": "78b4d7f0c58ee2dc5ef791f0c990840cc71f58e2aad6b25b9fe22d62d951a619",
+          "tolerance": 0.0,
+          "observed": 0.0,
+          "reason": null,
+          "date": "2026-12-16",
+          "revision": "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e",
+          "reference_version": "1.10.0",
+          "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
+          "report": "docs/reliability/runs/operations-f9bf942.json"
+        }
+      ],
+      "imported": true,
       "source": [
         "src/preprocessing/target.rs"
       ],
@@ -10612,6 +11963,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/random_projection.rs"
@@ -10627,6 +11982,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/random_projection.rs"
@@ -10642,6 +12001,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/semi_supervised.rs"
@@ -10683,6 +12046,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/semi_supervised.rs"
@@ -10724,6 +12091,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/semi_supervised/self_training.rs"
@@ -10739,6 +12110,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/linear.rs"
@@ -10767,6 +12142,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/linear.rs"
@@ -10795,6 +12174,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/nu.rs"
@@ -10834,6 +12217,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/nu.rs"
@@ -10873,6 +12260,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/kernel.rs",
@@ -10947,6 +12338,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/kernel.rs"
@@ -10986,6 +12381,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/svm/kernel.rs"
@@ -11025,6 +12424,10 @@
       "implementation": "core",
       "python": true,
       "status": "passed",
+      "evidence": [
+        "exported",
+        "archived check"
+      ],
       "imported": true,
       "source": [
         "src/tree.rs"
@@ -11133,6 +12536,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree.rs"
@@ -11148,6 +12555,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree.rs"
@@ -11163,6 +12574,10 @@
       "implementation": "core",
       "python": true,
       "status": "unknown",
+      "evidence": [
+        "exported",
+        "not assessed"
+      ],
       "imported": false,
       "source": [
         "src/tree.rs"
