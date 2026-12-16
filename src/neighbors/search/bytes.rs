@@ -48,8 +48,7 @@ fn pixel(x: f64) -> u8 {
 impl<'a> Scan<'a> {
     pub(super) fn pack(train: &'a Matrix, queries: &Matrix, k: usize) -> Option<Self> {
         // Small training sets, narrow rows and short batches can spend more
-        // time packing than they save. Limit packed rows to 8 MiB and their
-        // norms to 512 KiB, shared across the query workers.
+        // time packing than they save. Share the buffers across query workers.
         let bytes = |v: f64| v == f64::from(v as u8);
         if queries.nrows() < 32 || train.nrows() < 128 || !(64..=1024).contains(&train.ncols()) {
             return None;
@@ -84,9 +83,10 @@ impl<'a> Scan<'a> {
         {
             return None;
         }
-        let mut rows = vec![0; train.len()];
+        let values = train.as_slice()?;
+        let mut rows = vec![0; values.len()];
         rows.par_chunks_mut(16_384)
-            .zip(train.as_slice()?.par_chunks(16_384))
+            .zip(values.par_chunks(16_384))
             .try_for_each(|(dst, src)| {
                 let ok = dst.iter_mut().zip(src).fold(true, |ok, (out, &v)| {
                     *out = pixel(v);
@@ -115,27 +115,35 @@ impl<'a> Scan<'a> {
     ) {
         edges.clear();
         q.clear();
-        if let Some(train) = self.normalized {
+        if self.normalized.is_some() {
             q.extend(query.iter().copied().map(pixel));
-            return self.rerank(train, query, q, exclude, k, edges);
+        } else {
+            q.extend(query.iter().map(|&v| v as u8));
         }
-        q.extend(query.iter().map(|&v| v as u8));
+        // Keep one extra row to detect a shell that straddles the cutoff.
+        let take = k + usize::from(self.normalized.is_some());
         let norm = dot(q, q);
         let mut upper = u32::MAX;
         for (i, (row, &train_norm)) in self.rows.chunks_exact(q.len()).zip(&self.norms).enumerate()
         {
             let squared = norm + train_norm - 2 * dot(row, q);
-            // Equal integer distances always lose to earlier row IDs. The
-            // square roots of distinct integers in this range cannot round
-            // to the same f64, so take roots only for the final neighbors.
+            // First order by squared pixel distance and then training ID.
             if squared < upper
                 && exclude != Some(i)
-                && let Some(bound) = push_neighbor(edges, (i, f64::from(squared)), k)
+                && let Some(bound) = push_neighbor(edges, (i, f64::from(squared)), take)
             {
                 upper = bound as u32;
+                if upper == 0 {
+                    break;
+                }
             }
         }
-        finish_neighbors(edges, k);
+        finish_neighbors(edges, take);
+        if let Some(train) = self.normalized {
+            return self.rerank(train, query, q, exclude, k, edges);
+        }
+        // Raw bytes give exact f64 squares and distinct integers in this
+        // range have distinct rounded roots. Only the final k need roots.
         for (_, distance) in edges {
             *distance = distance.sqrt();
         }
@@ -152,25 +160,27 @@ impl<'a> Scan<'a> {
         k: usize,
         edges: &mut Vec<Edge>,
     ) {
-        let norm = dot(q, q);
-        let mut upper = u32::MAX;
-        for (i, (row, &train_norm)) in self.rows.chunks_exact(q.len()).zip(&self.norms).enumerate()
-        {
-            let squared = norm + train_norm - 2 * dot(row, q);
-            if squared > upper || exclude == Some(i) {
-                continue;
+        let boundary = edges[k - 1].1;
+        if boundary > 0. && edges[k].1 == boundary {
+            // Distinct integer sums remain ordered (roundoff is <0.001
+            // squared pixel units for <=1024 columns). Revisit every ID in
+            // a split shell without allocating storage for all its ties.
+            edges.clear();
+            let norm = dot(q, q);
+            for (i, (row, &train_norm)) in
+                self.rows.chunks_exact(q.len()).zip(&self.norms).enumerate()
+            {
+                let squared = norm + train_norm - 2 * dot(row, q);
+                if squared <= boundary as u32 && exclude != Some(i) {
+                    push_neighbor(edges, (i, euclidean(query, train.row(i))), k);
+                }
             }
-            let d = if squared == 0 {
-                0.
-            } else {
-                euclidean(query, train.row(i))
-            };
-            if let Some(bound) = push_neighbor(edges, (i, d), k) {
-                // At <=1024 columns the roundoff of a direct sum, root and
-                // rescaling is <0.001 squared pixel units, far below half.
-                upper = (bound * 255.).powi(2).round() as u32;
-                if upper == 0 {
-                    break; // k exact matches at earlier IDs
+        } else {
+            // At zero all exact duplicates have identical f64 distances.
+            edges.truncate(k);
+            for (i, d) in edges.iter_mut() {
+                if *d != 0. {
+                    *d = euclidean(query, train.row(*i));
                 }
             }
         }
