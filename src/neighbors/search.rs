@@ -10,6 +10,11 @@ const LANES: usize = 8;
 /// Exact Euclidean queries. A median-split KD-tree prunes low-dimensional
 /// data; small or wide matrices use a scan with the same tie breaking.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct NearestNeighbors {
     pub n_neighbors: usize,
     pub radius: f64,
@@ -45,11 +50,37 @@ impl NearestNeighbors {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Index {
     pub(crate) train: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip))]
     order: Vec<usize>,
     defaults: NearestNeighbors,
     by_radius: bool,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Index {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "Index", deny_unknown_fields)]
+        struct State {
+            train: Matrix,
+            defaults: NearestNeighbors,
+            by_radius: bool,
+        }
+        let State {
+            train,
+            defaults,
+            by_radius,
+        } = State::deserialize(d)?;
+        check(&train, train.ncols()).map_err(D::Error::custom)?;
+        // Rebuild the permutation from the rows. A stale pivot or row ID
+        // could otherwise prune a true neighbor or index outside the matrix.
+        Self::build(train, defaults, by_radius).map_err(D::Error::custom)
+    }
 }
 
 // Store only a permutation of row IDs. The midpoint of each slice is

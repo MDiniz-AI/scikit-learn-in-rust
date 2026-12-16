@@ -3,12 +3,13 @@
 //! For `deepcopy`, the bindings clone their owned Rust values directly.
 //! Python's copy module memoizes each returned object, including shared steps.
 use super::{
-    Bayes, Linear, NormalEquations, Scale,
+    Bayes, Density, Linear, NormalEquations, Scale,
     centroid::Centroids,
     encoders::{LabelBin, LabelEnc, MultiLabelBin, OneHotEnc, OrdinalEnc},
     invalid,
     logistic::Logit,
     naive_bayes::{Categories, Discrete},
+    neighbors::{ClassMeans, Nca, NeighborIndex},
     ridge::Margins,
     robust::Responses,
     stochastic::Online,
@@ -100,7 +101,11 @@ pub(super) fn _restore_fitted<'py>(
         Categories,
         Discrete,
         Online,
-        Centroids
+        Centroids,
+        ClassMeans,
+        Density,
+        Nca,
+        NeighborIndex
     );
     Err(invalid("unknown fitted model type"))
 }

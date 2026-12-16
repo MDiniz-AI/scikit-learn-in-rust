@@ -1,12 +1,21 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::neighbors::*;
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ClassMeans(NearestCentroid);
 #[pymethods]
 impl ClassMeans {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -26,11 +35,20 @@ impl ClassMeans {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Nca(Projection);
 
 #[pymethods]
 impl Nca {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -82,6 +100,7 @@ type Edges<'py> = (
     Bound<'py, PyArray1<usize>>,
 );
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Search(Index),
     Votes(FittedKNeighborsClassifier),
@@ -89,7 +108,8 @@ enum Model {
     Outlier(FittedLocalOutlierFactor),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct NeighborIndex(Model);
 
 impl NeighborIndex {
@@ -105,6 +125,14 @@ impl NeighborIndex {
 
 #[pymethods]
 impl NeighborIndex {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64) -> PyResult<Self> {
         let x = x.as_array().to_owned();
