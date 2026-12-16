@@ -10,11 +10,32 @@ pub(super) struct Scan {
 
 // Even the sum of two squared norms fits: 2 × 1024 × 255² < 2^27.
 // Each term of the original direct f64 sum is also an exact integer.
-fn dot(a: &[u8], b: &[u8]) -> u32 {
+fn products(a: &[u8], b: &[u8]) -> u32 {
     a.iter()
         .zip(b)
         .map(|(&x, &y)| u32::from(x) * u32::from(y))
         .sum()
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+use products as dot;
+
+// The default x86-64 build can use SSE2 paired multiply-adds. Zero-extend
+// first: two 255² products fit in the i32 result but not in an i16 lane.
+#[cfg(target_arch = "x86_64")]
+fn dot(a: &[u8], b: &[u8]) -> u32 {
+    use wide::{i16x8, i32x4, u8x16};
+    let (a, tail_a) = a.as_chunks::<16>();
+    let (b, tail_b) = b.as_chunks::<16>();
+    let mut sums = i32x4::ZERO;
+    for (&x, &y) in a.iter().zip(b) {
+        let x = u8x16::from_array(x);
+        let y = u8x16::from_array(y);
+        let lo = i16x8::from_u8x16_low(x).dot(i16x8::from_u8x16_low(y));
+        let hi = i16x8::from_u8x16_high(x).dot(i16x8::from_u8x16_high(y));
+        sums += lo + hi;
+    }
+    sums.reduce_add() as u32 + products(tail_a, tail_b)
 }
 
 impl Scan {
