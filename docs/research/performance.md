@@ -17,10 +17,11 @@ These measurements come from **one shared Apple M5 Pro** running macOS
 and scikit-learn 1.10.0. No thermal warning was recorded at launch; load
 was high and variable. Use the paired comparisons within a row. Neither
 absolute times nor differences between datasets isolate a CPU effect.
-See the [two-host digits check](#does-the-32-query-speedup-transfer-to-linux)
-and the [full image tests](#which-tie-affects-the-full-test-sets) for
-separate Linux measurements. The original three-engine sweeps, including
-the linear fits, still need a matched Linux x86-64 run.
+The [ten-round replication on Linux and macOS](curves-d9d3ceb/README.md)
+matched all 31 original inputs on a newer build. At 32 queries against
+60,000 MNIST images, Rust predicted faster on the virtual M1 but slower
+on the EPYC. On both machines the answer for logistic regression changed
+with the batch size. The tables below retain the original M5 results.
 
 ## Exact k-NN: ask one question or a whole class?
 
