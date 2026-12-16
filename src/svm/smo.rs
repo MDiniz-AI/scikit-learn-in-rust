@@ -180,9 +180,11 @@ pub(super) fn solve_reference(
     kernel: Kernel,
     options: KernelOptions,
     mut vars: Vec<Variable>,
+    shrinking: bool,
+    diagonal: Option<&Vector>,
 ) -> Result<Solution> {
     let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
-    reference::solve(&mut rows, &mut vars, options)
+    reference::solve(&mut rows, &mut vars, options, shrinking, diagonal)
 }
 
 pub(super) fn solve(
@@ -206,7 +208,7 @@ pub(super) fn solve(
         vars.len()
     };
     if matches!(kernel, Kernel::Sigmoid { .. }) {
-        return solve_reference(x, ids, kernel, options, vars);
+        return solve_reference(x, ids, kernel, options, vars, false, None);
     }
     let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
     let mut scores = vec![0.; n];

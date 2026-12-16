@@ -32,7 +32,7 @@ fn balanced_boxes_without_a_free_support_use_the_midpoint() {
     let y = array![10, 10, 10, 10, 10, 10, 30, 30];
     let mut svc = SVC::new(0.15).with_kernel(Kernel::Linear);
     svc.class_weight = ClassWeight::Balanced;
-    let fit = svc.fit_with_reference_updates(&x, &y).unwrap();
+    let fit = svc.fit_with_reference_updates(&x, &y, true, None).unwrap();
     let model = &fit.models[0];
     assert_eq!(model.support, [3, 4, 5, 6]);
     // Slope .6 with no free support. The rows at x=1 and x=4 bound
@@ -41,7 +41,7 @@ fn balanced_boxes_without_a_free_support_use_the_midpoint() {
     // By contrast, a single rounding unit of room at C=.01 is enough
     // for a free support to fix the intercept rather than the midpoint.
     svc.c = 0.01;
-    let fit = svc.fit_with_reference_updates(&x, &y).unwrap();
+    let fit = svc.fit_with_reference_updates(&x, &y, true, None).unwrap();
     assert!((fit.models[0].intercept - 0.2).abs() < 1e-12);
 }
 

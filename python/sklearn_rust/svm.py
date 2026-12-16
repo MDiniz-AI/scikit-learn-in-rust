@@ -123,8 +123,15 @@ class SVC(_ClassificationSvm):
         if not weighted:
             self._calibrator = None
             return self._store_classifier(backend, x, classes, weights)
+        # The reference keeps full-precision self dots even though kernel
+        # rows are cached as float32. A one-ulp difference can change which
+        # supports are free. Batched row dots avoid an n-by-n Gram matrix.
+        norms = None
+        if self.kernel in ("linear", "poly", "sigmoid") and x.ndim == 2:
+            x = np.ascontiguousarray(x)
+            norms = (x[:, None, :] @ x[:, :, None]).ravel()
         model, support, counts, dual, bias = _native.FerroSvc.weighted(
-            x, codes, weights, (self.kernel, *kernel), (c, tol, limit, *voting),
+            x, codes, weights, (self.kernel, *kernel), (c, tol, limit, bool(self.shrinking), *voting), norms,
         )
         self._calibrator = backend
         self.classes_, self.class_weight_ = classes, weights

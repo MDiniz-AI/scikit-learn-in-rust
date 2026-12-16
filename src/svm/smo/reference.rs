@@ -1,6 +1,6 @@
 //! LIBSVM-style second-order pair selection for weighted C-SVC and
 //! sigmoid OneClassSVM. Both have one signed variable per training row.
-use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, coefficients};
+use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
 // values for pair selection and the prediction expansion remain f64.
@@ -40,13 +40,40 @@ fn initial_scores(rows: &mut Rows<'_, f32>, vars: &[Variable], diagonal: &[f64])
     scores
 }
 
+// A bound variable can be set aside when its gradient is strictly
+// outside the current working interval. Swapping from the back preserves
+// the reference order for the next working-set tie.
+fn shrink(order: &mut [usize], vars: &[Variable], scores: &[f64], low: f64, high: f64) -> usize {
+    let inactive = |i: usize| {
+        let v = &vars[i];
+        (v.u >= v.upper && scores[i] < low) || (v.u <= v.lower && scores[i] > high)
+    };
+    let mut end = order.len();
+    let mut i = 0;
+    while i < end {
+        if inactive(order[i]) {
+            end -= 1;
+            while i < end && inactive(order[end]) {
+                end -= 1;
+            }
+            order.swap(i, end);
+        }
+        i += 1;
+    }
+    end
+}
+
 pub(super) fn solve(
     rows: &mut Rows<'_, f32>,
     vars: &mut [Variable],
     options: KernelOptions,
+    shrinking: bool,
+    diagonal: Option<&Vector>,
 ) -> Result<Solution> {
     let n = vars.len();
-    let diagonal: Vec<_> = (0..n).map(|i| rows.entry(i, i)).collect();
+    let diagonal: Vec<_> = (0..n)
+        .map(|i| diagonal.map_or_else(|| rows.entry(i, i), |d| d[rows.ids[i]]))
+        .collect();
     let mut order: Vec<_> = (0..n).collect();
     let mut scores = if vars[0].target == 0. {
         initial_scores(rows, vars, &diagonal)
@@ -58,11 +85,14 @@ pub(super) fn solve(
     };
     let mut row = vec![0f32; n];
     let mut n_iter = 0;
+    let mut active = n;
+    let mut next_shrink = n.min(1000);
+    let mut unshrunk = false;
     loop {
         // Increase the last available coordinate of minimum gradient.
         let (mut i, mut low, mut high) = (0, f64::INFINITY, f64::NEG_INFINITY);
         let (mut free, mut sum) = (0, 0.);
-        for &k in &order {
+        for &k in &order[..active] {
             let (v, score) = (&vars[k], scores[k]);
             if !score.is_finite() {
                 return Err("nonfinite kernel gradient; rescale inputs");
@@ -80,7 +110,23 @@ pub(super) fn solve(
             }
         }
         let violation = (high - low).max(0.);
+        if shrinking && n_iter == next_shrink && n_iter < options.max_iter {
+            if !unshrunk && violation <= 10. * options.tol {
+                active = n;
+                unshrunk = true;
+            }
+            active = shrink(&mut order[..active], vars, &scores, low, high);
+            next_shrink = n_iter.saturating_add(n.min(1000));
+            continue;
+        }
         let converged = violation < options.tol;
+        if converged && active < n {
+            // We still update the entire gradient, so restoring the
+            // excluded coordinates only requires a fresh selection pass.
+            active = n;
+            next_shrink = n_iter.saturating_add(1);
+            continue;
+        }
         if converged || n_iter == options.max_iter {
             let offset = if free > 0 {
                 sum / free as f64
@@ -104,7 +150,7 @@ pub(super) fn solve(
         rows.visit(i, pack, |j, k| row[j] = k);
         let mut best = None;
         let mut gain = -1.;
-        for &j in &order {
+        for &j in &order[..active] {
             let v = &vars[j];
             let gap = scores[j] - low;
             if v.u <= v.lower || gap <= 0. {

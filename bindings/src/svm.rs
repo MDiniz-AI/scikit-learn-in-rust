@@ -83,15 +83,17 @@ impl FerroSvc {
         y: Classes<'_>,
         weights: Y<'_>,
         kernel: (&str, usize, Option<f64>, &str, f64),
-        settings: (f64, f64, usize, &str, bool),
+        settings: (f64, f64, usize, bool, &str, bool),
+        squared_norms: Option<Y<'_>>,
     ) -> PyResult<weighted::Fit<'py>> {
         let (name, degree, value, mode, offset) = kernel;
-        let (c, tol, limit, shape, ties) = settings;
+        let (c, tol, limit, shrinking, shape, ties) = settings;
         let g = gamma(value, mode)?;
         let shape = decision_shape(shape)?;
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let weights = weights.as_array().to_vec();
+        let mut diagonal = squared_norms.map(|a| a.as_array().to_owned());
         let model = py.detach(|| {
             let mut solver = native::SVC::new(c);
             solver.options.tol = tol;
@@ -118,9 +120,26 @@ impl FerroSvc {
                 },
                 _ => return Err("unknown weighted kernel"),
             };
-            solver
-                .with_kernel(kernel)
-                .fit_with_reference_updates(&x, &y)
+            if let Some(d) = &mut diagonal {
+                match kernel {
+                    native::Kernel::Linear => {}
+                    native::Kernel::Polynomial {
+                        gamma,
+                        degree,
+                        coef0,
+                    } => d.mapv_inplace(|v| (gamma * v + coef0).powi(degree as i32)),
+                    native::Kernel::Sigmoid { gamma, coef0 } => {
+                        d.mapv_inplace(|v| (gamma * v + coef0).tanh())
+                    }
+                    _ => return Err("unexpected norms for kernel"),
+                }
+            }
+            solver.with_kernel(kernel).fit_with_reference_updates(
+                &x,
+                &y,
+                shrinking,
+                diagonal.as_ref(),
+            )
         });
         weighted::parameters(py, model.map_err(invalid)?, &y, shape, ties)
     }

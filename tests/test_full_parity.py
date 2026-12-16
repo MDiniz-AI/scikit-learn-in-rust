@@ -107,6 +107,7 @@ def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
     assert_array_equal(model.support_vectors_, X[model.support_])
     assert_array_equal(y[model.support_], np.repeat(model.classes_, model.n_support_))
     assert_array_equal(model.support_, ref.support_)
+    assert_allclose(model.dual_coef_, ref.dual_coef_, atol=1e-4)
     assert_allclose(model.intercept_, ref.intercept_, atol=1e-4)
     assert_array_equal(model.predict(query), ref.predict(query))
     scores = model.decision_function(query)
@@ -115,6 +116,23 @@ def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
         assert_allclose(scores, query @ model.coef_.T + model.intercept_, atol=1e-10)
     with pytest.raises(ValueError, match="break_ties"):
         clone(model).set_params(break_ties=True).fit(X, y).predict(query)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("shrinking", [False, True])
+def test_weighted_svc_shrinking_can_change_an_indefinite_fit(shrinking):
+    # Negative offsets can give different stationary points for the same
+    # training data depending on which bound coordinates are set aside.
+    rng = np.random.default_rng(22)
+    X = rng.integers(-4, 5, size=(20, 3)).astype(float)
+    y = rng.permutation(np.repeat([7, 19], [8, 12]))
+    query = rng.integers(-4, 5, size=(13, 3)).astype(float)
+    opts = dict(kernel="poly", class_weight="balanced", tol=1e-6, max_iter=3000,
+                coef0=-.5, gamma=.125, C=.75, shrinking=shrinking)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    model = sr.SVC(**opts).fit(X, y)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
 
 
 @pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")

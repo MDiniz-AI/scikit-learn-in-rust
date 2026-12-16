@@ -57,8 +57,11 @@ the intercept at `0.2`. Rounding it to the bound changes the answer.
 
 With `full`, [Python SVC](../tests/test_full_parity.py) uses Rust
 `SVC::fit_with_reference_updates` for weighted linear, RBF, polynomial
-and sigmoid kernels. Optional probability calibration uses FerroLearn.
-`NuSVC` reports
+and sigmoid kernels. With `shrinking=True`, it periodically sets aside
+coefficients at a bound and rechecks the full set before declaring
+convergence. For an indefinite kernel this can change the stationary
+point, as in the [negative-offset example](../tests/test_full_parity.py).
+Optional probability calibration uses FerroLearn. `NuSVC` reports
 `class_weight_` but its class masses remain fixed by `nu`.
 
 ## What if the curve bends down?

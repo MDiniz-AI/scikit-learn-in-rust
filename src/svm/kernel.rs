@@ -302,9 +302,12 @@ pub struct SVCFit {
     reference_votes: bool,
 }
 
-pub(super) enum Classification {
+pub(super) enum Classification<'a> {
     C,
-    ReferenceC,
+    ReferenceC {
+        shrinking: bool,
+        diagonal: Option<&'a Vector>,
+    },
     Nu(f64),
 }
 
@@ -331,12 +334,29 @@ impl SVC {
     /// Supports sigmoid and negative-offset polynomial kernels, for which
     /// convergence need not imply a global minimum. As in LIBSVM, a pair
     /// with a zero margin votes for the larger label during prediction.
+    ///
+    /// `shrinking` periodically sets aside variables at their bounds.
+    /// Supply the training kernel diagonal in original row order to retain
+    /// the caller's dot-product rounding, or `None` to compute it here.
     pub fn fit_with_reference_updates<'a>(
         &self,
         x: impl Into<Features<'a>>,
         y: &Labels,
+        shrinking: bool,
+        diagonal: Option<&Vector>,
     ) -> Result<SVCFit> {
-        self.train(x.into(), y, None, Classification::ReferenceC)
+        if diagonal.is_some_and(|d| d.len() != y.len() || d.iter().any(|v| !v.is_finite())) {
+            return Err("expected one finite kernel diagonal value per training row");
+        }
+        self.train(
+            x.into(),
+            y,
+            None,
+            Classification::ReferenceC {
+                shrinking,
+                diagonal,
+            },
+        )
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -353,9 +373,9 @@ impl SVC {
         x: Features<'_>,
         y: &Labels,
         w: Option<&Vector>,
-        problem: Classification,
+        problem: Classification<'_>,
     ) -> Result<SVCFit> {
-        let reference = matches!(problem, Classification::ReferenceC);
+        let reference = matches!(problem, Classification::ReferenceC { .. });
         let nu = match problem {
             Classification::Nu(nu) => {
                 validate_nu(nu)?;
@@ -390,8 +410,13 @@ impl SVC {
                     })
                     .collect();
                 let mass = nu.map(|v| v * ids.iter().map(|&i| costs[i]).sum::<f64>() / 2.);
-                let solution = if reference {
-                    let mut fit = solve_reference(x, &ids, kernel, self.options, vars)?;
+                let solution = if let Classification::ReferenceC {
+                    shrinking,
+                    diagonal,
+                } = problem
+                {
+                    let mut fit =
+                        solve_reference(x, &ids, kernel, self.options, vars, shrinking, diagonal)?;
                     fit.intercept = -fit.intercept;
                     fit.coef = -fit.coef;
                     fit
