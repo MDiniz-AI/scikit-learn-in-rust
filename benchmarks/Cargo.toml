@@ -14,6 +14,10 @@ name = "rfecv_binding"
 required-features = ["reference"]
 
 [[example]]
+name = "cv_binding"
+required-features = ["reference"]
+
+[[example]]
 name = "ordinal_binding"
 required-features = ["reference"]
 
