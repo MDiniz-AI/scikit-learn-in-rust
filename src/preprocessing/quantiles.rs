@@ -362,6 +362,10 @@ fn interpolate(x: f64, from: &[f64], to: &[f64]) -> f64 {
         let end = from.partition_point(|&v| v <= x);
         return to[i].midpoint(to[end - 1]);
     }
+    between(x, from, to, i)
+}
+
+fn between(x: f64, from: &[f64], to: &[f64], i: usize) -> f64 {
     let (a, b) = (from[i - 1], from[i]);
     let fraction = if (b - a).is_finite() {
         (x - a) / (b - a)
@@ -369,6 +373,19 @@ fn interpolate(x: f64, from: &[f64], to: &[f64]) -> f64 {
         (0.5 * x - 0.5 * a) / (0.5 * b - 0.5 * a)
     };
     (1. - fraction) * to[i - 1] + fraction * to[i]
+}
+
+// Only the inverse has an evenly spaced input grid. Multiplication locates
+// a likely interval, but may round onto the wrong side of a stored rank.
+// Use the original knots for the fraction and search on ambiguous edges.
+fn inverse_rank(x: f64, ranks: &[f64], values: &[f64]) -> f64 {
+    let last = ranks.len() - 1;
+    let j = (x * last as f64) as usize;
+    if j < last && ranks[j] < x && x < ranks[j + 1] {
+        between(x, ranks, values, j + 1)
+    } else {
+        interpolate(x, ranks, values)
+    }
 }
 
 impl QuantileMap {
@@ -403,6 +420,8 @@ impl QuantileMap {
             1.
         } else if v >= from[last] || (self.normal && v + EPS > from[last]) {
             to[last]
+        } else if inverse {
+            inverse_rank(v, ranks, values)
         } else {
             interpolate(v, from, to)
         };
