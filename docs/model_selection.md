@@ -80,6 +80,41 @@ original full dataset. For custom data types implement `SelectRows` with owned
 row selection; its implementation is responsible for validating its own shape.
 With feature `full`, the upstream backend remains at `model_selection::backend`.
 
+## How many indices does a fold need?
+
+Split 11 rows three ways, without shuffling. The first two tests get
+four rows each; the last gets three. Which row is at **training offset
+4** in the middle fold? Count from zero.
+
+```rust
+use sklearn_rust::model_selection::k_fold;
+
+let plan = k_fold(11, 3).unwrap();
+let middle = plan.clone().nth(1).unwrap();
+assert_eq!(middle.test, [4, 5, 6, 7]);
+assert_eq!(middle.train, [0, 1, 2, 3, 8, 9, 10]);
+assert_eq!(middle.train[4], 8);
+assert_eq!(plan.len(), 3); // only the clone advanced
+```
+
+The first four training offsets are unchanged. After that, add the
+width of the test block. [Lean checks the offset and length](../proofs/Baselines.lean)
+for any block `[start, stop)`. Together the two arrays hold 11 indices.
+Collecting all three pairs holds 33. `k_fold` remembers only sizes and
+the remaining fold numbers; even `nth` skips straight to the requested
+pair. Collect into a `Vec<Split>` when an API needs a borrowed `&[Split]`.
+
+Python regression searches with `cv=3` can replay this plan for each
+candidate. That saves space between folds but costs another traversal.
+A caller can also keep a pair alive while requesting the next one.
+Stratified classification has a different placement rule. An external
+splitter might reuse its buffers or [leave out tomorrow's rows](#when-a-fold-leaves-rows-out),
+so the search snapshots both sides before advancing it.
+
+Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
+Which grows with the number of folds: bytes held by the plan, bytes
+generated in one traversal, or both?
+
 ## What does a draw buy?
 
 With three penalties `[0.1, 1, 10]` and two intercept choices, a finite
