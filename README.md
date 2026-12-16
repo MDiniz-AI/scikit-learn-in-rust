@@ -839,6 +839,32 @@ Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
 keeps explicit zeros and skips unseen names. Try [lesson 105](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook)
 to tell a zero reading from an absent gauge.
 
+### Check word boundaries before training
+
+Inspect the terms on a sample of your training text:
+
+```python
+from sklearn_rust import CountVectorizer
+
+docs = ["किताब है", "किताब red", "blue"]
+print(CountVectorizer().fit(docs).get_feature_names_out().tolist())
+# ['blue', 'red', 'किताब', 'है']
+```
+
+The default `CountVectorizer` in scikit-learn 1.10.0 keeps only `blue` and
+`red` here (see [scikit-learn/scikit-learn#30935](https://github.com/scikit-learn/scikit-learn/issues/30935)).
+Our `CountVectorizer`, `TfidfVectorizer` and `HashingVectorizer` share a
+[tokenizer](src/feature_extraction.rs) that lowercases text and keeps runs
+of at least two Unicode scalar values matching Rust's `is_alphanumeric()`
+or `_`. Rust counts the vowel signs in `किताब` and `है` as alphabetic,
+while Python's default `\w` excludes them. The virama (`U+094D`) breaks
+the Rust run too: `हिन्दी english` yields `हिन`, `दी` and `english`.
+
+This character rule can split Indic words. Different boundaries change
+feature columns and TF-IDF weights, so reuse the training vectorizer for
+prediction. Even with the same hash width, different terms can populate
+different buckets.
+
 ### Discover topics without labels
 
 Fit `CountVectorizer` on the training documents and pass its CSR counts to
