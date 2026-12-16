@@ -18,9 +18,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
+- Use [dense Rust regression pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-neighbor-gets-closer-after-scaling)
+  inside multioutput regression, voting and stacking. Nearest neighbors,
+  trees and forests work as final steps. Wrap fit closures in `RegressorStep`.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
+- Use `MaxAbsScaler` with [finite sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
+  in Rust and Python. Mix dense and CSR batches after a reload and scale
+  sparse one-hot columns without filling in the zeros.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical
