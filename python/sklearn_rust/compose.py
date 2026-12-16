@@ -140,11 +140,17 @@ class TransformedTargetRegressor(_Regressor, _Estimator):
     def fit(self, X, y):
         targets, vector = _responses(y)
         if self.transformer is None:
+            if (self.func is None) != (self.inverse_func is None):
+                raise ValueError("Provide both func and inverse_func, or neither")
             # Keep the inverse paired with this fit even after set_params.
             transformer = FunctionTransformer(self.func, self.inverse_func, validate=True)
         else:
+            if self.func is not None or self.inverse_func is not None:
+                raise ValueError("Use either transformer or func and inverse_func")
             transformer = _fresh_estimator(self.transformer)
-        yt = transformer.fit_transform(targets)
+        # Use the fitted mapping, not a training-only fit_transform shortcut.
+        transformer.fit(targets)
+        yt = transformer.transform(targets)
         if vector and yt.ndim == 2 and yt.shape[1] == 1:
             yt = yt[:, 0]
         regressor = _fresh_estimator(self._regressor()).fit(X, yt)

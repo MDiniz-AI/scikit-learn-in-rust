@@ -52,6 +52,34 @@ def test_rejected_function_change_cannot_reinterpret_old_predictions():
     np.testing.assert_allclose(model.predict(x), np.square(control.predict(x)))
 
 
+@pytest.mark.parametrize("functions", [
+    dict(func=np.log), dict(inverse_func=np.exp),
+    dict(transformer=preprocessing.StandardScaler(), func=np.log, inverse_func=np.exp),
+])
+def test_ambiguous_or_missing_inverse_rejected_before_changing_units(functions):
+    x = np.arange(6.)[:, None]
+    y = 1. + x[:, 0]
+    with pytest.raises(ValueError):
+        compose.TransformedTargetRegressor(**functions).fit(x, y)
+    model = rust.TransformedTargetRegressor().fit(x, y)
+    before = model.predict(x)
+    with pytest.raises(ValueError, match="func"):
+        model.set_params(**functions).fit(x, y)
+    np.testing.assert_array_equal(model.predict(x), before)
+
+
+def test_frozen_scaler_keeps_its_original_units_during_training():
+    x = np.arange(6.)[:, None]
+    y = x[:, 0] + 100.
+    scaler = rust.StandardScaler().fit(x)
+    expected = scaler.transform(y[:, None])[:, 0]
+    model = rust.TransformedTargetRegressor(
+        rust.Ridge(), transformer=rust.FrozenEstimator(scaler)
+    ).fit(x, y)
+    np.testing.assert_array_equal(scaler.mean_, [2.5])
+    np.testing.assert_array_equal(model.regressor_.predict(x), rust.Ridge().fit(x, expected).predict(x))
+
+
 @pytest.mark.parametrize("columns", [0, 1, 2], ids=["vector", "column", "matrix"])
 def test_fitted_templates_supply_configuration_without_sharing_state(columns):
     x = np.arange(8.)[:, None]

@@ -637,7 +637,11 @@ would turn a prediction near **4.11** into **103.43**.
 
 The [regression check](../tests/test_target_refit.py) verifies that both
 members survive together, including when the inverse is a function.
-A successful fit replaces both. A target vector produces a vector; a
+A successful fit replaces both. Supply a transformer **or** the pair
+`func` and `inverse_func`. For an intentional one-way transformation,
+pass `lambda values: values` for the identity direction. Wrap a fitted
+scaler in `FrozenEstimator` to keep its original mean and divisor.
+A target vector produces a vector; a
 one-column matrix keeps its column. The regressor can take sparse
 features even though the target scaler works on dense columns.
 
