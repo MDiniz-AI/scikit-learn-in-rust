@@ -48,6 +48,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 
 - `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
   labels declared before their first observation survive the restart.
+- `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
+  and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
+  affects new rows. `CategoricalNB` also keeps the range of valid codes,
+  including those reserved but never observed.
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
   retain their learning clocks. If averaging is paused, the next call can
   [resume the average](../tests/test_fitted_state.py) after loading.
@@ -70,6 +74,34 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## Does an unused category matter?
+
+Train two `CategoricalNB` models on the same four rows. In the first
+batch, reserve **4** codes for one model and **8** for the other. In
+the second, set both minima to 4. Use `alpha=0.5` for that update.
+
+| Batch | Codes | Classes |
+|---|---|---|
+| First | 0, 2 | 0, 1 |
+| Second | 1, 0 | 1, 1 |
+
+Both models now report `n_categories_ = [4]` for the latest batch.
+They have identical counts and neither saw code 3. Should the models
+give it the same probability of class 0?
+
+No. With `m` reserved codes and `n` rows of a class, the smoothed
+likelihood of that unseen code is `0.5 / (n + 0.5 × m)`. Weighting by
+the class frequencies 1/4 and 3/4 and normalizing gives
+`P(class 0 | code 3) = (m + 6) / (4m + 12)`. The first model gives
+**5/14**, the second **7/22**. A restart needs the cumulative width
+even for queries that fit inside the latest batch's range.
+
+The [Rust checks](../tests/discrete_state.rs) reload both models and
+also save codes 0 and 1,000,000,000 without storing the gaps. Run
+`cargo test --locked --features serde --test discrete_state`.
+The [Lean proof](../proofs/NaiveBayes.lean) `reserved_category_gap`
+compares the two probabilities for any pair of ordered widths.
 
 ## Why save the intermediate centers?
 

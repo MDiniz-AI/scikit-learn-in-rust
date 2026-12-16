@@ -5,6 +5,7 @@
 use numpy::{PyReadonlyArrayDyn, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
+use serde::{Serialize, de::DeserializeOwned};
 use sklearn_rust::{
     Labels, Matrix, Vector,
     csr::{CsrMatrix, Features},
@@ -53,6 +54,10 @@ fn reference(test: impl FnOnce(Python<'_>) -> PyResult<()>) -> PyResult<()> {
         );
         test(py)
     })
+}
+
+fn reload<T: Serialize + DeserializeOwned>(model: &T) -> T {
+    serde_json::from_slice(&serde_json::to_vec(model).unwrap()).unwrap()
 }
 
 fn csr<'py>(py: Python<'py>, x: &CsrMatrix) -> PyResult<Bound<'py, PyAny>> {
@@ -163,7 +168,9 @@ fn sparse_counts_survive_new_cutoffs_and_smoothing() -> PyResult<()> {
             model.call_method("set_params", (), Some(&params))?;
             model.call_method1("partial_fit", (&later, yb.to_pyarray(py)))?;
             let mut fit = initial.fit_with_classes(&a, &ya, &ids).unwrap();
+            fit = reload(&fit);
             fit.partial_fit_with_config(&b, &yb, next).unwrap();
+            fit = reload(&fit);
             close(fit.class_count(), &model.getattr("class_count_")?, 0.)?;
             close(fit.feature_count(), &model.getattr("feature_count_")?, 0.)?;
             close(
@@ -212,11 +219,13 @@ fn categorical_widths_keep_earlier_codes() -> PyResult<()> {
         model.call_method("set_params", (), Some(&params))?;
         model.call_method1("partial_fit", (b.to_pyarray(py), yb.to_pyarray(py)))?;
         let mut fit = CategoricalNB::default().fit(&a, &ya).unwrap();
+        fit = reload(&fit);
         let cfg = CategoricalNB {
             min_categories: vec![10],
             ..CategoricalNB::new(0.125)
         };
         fit.partial_fit_with_config(&b, &yb, cfg).unwrap();
+        fit = reload(&fit);
         let widths: Vec<usize> = model.getattr("n_categories_")?.extract()?;
         assert_eq!(fit.batch_categories(), widths);
         assert_eq!(fit.n_categories(), &[24; 5]);
@@ -335,10 +344,8 @@ fn averaged_steps_across_reconfigured_batches_and_restarts() -> PyResult<()> {
                     &cls.call_method1("predict_proba", (q.to_pyarray(py),))?,
                     1e-10,
                 )?;
-                regression =
-                    Some(serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap());
-                classifier =
-                    Some(serde_json::from_slice(&serde_json::to_vec(&fitted).unwrap()).unwrap());
+                regression = Some(reload(&fit));
+                classifier = Some(reload(&fitted));
             }
         }
         Ok(())
@@ -373,7 +380,7 @@ fn one_class_freezes_offset_then_promotes_average() -> PyResult<()> {
             .call((), Some(&params))?;
         model.call_method1("partial_fit", (a.to_pyarray(py),))?;
         let mut fit = cfg.partial_fit(&a, None).unwrap();
-        fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        fit = reload(&fit);
         let offset = fit.offset();
         let mut next = cfg;
         next.nu = 0.25;
@@ -391,7 +398,7 @@ fn one_class_freezes_offset_then_promotes_average() -> PyResult<()> {
         close(fit.coef(), &model.getattr("coef_")?, 1e-10)?;
         // Restart during the pause. Resuming the average needs both the
         // visible slopes and the last iterate from before the pause.
-        fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        fit = reload(&fit);
         next.options.average = Some(13);
         next.options.fit_intercept = true;
         model.setattr("average", 13)?;
