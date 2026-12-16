@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical
   dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
+- Save or copy fitted decision trees, extra trees and their forests for
+  classification and regression. `apply` keeps the same leaf IDs, and
+  [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-zero-mean-no-votes).
 
 ## 0.4.0 — 2026-12-16
 
