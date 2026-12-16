@@ -30,6 +30,7 @@ Usage: cargo xtask <command>
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
+  profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
   profile-mlp [OPTIONS]              Compare ordered MLP training on cached MNIST or Fashion-MNIST
@@ -136,7 +137,7 @@ fn main() -> Result<()> {
         }
         [
             "profile-stacking" | "profile-scaling" | "profile-mlp" | "profile-pca"
-            | "profile-histogram",
+            | "profile-histogram" | "profile-hdbscan",
             ..,
         ]
         | ["dataset" | "streams", ..]
