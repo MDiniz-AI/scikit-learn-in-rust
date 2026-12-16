@@ -175,41 +175,53 @@ pub fn group_balance(
     let mut totals = BTreeMap::<usize, usize>::new();
     for (&group, &label) in groups.iter().zip(y) {
         *by_group.entry(group).or_default().entry(label).or_default() += 1;
+        if by_group.len() > 16 {
+            break;
+        }
         *totals.entry(label).or_default() += 1;
     }
     if !(2..=16).contains(&by_group.len()) {
         return Err("exact group diagnostic supports 2 to 16 distinct groups");
     }
-    let mut ids: Vec<_> = by_group.keys().copied().collect();
-    Mt19937::new(seed).shuffle(&mut ids);
+    let mut ordered: Vec<_> = by_group.into_iter().collect();
+    Mt19937::new(seed).shuffle(&mut ordered);
+    let mut trial: BTreeMap<_, _> = totals.into_iter().map(|(y, n)| (y, [0, n])).collect();
+    let mut error = y.len() as u128; // Empty subset misses each class by its total.
     let mut best = u128::MAX;
-    let mut reserved = BTreeSet::new();
+    let mut best_mask = 0;
     let mut counts = BTreeMap::new();
-    for mask in 1..(1usize << ids.len()) - 1 {
-        let selected = || {
-            ids.iter()
-                .enumerate()
-                .filter_map(|(i, &id)| (mask & (1 << i) != 0).then_some(id))
-        };
-        let mut trial: BTreeMap<_, _> = totals.iter().map(|(&y, &n)| (y, [0, n])).collect();
-        for id in selected() {
-            for (&label, &n) in &by_group[&id] {
-                trial.get_mut(&label).unwrap()[0] += n;
+    for mask in 1..(1usize << ordered.len()) - 1 {
+        // Incrementing the binary mask removes its trailing ones and adds
+        // the next group. Preserve the seeded first-minimum tie break while
+        // updating fewer than two groups per subset on average.
+        let added = mask.trailing_zeros() as usize;
+        for (i, (_, changes)) in ordered[..=added].iter().enumerate() {
+            for (&label, &n) in changes {
+                let [test, total] = trial.get_mut(&label).unwrap();
+                let deviation = |k: usize| (k as u128 * parts as u128).abs_diff(*total as u128);
+                error -= deviation(*test);
+                if i == added {
+                    *test += n;
+                } else {
+                    *test -= n;
+                }
+                error += deviation(*test);
             }
         }
-        let error = trial
-            .values()
-            .map(|&[test, total]| (test as u128 * parts as u128).abs_diff(total as u128))
-            .sum();
         if error < best {
             best = error;
-            reserved = selected().collect();
-            counts = trial;
+            best_mask = mask;
+            counts.clone_from(&trial);
             if best == 0 {
                 break;
             }
         }
     }
+    let reserved: BTreeSet<_> = ordered
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(id, _))| (best_mask & (1 << i) != 0).then_some(id))
+        .collect();
     let (test, train) = (0..groups.len()).partition(|&i| reserved.contains(&groups[i]));
     let infeasible = counts
         .iter()

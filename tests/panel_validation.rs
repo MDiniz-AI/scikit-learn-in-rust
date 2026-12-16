@@ -71,6 +71,62 @@ fn concentrated_rare_class_cannot_be_split_in_half() -> Result<()> {
 }
 
 #[test]
+fn the_best_joint_assignment_can_miss_an_individually_feasible_class() -> Result<()> {
+    // Every class appears twice, in two different groups. Splitting each
+    // class in half would require coloring a triangle with two colors.
+    let groups = [10, 10, 20, 20, 30, 30];
+    let labels = [2, 3, 2, 7, 3, 7];
+    for seed in 0..8 {
+        let report = group_balance(&groups, &labels, 2, seed)?;
+        assert_eq!(report.infeasible.len(), 1);
+        assert_eq!(report.split.test.len(), 2);
+        for i in report.split.train {
+            assert!(report.split.test.iter().all(|&j| groups[i] != groups[j]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn whole_group_counts_reach_the_exhaustive_minimum_on_uneven_groups() -> Result<()> {
+    let groups = [6, 3, 4, 6, 3, 0, 2, 2, 1, 1, 6, 5, 3, 0, 5, 2, 5];
+    let y = [9, 8, 7, 9, 7, 8, 9, 9, 7, 9, 8, 7, 9, 8, 8, 8, 9];
+    for parts in 2..=5 {
+        // Enumerate on original group IDs; count directly from the rows.
+        let best = (1..127)
+            .map(|mask| {
+                [7, 8, 9]
+                    .into_iter()
+                    .map(|label| {
+                        let total = y.iter().filter(|&&a| a == label).count();
+                        let test = (0..y.len())
+                            .filter(|&i| y[i] == label && mask & (1 << groups[i]) != 0)
+                            .count();
+                        (test * parts).abs_diff(total)
+                    })
+                    .sum::<usize>()
+            })
+            .min()
+            .unwrap();
+        for seed in [0, 87, u32::MAX] {
+            let report = group_balance(&groups, &y, parts, seed)?;
+            let mut error = 0;
+            for (&label, &[test, total]) in &report.counts {
+                assert_eq!(
+                    test,
+                    report.split.test.iter().filter(|&&i| y[i] == label).count()
+                );
+                error += (test * parts).abs_diff(total);
+            }
+            assert_eq!(error, best);
+        }
+    }
+    let many: Vec<_> = (0..17).collect();
+    assert!(group_balance(&many, &many, 2, 0).is_err());
+    Ok(())
+}
+
+#[test]
 fn early_short_folds_are_not_complete_fixed_windows() -> Result<()> {
     assert!(time_series_split(&[0., 1., 1., 2.], 2, 0).is_err());
     let times: Vec<_> = (0..12).map(f64::from).collect();
