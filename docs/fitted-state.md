@@ -48,6 +48,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 
 - `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
   labels declared before their first observation survive the restart.
+- `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
+  `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
+  and `IterativeImputer` keep their fitted transforms.
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
@@ -74,6 +77,44 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## What does a scale of one mean?
+
+Try `MinMaxScaler` on two columns. Both start at zero. One is constant;
+the other already spans a full unit. Both initially transform `0.25`
+to `0.25`, because the scaler uses a divisor of one for a constant column.
+
+| Training values | Saved maximum | After adding 0.5 | New transform of 0.25 |
+|---|---:|---:|---:|
+| 0, 0 | 0 | 0.5 | 0.5 |
+| 0, 1 | 1 | 1 | 0.25 |
+
+The scaler saves the observed extrema and rebuilds the multiplier on
+load. On these nonnegative values `MaxAbsScaler` gives the same answers.
+Run `cargo test --locked --features serde --test numeric_state` for
+the [worked example](../tests/numeric_state.rs). The [Lean proof](../proofs/Streaming.lean)
+`extrema_resume_gap` compares the divisors in exact arithmetic. Multiply
+the example by four to get `q=1`, `a=2` and `u=4`.
+
+### Which columns survive a restart?
+
+Suppose the first of three sensors never reported a value while training.
+`SimpleImputer` normally drops it. A later reading from that sensor
+cannot change the fitted width. With `keep_empty_features=True`, a
+missing reading gets a zero instead. In a JSON checkpoint, `null` means
+“drop this column” and `0` means “keep it with a zero fill.”
+
+The choice of imputer also affects what travels with the model:
+
+- `SimpleImputer` needs one statistic per input column. `VarianceThreshold`
+  saves its training statistics and cutoff, keeping only values **strictly**
+  above that cutoff.
+- `KNNImputer` needs the training rows, in order, to choose donors for
+  each missing value. The file grows with the number of training rows.
+- `IterativeImputer` saves the initial fills, bounds and fitted linear
+  predictors in replay order. The predictors use the **retained** column
+  numbers. The appended missing indicators use the **original** numbers.
+  They can still flag the first sensor even when its values were dropped.
 
 ## Does an unused category matter?
 

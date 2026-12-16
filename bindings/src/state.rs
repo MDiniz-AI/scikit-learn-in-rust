@@ -11,6 +11,7 @@ use super::{
     ridge::Margins,
     robust::Responses,
     stochastic::Online,
+    transforms::{Chain, Impute, Indicator, NeighborFill, Scaler, Variance},
 };
 use pyo3::{
     PyClass,
@@ -76,6 +77,12 @@ pub(super) fn _restore_fitted<'py>(
     }
     models!(
         Scale,
+        Scaler,
+        Impute,
+        Indicator,
+        NeighborFill,
+        Chain,
+        Variance,
         NormalEquations,
         Linear,
         Responses,

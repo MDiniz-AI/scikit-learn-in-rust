@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Compare memory on the first and second Ridge load with
   `fitted_copy --load-control`. The [narrow-model comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-the-first-load-cost-more-memory)
   shows why less growth during a call can still mean a higher peak.
+- Save fitted numeric pipelines with imputation, variance selection and
+  robust scaling. `MinMaxScaler` and `MaxAbsScaler` can also resume
+  training after a reload. See [what a scale of one can hide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-scale-of-one-mean).
 
 ## 0.3.0 — 2026-12-16
 

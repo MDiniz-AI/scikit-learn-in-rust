@@ -72,6 +72,91 @@ def test_scaler_keeps_moments_including_a_previously_constant_column(restore):
     assert original.n_samples_seen_ == 49 and original.var_[1] == 0.
 
 
+@pytest.mark.parametrize("scaler", [rust.MinMaxScaler, rust.MaxAbsScaler])
+def test_same_unit_scale_can_hide_different_extrema(restore, scaler):
+    probe = [[.25]]
+    for maximum, expected in [(0., .5), (1., .25)]:
+        saved = scaler().fit([[0.], [maximum]])
+        assert_array_equal(saved.transform(probe), probe)
+        resumed = restore(saved)
+        with pytest.raises(ValueError):
+            resumed.partial_fit([[4., 5.]])
+        resumed.partial_fit([[.5]])
+        assert_array_equal(saved.transform(probe), probe)
+        assert_array_equal(resumed.transform(probe), [[expected]])
+        assert_array_equal(restore(resumed).inverse_transform([[expected]]), probe)
+
+
+def test_saved_numeric_pipeline_keeps_the_training_columns_and_units(restore):
+    train = X.copy()
+    train[::4, 0], train[:, 1], train[:, 3] = np.nan, np.nan, 7.
+    query = QUERY.copy()
+    query[::2, 0] = np.nan
+    line = rust.Pipeline([
+        ("fill", rust.SimpleImputer(strategy="median")),
+        ("select", rust.VarianceThreshold()),
+        ("scale", rust.RobustScaler()),
+        ("line", rust.Ridge()),
+    ]).fit(train, Y)
+    resumed = restore(line)
+    assert_array_equal(resumed.predict(query), line.predict(query))
+    steps = resumed.named_steps
+    assert np.isnan(steps["fill"].statistics_[1])
+    assert_array_equal(steps["select"].get_support(indices=True), [0, 1, 3])
+    assert_array_equal(steps["scale"].center_, np.nanmedian(train[:, [0, 2, 4]], axis=0))
+
+
+def test_saved_sparse_mask_keeps_an_exact_cutoff_and_implicit_zeros(restore):
+    train = csr_matrix([[0., np.nan, 1., 3.], [4., np.nan, 0., 0.]])
+    selector = rust.VarianceThreshold(.25).fit(train)
+    selector.set_params(threshold=0.)
+    resumed = restore(selector)
+    assert_array_equal(resumed.variances_, [4., np.nan, .25, 2.25])
+    assert_array_equal(resumed.get_support(indices=True), [0, 3])
+    held = csr_matrix([[np.nan, 9., 2., 0.], [0., 1., 0., 7.]])
+    selected = resumed.transform(held)
+    assert selected.format == "csr" and selected.nnz == 2
+    assert_array_equal(resumed.inverse_transform(selected).toarray(),
+                       [[np.nan, 0., 0., 0.], [0., 0., 0., 7.]])
+
+
+def test_saved_missing_indicator_rejects_a_new_missing_column(restore):
+    flags = restore(rust.MissingIndicator().fit([[0., np.nan], [1., 5.]]))
+    assert_array_equal(flags.transform([[3., np.nan]]), [[True]])
+    with pytest.raises(ValueError):
+        flags.transform([[np.nan, 4.]])
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_saved_neighbors_keep_donors_and_fallback_means(restore, keep):
+    train = [[1., 2., np.nan], [1., 4., np.nan], [2., 12., np.nan]]
+    model = rust.KNNImputer(weights="distance", add_indicator=True, keep_empty_features=keep)
+    model.fit(train).set_params(weights="uniform", n_neighbors=1)
+    resumed = restore(model)
+    query = [[1., np.nan, 7.], [np.nan, np.nan, np.nan]]
+    assert_array_equal(resumed.indicator_.features_, [2])
+    assert_array_equal(resumed.transform(query), model.transform(query))
+    assert_array_equal(resumed.transform(query)[:, 1], [3., 6.])
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_saved_chain_replays_predictors_in_order_on_the_retained_axis(restore, keep):
+    train = X.copy()
+    train[:, 0], train[::4, 1], train[::3, 3] = np.nan, np.nan, np.nan
+    q = QUERY.copy()
+    q[:, 1], q[::2, 3] = np.nan, np.nan
+    model = rust.IterativeImputer(max_iter=3, tol=0., random_state=31, imputation_order="random",
+                                 n_nearest_features=2, skip_complete=True, add_indicator=True,
+                                 min_value=-.05, max_value=.1, keep_empty_features=keep).fit(train)
+    resumed = restore(model)
+    assert_array_equal(resumed.transform(q), model.transform(q))
+    assert resumed.n_iter_ == 3 and len(resumed.imputation_sequence_) == 6
+    for a, b in zip(resumed.imputation_sequence_, model.imputation_sequence_, strict=True):
+        assert a.feat_idx == b.feat_idx
+        assert_array_equal(a.neighbor_feat_idx, b.neighbor_feat_idx)
+        assert_array_equal(a.estimator.coef_, b.estimator.coef_)
+
+
 def test_gaussian_keeps_the_declared_but_unseen_class(restore):
     classes = np.array(["cyan", "amber", "blue"])
     labels = classes[np.arange(len(Y)) % 3]
