@@ -317,17 +317,46 @@ class GridSearchCV(_BaseSearchCV):
         return self._run_search(X, y, _grid_candidates(self.param_grid), groups)
 
 
+def _sample_positions(size, count, random_state):
+    if random_state is not None and not isinstance(random_state, np.random.RandomState):
+        return _native.sample_parameter_indices(size, count, _seed(random_state))
+    # Match the regimes in src/mt19937/sampling.rs, but take draws directly
+    # from a shared NumPy stream. Even one extra seed draw changes later fits.
+    if count == size:
+        return range(size)
+    rng = np.random if random_state is None else random_state
+    fraction = count / size
+    if fraction <= .01:
+        # Track distinct positions in draw order without expanding the grid.
+        seen = {}
+        while len(seen) < count:
+            seen[rng.randint(size)] = None
+        return seen
+    if fraction >= .99:
+        positions = list(range(count))
+        for i in range(count, size):
+            j = rng.randint(i + 1)
+            if j < count:
+                positions[j] = i
+        return positions
+    return rng.permutation(size)[:count]
+
+
 def _parameter_samples(space, n_iter, random_state):
     """Decode just the sampled grid positions, or draw distributions with replacement."""
     grids, finite = _parameter_space(space, distributions=True)
 
-    seed = _seed(random_state)
     if not finite:
-        rng = np.random.default_rng(seed)
+        # Distributions may draw more than once. Share the stream across
+        # the block choice, sorted keys and every call to rvs.
+        rng = np.random.mtrand._rand if random_state is None else random_state
+        if not isinstance(rng, np.random.RandomState):
+            rng = np.random.RandomState(_seed(rng))
+        blocks = [sorted(grid.items()) for grid in grids]
         for _ in range(n_iter):
-            grid = grids[0] if len(grids) == 1 else grids[int(rng.integers(len(grids)))]
-            yield {k: v.rvs(random_state=int(rng.integers(2**31))) if hasattr(v, "rvs")
-                   else v[int(rng.integers(len(v)))] for k, v in grid.items()}
+            block = blocks[rng.randint(len(blocks))]
+            yield {k: v.rvs(random_state=rng) if hasattr(v, "rvs")
+                   else v[rng.randint(len(v))] for k, v in block}
         return
 
     # Each dictionary contributes one contiguous block of the Cartesian product.
@@ -342,7 +371,7 @@ def _parameter_samples(space, n_iter, random_state):
         warnings.warn(f"The total space of parameters {size} is smaller than n_iter={n_iter}. "
                       f"Running {size} iterations. For exhaustive searches, use GridSearchCV.",
                       UserWarning, stacklevel=4)
-    for position in _native.sample_parameter_indices(size, min(size, n_iter), seed):
+    for position in _sample_positions(size, min(size, n_iter), random_state):
         block = bisect_right(offsets, position) - 1
         index = position - offsets[block]
         sample = {}
