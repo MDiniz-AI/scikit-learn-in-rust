@@ -298,6 +298,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<isotonic::Isotonic>()?;
     m.add_class::<calibration::CalibrationMap>()?;
     m.add_function(wrap_pyfunction!(multiclass::pairwise_decisions, m)?)?;
+    m.add_function(wrap_pyfunction!(multiclass::output_code_book, m)?)?;
+    m.add_function(wrap_pyfunction!(multiclass::decode_output_codes, m)?)?;
     m.add_class::<target::TargetMeans>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;

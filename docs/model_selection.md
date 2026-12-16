@@ -192,6 +192,22 @@ label still determines the vote. The [shared reducer](../src/multiclass/votes.rs
 consumes one pair at a time. [Compare all three decisions](../tests/test_multiclass.py)
 or run `cargo xtask reference multi_reference`.
 
+## Why keep the size of a margin?
+
+Suppose two class codes are `(+1, −1)` and `(−1, +1)`. For scores
+`(0.1, 2)` their squared distances are `9.81` and `2.21`. Replacing
+both scores with `+1` would turn that clear second-class win into a tie.
+[Lean checks the comparison](../proofs/Baselines.lean) for any two
+ordered rational scores.
+
+`OutputCodeClassifier` learns one binary response per bit. A margin
+model uses signed words, while a probability-only model uses `0` and `1`.
+With three classes and `code_size=1.5` the book has four bits, rounding
+down. Duplicate words remain valid; exact ties select the first class.
+The [Rust decoder](../src/multiclass.rs) compares one code word at a
+time, avoiding a queries × classes × bits array. [Check the seeded
+words, individual responses and final labels](../tests/test_multiclass.py).
+
 ## One pipeline per label column
 
 A parcel can have both a route and a bin. The route numbers and bin numbers
