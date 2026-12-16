@@ -23,6 +23,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Inspect the fitted columns with `get_feature_names_out()` or select a
   classifier response with `stack_method`
   ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
+- Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
+  Use `cv="prefit", refit=False` to tune an existing classifier on a separate holdout.
 
 ### Changed
 
@@ -45,6 +47,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   in both training and prediction. It prefers decision scores over hard
   predictions when probabilities are unavailable
   ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
+- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search)
+  when a pipeline starts with `KernelCenterer`.
+- Python threshold classifiers can now [use the refitted winner of a grid or randomized search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+- Python `TunedThresholdClassifierCV` can tune a classifier on [sparse data](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
+- Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
+  sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
+  validation and refit. For unsupervised models, you can omit `y` in `fit` and `score`.
 
 ## 0.3.0 — 2026-12-16
 

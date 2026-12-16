@@ -7,6 +7,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import model_selection as ref
 from sklearn.ensemble import StackingClassifier, StackingRegressor
+from sklearn.exceptions import NotFittedError
 from sklearn.feature_selection import SequentialFeatureSelector
 from sklearn.linear_model import LogisticRegression, Ridge, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
@@ -314,6 +315,41 @@ def _classes():
     return x, y
 
 
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("base,key", [(rust.RidgeClassifier, "alpha"), (rust.LogisticRegression, "C")])
+def test_threshold_can_tune_a_search_winner(name, base, key):
+    x, y = _classes()
+    grid = {key: [.1, 1., 10.]}
+    options = dict(n_iter=2, random_state=42) if name == "RandomizedSearchCV" else {}
+    reference = getattr(ref, name)(base(), grid, cv=2, **options)
+    search = getattr(rust, name)(base(), grid, cv=2, **options)
+    assert not hasattr(search, "classes_")
+    assert not hasattr(search, "n_features_in_")
+    margin = search.decision_function
+    with pytest.raises(NotFittedError):
+        margin(x)
+
+    tune = dict(cv=3, thresholds=11, scoring="accuracy")
+    expected = ref.TunedThresholdClassifierCV(reference, **tune).fit(x, y)
+    actual = rust.TunedThresholdClassifierCV(search, **tune).fit(x, y)
+    assert_array_equal(actual.classes_, expected.classes_)
+    assert actual.n_features_in_ == x.shape[1]
+    assert actual.best_threshold_ == pytest.approx(expected.best_threshold_, abs=1e-12)
+    assert_array_equal(actual.predict(x), expected.predict(x))
+    assert hasattr(actual, "predict_log_proba") == (key == "C")
+    if key == "C":
+        assert_allclose(actual.predict_log_proba(x), expected.predict_log_proba(x), atol=1e-12)
+
+    # A saved method must use the latest refit and never expose a stale classifier.
+    search.fit(x, y)
+    assert_allclose(margin(x), expected.decision_function(x), atol=1e-12)
+    search.set_params(refit=False).fit(x, 1 - y)
+    for field in ("decision_function", "predict_log_proba", "classes_", "n_features_in_"):
+        assert not hasattr(search, field)
+    with pytest.raises(AttributeError, match="refit"):
+        margin(x)
+
+
 def test_none_and_split_lists_match_scikit_learn():
     x, y = _classes()
     grid = {"n_neighbors": [1, 3, 5, 7]}
@@ -480,3 +516,51 @@ def test_threshold_interpolates_different_probability_ranges():
     actual = rust.TunedThresholdClassifierCV(rust.KNeighborsClassifier(5), **opts).fit(x, y)
     assert_allclose(actual.best_threshold_, expected.best_threshold_)
     assert_allclose(actual.best_score_, expected.best_score_)
+
+
+@pytest.mark.parametrize("base,method", [
+    (rust.RidgeClassifier, "auto"), (rust.RidgeClassifier, "decision_function"),
+    (rust.LogisticRegression, "auto"), (rust.LogisticRegression, "predict_proba"),
+    (rust.LogisticRegression, "decision_function"),
+])
+def test_tuned_threshold_uses_the_same_response_for_scoring_and_prediction(base, method):
+    x, y = _classes()
+    opts = dict(cv=3, scoring="accuracy", thresholds=17, response_method=method, store_cv_results=True)
+    expected = ref.TunedThresholdClassifierCV(base(), **opts).fit(x, y)
+    model = rust.TunedThresholdClassifierCV(base(), **opts)
+    assert hasattr(model, "predict_proba") == hasattr(base(), "predict_proba")
+    margin = model.decision_function
+    with pytest.raises(NotFittedError):
+        margin(x)
+    model.fit(x, y)
+    assert model.n_features_in_ == x.shape[1]
+    assert_array_equal(model.classes_, expected.classes_)
+    assert_allclose(margin(x), expected.decision_function(x), atol=1e-12)
+    for key in ("thresholds", "scores"):
+        assert_allclose(model.cv_results_[key], expected.cv_results_[key], atol=1e-12)
+    assert model.best_threshold_ == pytest.approx(expected.best_threshold_, abs=1e-12)
+    assert model.best_score_ == pytest.approx(expected.best_score_, abs=1e-12)
+    assert_array_equal(model.predict(x), expected.predict(x))
+    if hasattr(base(), "predict_proba"):
+        assert_allclose(model.predict_log_proba(x), expected.predict_log_proba(x), atol=1e-12)
+
+
+def test_tuned_margin_owns_its_grid_and_replaces_results_only_on_success():
+    x = np.array([-2., -1., 1., 2., -1.5, 1.5])[:, None]
+    y = np.array(["no", "no", "yes", "yes", "no", "yes"])
+    grid = np.array([.2, -.2, .1])
+    model = rust.TunedThresholdClassifierCV(
+        rust.RidgeClassifier(), cv=[(np.arange(4), np.arange(4, 6))], thresholds=grid,
+        scoring="accuracy", refit=False, store_cv_results=True,
+    ).fit(x, y)
+    grid[:] = 0.
+    assert_array_equal(model.cv_results_["thresholds"], [.2, -.2, .1])
+    assert_array_equal(model.cv_results_["scores"], [1., 1., 1.])
+    assert model.best_threshold_ == .2
+    assert not hasattr(model, "predict_proba")
+    with pytest.raises(AttributeError, match="predict_proba"):
+        model.set_params(response_method="predict_proba", store_cv_results=False).fit(x, y)
+    assert_array_equal(model.predict(x), y)
+    assert_array_equal(model.cv_results_["thresholds"], [.2, -.2, .1])
+    model.set_params(response_method="auto", thresholds=5).fit(x, y)
+    assert not hasattr(model, "cv_results_")

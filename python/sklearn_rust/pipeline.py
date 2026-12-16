@@ -2,7 +2,7 @@
 import copy
 import numpy as np
 
-from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
+from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform, _pairwise_input_of,
                     _stack_blocks, _tags_of, _Transformer, _wrapped_is_fitted)
 
 
@@ -16,6 +16,10 @@ class Pipeline(_Estimator):
     @property
     def _estimator_type(self):
         return _estimator_type_of(self.steps[-1][1]) if self.steps else None
+
+    @property
+    def _pairwise_input(self):
+        return _pairwise_input_of(self.steps[0][1]) if self.steps else False
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()

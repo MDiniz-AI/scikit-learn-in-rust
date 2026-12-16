@@ -158,6 +158,25 @@ means and population deviations. `refit_time_` covers the final full-data
 fit. With `refit=False` the table is available without a prediction
 model or refit time. [Compare the two searches with scikit-learn](../tests/test_search_results.py).
 
+With `refit=True`, the search exposes the winner's `n_features_in_` and,
+for a classifier, `classes_`. You can pass the search to a threshold tuner:
+it uses the winner's probabilities or decision margins in each outer fold.
+
+Both searches accept sparse features when the estimator does. A custom
+splitter sees your original sparse format. The search then uses CSR to
+select training and validation rows and to refit the winner. For a model
+such as `KMeans`, call `search.fit(X)` and `search.score(X)` without a
+target. The [sparse and grouped examples](../tests/test_native_cv.py)
+check the individual fold scores against a dense reference.
+
+For a precomputed kernel, pass the square training matrix to `fit`.
+When a pipeline starts with `KernelCenterer`, each fold trains on
+`K[train][:, train]` and scores on `K[test][:, train]`. Both blocks
+use the same training columns in the same order. After refitting,
+predict with a rectangular matrix that compares each new row to all
+training rows. [The nested search example](../tests/test_native_cv.py)
+checks that the outer and inner folds both respect those columns.
+
 ## What does a draw buy?
 
 With three penalties `[0.1, 1, 10]` and two intercept choices, a finite
@@ -308,6 +327,18 @@ scikit-learn 1.10.0, whose interpolation assumes ascending cutoffs even
 for an explicit list. With an integer count, different folds can have
 different probability ranges, so interpolation onto a common grid is
 still needed. [Try the six permutations and the holdout checks](../tests/test_cv_splits.py).
+
+By default the tuner uses `predict_proba` when available and falls back
+to `decision_function` for classifiers such as `RidgeClassifier`. Set
+`response_method="decision_function"` to tune a margin explicitly.
+The fitted cutoff stays on the scale used during validation. With
+`store_cv_results=True`, compare `cv_results_["scores"]` against
+`cv_results_["thresholds"]` to see which other cutoffs scored well.
+
+Already trained a classifier? Pass it to `TunedThresholdClassifierCV`
+with `cv="prefit", refit=False` and call `fit` on a separate validation
+set. All those rows score the cutoffs. The tuner uses the fitted model
+directly, including when only one of its two labels appears in the holdout.
 
 ## Which rows teach the probability curve?
 

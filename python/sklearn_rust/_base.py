@@ -172,6 +172,15 @@ def _estimator_type_of(estimator: Any) -> str | None:
     return estimator.__sklearn_tags__().estimator_type
 
 
+def _pairwise_input_of(estimator: Any) -> bool:
+    """Check how to slice a fold without importing scikit-learn for native fits."""
+    if isinstance(estimator, _Estimator):
+        return estimator._pairwise_input
+    if not hasattr(estimator, "__sklearn_tags__"):
+        return False
+    return estimator.__sklearn_tags__().input_tags.pairwise
+
+
 def _tags_of(estimator: Any) -> Tags:
     from sklearn.utils import get_tags  # type: ignore[import-untyped]
     return get_tags(estimator)
@@ -227,6 +236,7 @@ class _Estimator:
     _requires_fit: bool = True
     _transformer: bool | None = None
     _sparse_input: bool = False
+    _pairwise_input: bool = False
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
 
@@ -254,6 +264,7 @@ class _Estimator:
             regressor_tags=RegressorTags() if kind == "regressor" else None,
         )
         tags.input_tags.sparse = self._sparse_input
+        tags.input_tags.pairwise = self._pairwise_input
         tags.input_tags.allow_nan = self._allow_nan
         tags.requires_fit = self._requires_fit
         return tags
