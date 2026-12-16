@@ -1,5 +1,6 @@
 """Restored search graphs still refer to the original training rows."""
 import os
+import pickle
 
 import joblib
 import numpy as np
@@ -27,6 +28,15 @@ def test_truncated_matrix_does_not_reserve_the_claimed_length():
     truncated = prefix + key + b"\x9b" + b"\xff" * 8
     with pytest.raises(ValueError, match="invalid fitted model"):
         restore(version, cls, truncated)
+
+
+def test_odd_matrix_beyond_the_initial_reservation_keeps_its_last_cell():
+    # Only the final value distinguishes the answer from 1,024 other rows.
+    x = np.zeros((1025, 1025))
+    x[-1, -1] = .5
+    model = rust.NearestNeighbors(n_neighbors=1).fit(x)
+    saved = pickle.loads(pickle.dumps(model, protocol=5))
+    assert_array_equal(saved.kneighbors(x[-1:], return_distance=False), [[1024]])
 
 
 @pytest.mark.parametrize("width", [3, 17])

@@ -37,7 +37,14 @@ fn entries<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
             // resident after a reload. Bound speculative allocation even
             // for corrupt hints; longer and unhinted sequences still work.
             const MAX_RESERVE: usize = (8 << 20) / size_of::<f64>();
-            let mut data = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_RESERVE));
+            // For a matrix just over 8 MiB, starting at 8 MiB can make
+            // Vec grow to 16 MiB for one more row. Halve the hint until
+            // it fits so doubling will land close to the requested size.
+            let mut capacity = seq.size_hint().unwrap_or(0);
+            while capacity > MAX_RESERVE {
+                capacity = capacity.div_ceil(2);
+            }
+            let mut data = Vec::with_capacity(capacity);
             while let Some(v) = seq.next_element()? {
                 data.push(v);
             }
