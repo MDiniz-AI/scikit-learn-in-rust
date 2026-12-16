@@ -24,9 +24,12 @@ questions, their original predictions and the score summaries. The separate
 and Ridge together. The other wrappers and solvers below have no such guarantee.
 
 For Python, a fresh estimator template and a saved fitted model serve
-different purposes. Voting, stacking, recursive elimination and transformed
-target regression copy the constructor settings before training a new model.
-To reuse a trained voter, wrap it in `FrozenEstimator`. Many fitted native objects still
+different purposes. Searches, selectors, multioutput models, multiclass
+reductions, voting, stacking and transformed target regression copy the
+constructor settings before training a new model. This also applies to
+[pipeline steps supplied in a parameter grid](../tests/test_fitted_templates.py).
+To keep an already trained model, use [a frozen step](model_selection.md).
+Many fitted native objects still
 cannot be copied with `deepcopy` or saved with `pickle` or `joblib`
 ([#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)).
 

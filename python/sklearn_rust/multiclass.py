@@ -1,5 +1,4 @@
 """Multiclass meta-estimators: OneVsRest, OneVsOne, and OutputCode."""
-import copy
 import itertools
 import numbers
 import numpy as np
@@ -30,12 +29,14 @@ class OneVsRestClassifier(_Classifier, _Estimator):
 
     def fit(self, X, y):
         x = _array(X)
-        y_arr = np.asarray(y)
-        self.classes_, codes = self._labels(y_arr)
-        self.estimators_ = [
-            copy.deepcopy(self.estimator).fit(x, (codes == k).astype(np.intp))
-            for k in range(len(self.classes_))
+        classes, codes = self._labels(y)
+        if x.ndim != 2 or not x.size or len(codes) != len(x):
+            raise ValueError("Expected a nonempty feature matrix and one label per row")
+        estimators = [
+            _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
+            for k in range(len(classes))
         ]
+        self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
 

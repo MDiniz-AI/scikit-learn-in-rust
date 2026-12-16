@@ -1,5 +1,4 @@
 """Model selection, hyperparameter search, and decision threshold tuning."""
-import copy
 import itertools
 import math
 import numbers
@@ -150,6 +149,11 @@ class _BaseSearchCV(_Estimator):
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
     _params = ("estimator", "cv", "refit")
 
+    def _candidate(self, params):
+        # A grid may replace a whole pipeline step. Keep the user's original
+        # objects in the results, but fit fresh steps in every fold and refit.
+        return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
+
     def _run_search(self, X, y, candidates, groups):
         x = np.asarray(X)
         y_arr = np.asarray(y)
@@ -161,7 +165,7 @@ class _BaseSearchCV(_Estimator):
         for params in candidates:
             scores = []
             for train, test in splits:
-                est = copy.deepcopy(self.estimator).set_params(**params)
+                est = self._candidate(params)
                 est.fit(x[train], y_arr[train])
                 scores.append(float(est.score(x[test], y_arr[test])))
             mean_score = float(np.mean(scores))
@@ -189,7 +193,7 @@ class _BaseSearchCV(_Estimator):
         # Publish results only once the requested full-data fit succeeds.
         # A search without refitting has scores, but no prediction model.
         if self.refit:
-            self.best_estimator_ = copy.deepcopy(self.estimator).set_params(**best_params).fit(x, y_arr)
+            self.best_estimator_ = self._candidate(best_params).fit(x, y_arr)
         else:
             self.__dict__.pop("best_estimator_", None)
         self.cv_results_ = results
@@ -445,7 +449,7 @@ class TunedThresholdClassifierCV(_Classifier, _Estimator):
 
         # Unlike stacking, holdouts may omit rows or reuse them across folds.
         for train, test in splits:
-            m = copy.deepcopy(self.estimator).fit(x[train], y_arr[train])
+            m = _fresh_estimator(self.estimator).fit(x[train], y_arr[train])
             if len(m.classes_) != 2:
                 raise ValueError("Each training fold must contain both classes")
             prob = m.predict_proba(x[test])[:, 1]
@@ -468,7 +472,7 @@ class TunedThresholdClassifierCV(_Classifier, _Estimator):
         else:
             mean = total / len(splits)
         best = np.argmax(mean)
-        self.estimator_ = copy.deepcopy(self.estimator).fit(x, y_arr) if self.refit else m
+        self.estimator_ = _fresh_estimator(self.estimator).fit(x, y_arr) if self.refit else m
         self.classes_ = classes
         self.best_threshold_ = float(grid[best])
         self.best_score_ = float(mean[best])

@@ -1,8 +1,15 @@
 """Multioutput regression, classification, and chained predictions."""
-import copy
 import numpy as np
 
 from ._base import _array, _Estimator, _fresh_estimator, _not_fitted, _Regressor, _seed
+
+
+def _fit_outputs(estimator, x, targets):
+    if x.ndim != 2 or not x.size:
+        raise ValueError("Expected a nonempty feature matrix")
+    if targets.ndim != 2 or not targets.shape[1] or len(targets) != len(x):
+        raise ValueError("Expected a target matrix with one row per sample and at least one column")
+    return [_fresh_estimator(estimator).fit(x, column) for column in targets.T]
 
 
 class MultiOutputRegressor(_Regressor, _Estimator):
@@ -14,13 +21,7 @@ class MultiOutputRegressor(_Regressor, _Estimator):
 
     def fit(self, X, y):
         x = _array(X)
-        y_arr = _array(y)
-        if y_arr.ndim != 2:
-            raise ValueError("y must be at least two-dimensional for multi-output regression")
-        self.estimators_ = [
-            copy.deepcopy(self.estimator).fit(x, y_arr[:, j])
-            for j in range(y_arr.shape[1])
-        ]
+        self.estimators_ = _fit_outputs(self.estimator, x, _array(y))
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -44,14 +45,9 @@ class MultiOutputClassifier(_Estimator):
 
     def fit(self, X, Y):
         x = _array(X)
-        y_arr = np.asarray(Y)
-        if y_arr.ndim != 2:
-            raise ValueError("Y must be two-dimensional")
-        self.estimators_ = [
-            copy.deepcopy(self.estimator).fit(x, y_arr[:, j])
-            for j in range(y_arr.shape[1])
-        ]
-        self.classes_ = [m.classes_ for m in self.estimators_]
+        estimators = _fit_outputs(self.estimator, x, np.asarray(Y))
+        self.classes_ = [m.classes_ for m in estimators]
+        self.estimators_ = estimators
         self.n_features_in_ = x.shape[1]
         return self
 
