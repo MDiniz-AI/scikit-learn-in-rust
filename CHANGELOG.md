@@ -16,6 +16,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Replay matched benchmarks offline with `cargo xtask curve-summary`.
+  See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
+  and use `--rss` to compare memory by phase.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.

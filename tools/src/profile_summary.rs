@@ -9,6 +9,7 @@ use std::{
     fs,
 };
 
+pub(crate) mod curves;
 mod loads;
 mod ratios;
 
