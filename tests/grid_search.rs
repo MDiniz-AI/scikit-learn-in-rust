@@ -5,7 +5,7 @@ use sklearn_rust::{
     linear_model::Ridge,
     model_selection::{
         Direction, GridSearchCV, SelectRows, Split, TunedThresholdClassifierCV, group_k_fold,
-        stratified_k_fold, time_series_split,
+        stratified_k_fold, time_series_split, walk_forward,
     },
     pipeline::Pipeline,
 };
@@ -233,6 +233,79 @@ fn seeded_split_invariants_and_invalid_inputs() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn fixed_windows_start_at_zero_and_keep_each_reporting_gap() {
+    let times = [0., 1., 2., 3., 4., 8., 9., 10., 15., 16.];
+    let windows = walk_forward(&times, 3, 1, 2, 2).unwrap();
+    assert_eq!(windows.len(), 3);
+    let explicit = windows.clone().map(Split::from).collect::<Vec<_>>();
+    assert_eq!(
+        explicit,
+        [
+            Split {
+                train: vec![0, 1, 2],
+                test: vec![4, 5]
+            },
+            Split {
+                train: vec![2, 3, 4],
+                test: vec![6, 7]
+            },
+            Split {
+                train: vec![4, 5, 6],
+                test: vec![8, 9]
+            },
+        ]
+    );
+    // Alter each delayed answer independently. It cannot affect the
+    // corresponding forecast, even when another origin uses that row.
+    let y = Vector::from_iter(times);
+    for window in windows {
+        let forecast = |values: &Vector| {
+            let train = values.slice(ndarray::s![window.train.clone()]);
+            let test = values.slice(ndarray::s![window.test.clone()]);
+            (train.mean().unwrap() - test.mean().unwrap()).abs()
+        };
+        let mut altered = y.clone();
+        altered[window.train.end] = 1e6;
+        assert_eq!(forecast(&y), forecast(&altered));
+    }
+}
+
+#[test]
+fn stride_controls_repeated_and_omitted_test_rows_without_a_partial_tail() {
+    let times = [0., 1., 2., 3., 4., 5., 6., 7., 8.];
+    let tests = |stride| {
+        walk_forward(&times, 3, 0, 2, stride)
+            .unwrap()
+            .flat_map(|w| w.test)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tests(1), [3, 4, 4, 5, 5, 6, 6, 7, 7, 8]);
+    assert_eq!(tests(3), [3, 4, 6, 7]);
+    assert_eq!(tests(usize::MAX), [3, 4]);
+    assert_eq!(walk_forward(&times, 2, 3, 4, 1).unwrap().len(), 1);
+}
+
+#[test]
+fn fixed_windows_reject_invalid_times_and_impossible_dimensions() {
+    let times = [0., 1., 2., 3., 4.];
+    for (train, gap, test, stride) in [
+        (0, 0, 1, 1),
+        (1, 0, 0, 1),
+        (1, 0, 1, 0),
+        (2, 2, 2, 1),
+        (usize::MAX, 1, 1, 1),
+        (1, usize::MAX, 1, 1),
+        (1, 0, usize::MAX, 1),
+    ] {
+        assert!(walk_forward(&times, train, gap, test, stride).is_err());
+    }
+    for last in [f64::NEG_INFINITY, f64::INFINITY, f64::NAN, 1., 0.] {
+        // Validate even the unused tail, before yielding the first window.
+        assert!(walk_forward(&[0., 1., last], 1, 0, 1, 2).is_err());
+    }
 }
 
 #[test]

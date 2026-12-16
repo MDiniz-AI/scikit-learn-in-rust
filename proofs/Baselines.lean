@@ -502,6 +502,15 @@ theorem fold_gap_invariance {α β γ : Type} (train test : List Nat)
     exact fun i hi => same i (List.mem_append_right _ hi)
   rw [tr, te]
 
+-- A start-aligned iterator can count complete windows first. Exactly the
+-- emitted indices fit, so computing i * stride never overshoots the data.
+theorem walk_forward_complete (rows train gap test stride i : Nat)
+    (fits : train + gap + test ≤ rows) (step : 0 < stride) :
+    i < (rows - (train + gap + test)) / stride + 1 ↔
+      i * stride + train + gap + test ≤ rows := by
+  rw [Nat.lt_succ_iff, Nat.le_div_iff_mul_le step, Nat.le_sub_iff_add_le fits]
+  omega
+
 -- One pair of scores per fold, in exact common units. Both candidates
 -- have the same denominator, so the sign of this margin decides the winner.
 -- This is an arithmetic specification, not a statement about f64 rounding.
