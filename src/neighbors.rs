@@ -21,9 +21,32 @@ pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 
 /// Classify by Euclidean distance to the class means, with uniform priors.
 /// Storage after fitting is independent of the number of training rows.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct NearestCentroid {
     labels: Vec<usize>,
     index: Index,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for NearestCentroid {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "NearestCentroid", deny_unknown_fields)]
+        struct State {
+            labels: Vec<usize>,
+            index: Index,
+        }
+        let State { labels, index } = State::deserialize(d)?;
+        if labels.len() < 2
+            || labels.len() != index.n_samples_fit()
+            || !labels.is_sorted_by(|a, b| a < b)
+            || index.limits() != (1, f64::INFINITY)
+        {
+            return Err(serde::de::Error::custom("invalid class centroid state"));
+        }
+        Ok(Self { labels, index })
+    }
 }
 
 impl NearestCentroid {
@@ -84,9 +107,25 @@ impl RadiusNeighborsTransformer {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KernelDensity {
     train: Matrix,
     bandwidth: f64,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for KernelDensity {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "KernelDensity", deny_unknown_fields)]
+        struct State {
+            train: Matrix,
+            bandwidth: f64,
+        }
+        let State { train, bandwidth } = State::deserialize(d)?;
+        Self::fit_owned(train, bandwidth).map_err(serde::de::Error::custom)
+    }
 }
 
 impl KernelDensity {
@@ -140,6 +179,8 @@ pub struct NeighborhoodComponentsAnalysis {
     pub max_iter: usize,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Projection {
     pub components: Matrix,
     pub n_iter: usize,
@@ -147,6 +188,43 @@ pub struct Projection {
     pub objective: f64,
     pub gradient_norm: f64,
 }
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Projection {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "Projection", deny_unknown_fields)]
+        struct State {
+            components: Matrix,
+            n_iter: usize,
+            objective: f64,
+            gradient_norm: f64,
+        }
+        let State {
+            components,
+            n_iter,
+            objective,
+            gradient_norm,
+        } = State::deserialize(d)?;
+        if components.is_empty()
+            || components.nrows() > components.ncols()
+            || components.iter().any(|v| !v.is_finite())
+            || !objective.is_finite()
+            || objective < 0.
+            || !gradient_norm.is_finite()
+            || gradient_norm < 0.
+        {
+            return Err(serde::de::Error::custom("invalid neighborhood projection"));
+        }
+        Ok(Self {
+            components,
+            n_iter,
+            objective,
+            gradient_norm,
+        })
+    }
+}
+
 impl Projection {
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.components.ncols())?;

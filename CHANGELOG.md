@@ -19,6 +19,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `OrdinalEncoder` and `OneHotEncoder` in Python pipelines. The fitted
   vocabulary preserves class order, missing codes and the meaning of
   [empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-an-empty-indicator-block-mean).
+- Save fitted neighbor searches, classifiers, regressors and graph
+  transformers without losing [duplicate rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-neighbor-is-me).
+  Local outlier scores, kernel densities, class centroids and learned
+  neighborhood projections also survive a Python restart.
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
