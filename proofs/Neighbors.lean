@@ -37,6 +37,15 @@ def before (query candidate : Nat × Nat) : Bool :=
   decide (candidate.1 < query.1 ∨
     (candidate.1 = query.1 ∧ candidate.2 < query.2))
 
+-- Rebuilding a search tree may change visit order. If it permutes the
+-- same (distance, row ID) pairs, every candidate retains its rank, even
+-- at a tie and after excluding just the training row that asked.
+theorem rebuild_rank (old new : List (Nat × Nat)) (same : old.Perm new)
+    (exclude : Option Nat) (candidate : Nat × Nat) :
+    (old.filter (fun p => some p.2 != exclude)).countP (before candidate) =
+    (new.filter (fun p => some p.2 != exclude)).countP (before candidate) := by
+  exact (same.filter (fun p => some p.2 != exclude)).countP_eq (before candidate)
+
 -- After partitioning, k retained rows are at or below the cutoff.
 -- A later row at the cutoff loses the tie, even if more rows arrive.
 theorem cutoff_safe (kept rest : List (Nat × Nat)) (k cutoff d i : Nat)

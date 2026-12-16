@@ -1,6 +1,4 @@
 """Check fitted predictions, independent copies and the next update after reload."""
-import copy
-import io
 import os
 import pickle
 
@@ -16,22 +14,6 @@ import sklearn_rust as rust
 X = np.random.default_rng(161).normal(size=(73, 5))
 Y = 1.7 * X[:, 0] - X[:, 3] + 0.2
 QUERY = np.random.default_rng(162).normal(size=(11, 5))
-
-
-def _joblib(model):
-    stream = io.BytesIO()
-    joblib.dump(model, stream)
-    stream.seek(0)
-    return joblib.load(stream)
-
-
-def _pickle(model):
-    return pickle.loads(pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL))
-
-
-@pytest.fixture(params=[copy.deepcopy, _pickle, _joblib], ids=["deepcopy", "pickle", "joblib"])
-def restore(request):
-    return request.param
 
 
 def test_ridge_resumes_from_the_old_statistics_without_mutating_the_original(restore):
@@ -65,7 +47,7 @@ def test_ridge_reload_can_grow_past_the_initial_reservation():
     # needing a cubic solve to observe a lost entry.
     x = np.random.default_rng(318).normal(size=(4, 1025))
     stats = rust._native.NormalEquations(x[:3], Y[:3])
-    resumed = _pickle(stats)
+    resumed = pickle.loads(pickle.dumps(stats, protocol=pickle.HIGHEST_PROTOCOL))
     x[3, -1] = 100.
     resumed.update(x[3:], Y[3:4])
     assert resumed.__reduce__()[1][2] != stats.__reduce__()[1][2]
@@ -454,7 +436,7 @@ def test_grid_with_frozen_preprocessing_keeps_the_trained_winner(restore):
 def test_logistic_cv_preserves_evaluated_or_refitted_predictions(refit):
     model = rust.LogisticRegressionCV(alphas=[.1, 1.], cv=3, scoring="neg_log_loss", refit=refit)
     model.fit(X, Y > 0.)
-    restored = _pickle(model)
+    restored = pickle.loads(pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL))
     assert_array_equal(restored.predict_proba(QUERY), model.predict_proba(QUERY))
     assert_array_equal(restored.scores_, model.scores_)
     assert restored.score(X, Y > 0.) == model.score(X, Y > 0.)

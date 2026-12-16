@@ -1,0 +1,148 @@
+"""Restored search graphs still refer to the original training rows."""
+import os
+
+import joblib
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from sklearn import neighbors as reference
+
+import sklearn_rust as rust
+
+
+def _same_graph(result, expected):
+    assert result.format == "csr" and result.shape == expected.shape
+    for attr in ("data", "indices", "indptr"):
+        assert_array_equal(getattr(result, attr), getattr(expected, attr))
+
+
+@pytest.mark.parametrize("width", [3, 17])
+def test_rebuilt_search_excludes_self_but_keeps_zero_distance_duplicates(restore, width):
+    # Enough rows for the KD-tree, or the panel scan on wide inputs.
+    x = np.zeros((131, width))
+    x[:, 0] = np.arange(len(x)) + 2.
+    x[:5, 0] = [0., 0., -1., 1., np.nextafter(1., 2.)]
+    query = x[:9].copy()
+    model = rust.NearestNeighbors(n_neighbors=3, radius=1.).fit(x)
+    native, saved = restore((model._model, model))
+    assert native is saved._model and native is not model._model
+    for q in (None, query):
+        for actual, expected in zip(saved.kneighbors(q), model.kneighbors(q), strict=True):
+            assert_array_equal(actual, expected)
+        for method in ("kneighbors_graph", "radius_neighbors_graph"):
+            _same_graph(getattr(saved, method)(q, mode="distance"),
+                        getattr(model, method)(q, mode="distance"))
+    model.fit([[90.], [80.]])
+    # An explicit query includes both copies. The closed radius contains
+    # the two points one unit away, but excludes the next float above 1.
+    assert_array_equal(saved.kneighbors(return_distance=False)[0], [1, 2, 3])
+    d, ids = saved.radius_neighbors(query[:1], sort_results=True)
+    assert_array_equal(ids[0], [0, 1, 2, 3])
+    assert_array_equal(d[0], [0., 0., 1., 1.])
+    zeros = saved.radius_neighbors_graph(radius=0., mode="distance")
+    assert_array_equal(zeros.indices, [1, 0])
+    assert_array_equal(zeros.data, [0., 0.])
+
+
+@pytest.mark.parametrize("name", ["KNeighborsTransformer", "RadiusNeighborsTransformer"])
+@pytest.mark.parametrize("mode", ["distance", "connectivity"])
+def test_reloaded_graph_columns_match_held_out_queries(restore, name, mode):
+    rng = np.random.default_rng(326)
+    x, q = rng.normal(size=(257, 4)), rng.normal(size=(23, 4))
+    model = getattr(rust, name)(mode=mode).fit(x)
+    actual = restore(model).transform(q)
+    _same_graph(actual, model.transform(q))
+    expected = getattr(reference, name)(mode=mode).fit(x).transform(q)
+    assert_allclose(actual.toarray(), expected.toarray(), atol=1e-12)
+
+
+@pytest.mark.parametrize("family", ["KNeighbors", "RadiusNeighbors"])
+@pytest.mark.parametrize("weights", ["distance", "uniform"])
+def test_restored_votes_and_means_use_the_saved_neighborhood(restore, family, weights):
+    x = np.array([[0.], [0.], [1.], [3.], [4.]])
+    q = [[0.], [.6], [1.25], [3.1]]
+    opts = dict(n_neighbors=3) if family == "KNeighbors" else dict(radius=1.)
+    for kind, y in [("Classifier", ["a", "b", "b", "c", "b"]),
+                    ("Regressor", [1., 2., 4., 7., 11.])]:
+        fit = getattr(rust, family + kind)(weights=weights, **opts).fit(x, y)
+        expected = getattr(reference, family + kind)(weights=weights, **opts).fit(x, y)
+        saved = restore(fit)
+        assert_array_equal(saved.predict(q), fit.predict(q))
+        if kind == "Classifier":
+            assert_array_equal(saved.classes_, expected.classes_)
+            assert_array_equal(saved.predict(q), expected.predict(q))
+            assert_allclose(saved.predict_proba(q), expected.predict_proba(q))
+        else:
+            assert_allclose(saved.predict(q), expected.predict(q))
+
+
+def test_restored_empty_radius_respects_the_fitted_fallback(restore):
+    x, y, q = [[0.], [1.], [2.]], ["wet", "dry", "wet"], [[99.]]
+    cls = rust.RadiusNeighborsClassifier(.2, outlier_label="unknown").fit(x, y)
+    cls.set_params(outlier_label=None, radius=100.)
+    saved = restore(cls)
+    assert_array_equal(saved.predict(q), ["unknown"])
+    with pytest.warns(UserWarning, match="zero probabilities"):
+        assert_array_equal(saved.predict_proba(q), [[0., 0.]])
+    frequent = rust.RadiusNeighborsClassifier(outlier_label="most_frequent").fit(x, y)
+    assert_array_equal(restore(frequent).predict_proba(q), [[0., 1.]])
+    with pytest.raises(ValueError, match="no neighbors"):
+        restore(rust.RadiusNeighborsClassifier().fit(x, y)).predict(q)
+    with pytest.warns(UserWarning, match="NaN"):
+        assert np.isnan(restore(rust.RadiusNeighborsRegressor().fit(x, [1., 2., 3.])).predict(q)[0])
+
+
+@pytest.fixture
+def observations():
+    rng = np.random.default_rng(901)
+    x, q = rng.normal(size=(113, 4)), rng.normal(size=(19, 4))
+    return x, np.where(x[:, 0] < x[:, 2], "a", "b"), q
+
+
+def test_restored_novelty_uses_training_reachability_and_cutoff(restore, observations):
+    x, _, q = observations
+    opts = dict(n_neighbors=7, contamination=.1, novelty=True)
+    model = rust.LocalOutlierFactor(**opts).fit(x)
+    saved = restore(model)
+    assert_array_equal(saved.negative_outlier_factor_, model.negative_outlier_factor_)
+    assert_array_equal(saved.decision_function(q), model.decision_function(q))
+    assert_array_equal(saved.predict(q), model.predict(q))
+    assert_allclose(saved.score_samples(q), reference.LocalOutlierFactor(**opts).fit(x).score_samples(q))
+
+
+def test_restored_density_uses_the_fitted_bandwidth(restore, observations):
+    x, _, q = observations
+    model = rust.KernelDensity(bandwidth=.25).fit(x)
+    model.set_params(bandwidth=1.)
+    saved = restore(model)
+    assert_array_equal(saved.score_samples(q), model.score_samples(q))
+    assert_allclose(saved.score_samples(q), reference.KernelDensity(bandwidth=.25).fit(x).score_samples(q))
+
+
+def test_restored_class_means_keep_label_order(restore, observations):
+    x, y, q = observations
+    model = rust.NearestCentroid().fit(x, y)
+    saved = restore(model)
+    assert_array_equal(saved.centroids_, model.centroids_)
+    assert_array_equal(saved.predict(q), model.predict(q))
+    assert_array_equal(saved.predict(q), reference.NearestCentroid().fit(x, y).predict(q))
+
+
+def test_restored_embedding_can_warm_start_the_next_fit(restore, observations):
+    x, y, q = observations
+    model = rust.NeighborhoodComponentsAnalysis(n_components=2, init="random", warm_start=True,
+                                                 max_iter=2, random_state=9).fit(x, y)
+    saved = restore(model)
+    assert_array_equal(saved.transform(q), model.transform(q))
+    assert_array_equal(saved.fit(x, y).transform(q), model.fit(x, y).transform(q))
+
+
+def test_worker_returns_a_fitted_neighbor_index():
+    def train():
+        return os.getpid(), rust.NearestNeighbors(n_neighbors=1).fit([[1.], [1.], [4.]])
+
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        (pid, model), = joblib.Parallel(n_jobs=2)([joblib.delayed(train)()])
+    assert pid != os.getpid()
+    assert_array_equal(model.kneighbors(return_distance=False), [[1], [0], [0]])
+    assert_array_equal(model.kneighbors([[3.]], return_distance=False), [[2]])

@@ -63,6 +63,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `MiniBatchKMeans` keeps effective center weights and the random
   generator used to replace low-count centers. `KMeans` and
   `BisectingKMeans` keep predictions and distances.
+- `NearestNeighbors` and the fixed-k and radius classifiers, regressors
+  and graph transformers keep [training row identities](#which-neighbor-is-me).
+  `LocalOutlierFactor`, `KernelDensity`, `NearestCentroid` and
+  `NeighborhoodComponentsAnalysis` retain scores, centers or coordinates.
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
@@ -87,6 +91,34 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## Which neighbor is me?
+
+Train on three readings: **1, 1, 4**. The first two readings have
+identical coordinates but different row IDs. Ask for one neighbor.
+
+| Query | Excluded row | Nearest row | Distance |
+|---|---:|---:|---:|
+| Training row 0 | 0 | 1 | 0 |
+| Training row 1 | 1 | 0 | 0 |
+| Training row 2 | 2 | 0 | 3 |
+| A new reading of 1 | none | 0 | 0 |
+
+Omitting `X` from `kneighbors()` excludes the row asking the question.
+Passing `[[1.]]` excludes nothing. Ties go to the smaller training ID.
+In a sparse distance graph, a stored zero is a real edge.
+
+The record saves the rows in order. Loading it rebuilds the search
+tree when useful. A deep copy can copy the existing tree directly.
+The [Lean proof](../proofs/Neighbors.lean) `rebuild_rank` shows why a
+different visit order preserves rank when the same distance and row ID
+pairs are considered. The [restart tests](../tests/test_neighbor_state.py)
+also return a fitted index from a separate worker.
+
+Run `cargo test --locked --features serde --test neighbor_state` to
+try duplicate rows and malformed records. `cargo xtask reference
+neighbor_restart_reference` compares restored 3- and 33-feature searches
+with scikit-learn's brute-force results.
 
 ## What does an empty indicator block mean?
 
