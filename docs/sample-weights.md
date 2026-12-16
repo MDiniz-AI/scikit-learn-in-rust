@@ -499,6 +499,39 @@ All runs used an Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1 release,
 one worker thread and a separate memory pass. Inputs are deterministic
 and generated outside the measured operations.
 
+### Does the common-sign check affect SGD?
+
+SGD still uses each weight directly. That makes one SGD pass a useful
+control for the [GLM change](#when-does-a-perfect-fit-maximize-the-loss):
+the two paths share validation but **only the GLM divides by total weight**.
+Compare each build with `7db1648f` on two million rows, one feature, one
+thread and seven calls per fresh process. “Repeating” means `0, 1, 2, 3, 4`
+in order. The other case gives only the last row a nonzero weight.
+
+| M5 Pro · SGD pass | Order seed | Last only · ratio (wins) | Repeating · ratio (wins) |
+|---|---:|---:|---:|
+| [Common sign · `eae1362f`](profiles/weights-common-sign.json) | 154 | 0.9636 (1/10) | 0.9684 (3/10) |
+| [Same worker](profiles/weights-common-sign-420.json) | 420 | 0.9642 (1/12) | 0.9829 (4/12) |
+| [Block checks · `b8514556`](profiles/weights-common-packed.json) | 154 | 0.9967 (4/10) | 0.8470 (0/10) |
+| [Simpler update · `cb7abfa8`](profiles/weights-common-simple.json) | 154 | 0.9880 (4/10) | 1.0326 (7/10) |
+| [Same worker](profiles/weights-common-simple-420.json) | 420 | 1.0065 (7/12) | 0.9963 (6/12) |
+
+Each ratio is the median of **baseline / candidate within each round**.
+Above one favors the candidate. The first two last-only intervals were
+`[0.9573, 0.9707]` and `[0.9569, 0.9820]`. Checking features and targets
+in blocks helped that case but lost all ten repeating pairs. Moving
+the L2 decision outside the coordinate loop gave no clear winner.
+External browser and build activity increased during these local trials;
+compare paired results, not elapsed times across files.
+
+The [two-host check](../.github/workflows/weighted-passes.yml) builds
+both workers separately on each runner, checks that their inputs and
+measurement code match and records both order seeds. A zero weight still
+advances the clock, contributes to the stopping monitor and incurs L2
+decay. The [layout test](../tests/stochastic.rs) compares packed rows with
+the general column-major solver, including a masked overflow and a switch
+to a clock-dependent learning rate.
+
 ### Reproduce a comparison
 
 Freeze the first build at a fresh path, then run the second command
@@ -514,6 +547,12 @@ cargo run --release --locked -p sklearn-bench --example sample_weight -- \
 
 For the zero batch, start with a build that rejects zero vectors, use a
 fresh output path and append `--zero` to the comparison command.
+For the common-sign study use `--rounds 10 --order-seed 154` or
+`--rounds 12 --order-seed 420`. Inspect a saved file without refitting:
+
+```sh
+cargo xtask profile-summary docs/profiles/weights-common-sign.json
+```
 
 ## Predicting after a zero fit
 
