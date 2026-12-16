@@ -263,7 +263,7 @@ class _Stacking(_EnsembleMembers):
         self.verbose = verbose
 
     def _fit_stack(self, X, y, groups, sample_weight):
-        from .model_selection import _cv_splits
+        from .model_selection import _cv_splits, _fold_indices
         active = self._validate_members()
         if not isinstance(self.passthrough, (bool, np.bool_)):
             raise ValueError("passthrough must be boolean")
@@ -310,9 +310,12 @@ class _Stacking(_EnsembleMembers):
             method = _stack_method(name, fitted, self.stack_method)
             cols = None
             for train, test in splits:
+                # One member may use a Gram matrix while another treats the
+                # same columns as ordinary features. Targets always follow rows.
+                fit_idx, predict_idx = _fold_indices(est, rows, train, test)
                 fold_params = {} if weight is None else {"sample_weight": weight[train]}
-                m = _fresh_estimator(est).fit(rows[train], y[train], **fold_params)
-                pred = _stack_predictions(m, rows[test], method, classes, fold=True)
+                m = _fresh_estimator(est).fit(rows[fit_idx], y[train], **fold_params)
+                pred = _stack_predictions(m, rows[predict_idx], method, classes, fold=True)
                 if cols is None:
                     cols = np.empty((n, pred.shape[1]), dtype=np.float64)
                 elif cols.shape[1] != pred.shape[1]:

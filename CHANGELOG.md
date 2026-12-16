@@ -47,6 +47,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   in both training and prediction. It prefers decision scores over hard
   predictions when probabilities are unavailable
   ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
+- Python stacking now [selects training columns for each member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
+  that uses a precomputed kernel or distance matrix. Other members and
+  passthrough features keep all columns.
 - Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
   `KernelRidge(kernel="precomputed")` also works in scikit-learn
   cross-validation, including after `set_params`.

@@ -8,6 +8,8 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import ensemble
 from sklearn.exceptions import NotFittedError
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.model_selection import KFold
 
 import sklearn_rust as rust
 
@@ -82,6 +84,35 @@ def test_passthrough_keeps_input_storage_and_routes_weights_to_folds(storage, na
         assert isinstance(model.final_estimator_, rust.RidgeCV)
         assert model.final_estimator_.alpha_ == ref.final_estimator_.alpha_
         assert_allclose(model.predict(query), ref.predict(query), atol=1e-10)
+
+
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix, sparse.csc_matrix])
+def test_stacking_selects_training_columns_only_for_the_precomputed_member(storage):
+    rng = np.random.default_rng(334)
+    x = rng.normal(size=(18, 4))
+    gram, query = x @ x.T, rng.normal(size=(5, 4)) @ x.T
+    design = storage(gram)
+    y, w = x[:, 1] ** 2 - x[:, 0], np.linspace(.25, 2., len(x))
+    cv = [(a[::-1], b[::-1]) for a, b in KFold(3, shuffle=True, random_state=7).split(x)]
+    # The final linear kernel ridge exposes the actual held-out training block.
+    opts = dict(final_estimator=rust.KernelRidge(), cv=cv, passthrough=True)
+    expected = ensemble.StackingRegressor(
+        [("gram", KernelRidge(kernel="precomputed")), ("features", rust.Ridge())], **opts,
+    ).fit(gram, y, sample_weight=w)
+    actual = rust.StackingRegressor(
+        [("gram", rust.KernelRidge(kernel="precomputed")), ("features", rust.Ridge())],
+        n_jobs=2, **opts,
+    ).fit(design, y, sample_weight=w)
+    block = actual.final_estimator_.X_fit_
+    if sparse.issparse(design):
+        assert sparse.issparse(block)
+        block = block.toarray()
+    assert_allclose(block, expected.final_estimator_.X_fit_, rtol=0, atol=1e-12)
+    before = actual.predict(storage(query))
+    assert_allclose(before, expected.predict(query), rtol=0, atol=1e-12)
+    with pytest.raises(ValueError):
+        actual.fit(storage(gram[:, :-1]), y)
+    assert_array_equal(actual.predict(storage(query)), before)
 
 
 def test_member_parallelism_is_bounded_and_preserves_template_order():

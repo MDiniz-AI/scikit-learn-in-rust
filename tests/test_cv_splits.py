@@ -426,6 +426,20 @@ def test_stacking_uses_the_same_response_layout_at_fit_and_after_reload(n_classe
     assert_array_equal(saved.predict(query), expected.predict(query))
 
 
+def test_stacking_routes_precomputed_distances_in_training_target_order():
+    x = np.random.default_rng(323).normal(size=18)
+    distances = np.abs(x[:, None] - x)
+    y = np.where(x > 0, "right", "left")
+    folds = [(a[::-1], b[::-1]) for a, b in ref.StratifiedKFold(3).split(distances, y)]
+    members = [("neighbors", KNeighborsClassifier(3, metric="precomputed"))]
+    expected = StackingClassifier(members, RecordInputs(), cv=folds).fit(distances, y)
+    actual = rust.StackingClassifier(members, RecordInputs(), cv=folds).fit(distances, y)
+    assert_array_equal(actual.final_estimator_.inputs_, expected.final_estimator_.inputs_)
+    query = np.abs(np.array([[-.2], [.7]]) - x)
+    assert_array_equal(actual.transform(query), expected.transform(query))
+    assert_array_equal(actual.predict(query), expected.predict(query))
+
+
 def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
     x = (np.arange(9.) ** 2)[:, None]
     y = np.repeat([1, 9, 5], [4, 4, 1])
