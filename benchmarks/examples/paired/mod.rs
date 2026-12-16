@@ -1,6 +1,7 @@
 //! Native matched-build experiments. Each measurement is made by a fresh
-//! process; both case order and build order reverse on alternate rounds.
+//! process; by default case order and build order reverse on alternate rounds.
 use anyhow::{Result, ensure};
+use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 pub use sklearn_bench::builds::hex;
@@ -22,9 +23,12 @@ pub struct Options {
     /// Timed calls after a separate memory pass.
     #[arg(long, default_value = "7")]
     pub repeats: NonZeroUsize,
-    /// Reverse worker order every round.
+    /// Number of independent worker rounds.
     #[arg(long, default_value = "2")]
     rounds: NonZeroUsize,
+    /// Shuffle cases per round and builds per case instead of alternating.
+    #[arg(long)]
+    order_seed: Option<u32>,
     #[command(flatten)]
     builds: Builds,
     /// Compare two native libraries using a single fixed worker executable.
@@ -85,8 +89,18 @@ impl Options {
         let mut runs = Vec::new();
         let mut cases: Vec<_> = jobs.iter().collect();
         let mut order: Vec<_> = builds.iter().zip(&before).collect();
+        let mut rng = self.order_seed.map(|seed| {
+            report["order_seed"] = json!(seed);
+            StdRng::seed_from_u64(seed.into())
+        });
         for round in 1..=self.rounds.get() {
+            if let Some(rng) = &mut rng {
+                cases.shuffle(rng);
+            }
             for &job in &cases {
+                if let Some(rng) = &mut rng {
+                    order.shuffle(rng);
+                }
                 for ((build, path), identity) in &order {
                     let result = if self.extension.is_some() {
                         trial(&runner, self.threads, &(path, &identity["sha256"], job))?
@@ -97,8 +111,10 @@ impl Options {
                     runs.push(json!({"round":round, "build":build, "job":job, "result":result}));
                 }
             }
-            cases.reverse();
-            order.reverse();
+            if rng.is_none() {
+                cases.reverse();
+                order.reverse();
+            }
         }
         ensure!(
             before == hashes(&builds)?,
