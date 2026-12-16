@@ -4,10 +4,35 @@ import unittest
 
 import numpy as np
 
-from workload_curve import check_linear, check_neighbors, engine_orders, oracle, ratio_interval
+from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_orders,
+                            match_normal_tail, oracle, prepare, ratio_interval)
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_linux_query_tail_reproduces_the_failed_buffer_before_correction(self):
+        draws = np.random.default_rng(42).standard_normal(NORMAL_COUNT)
+        match_normal_tail(draws)  # start at the archived values on either host
+        n, p, batch = 8192, 12, 4096
+        x = draws[:n*p].reshape(n, p)
+        q = draws[n*p:(n+batch)*p].reshape(batch, p)
+        y = 1.3 * x[:, 0] - x[:, 1] + .5 + draws[(n+batch)*p:(n+batch)*p+n]
+        job = "regular", "ridge", x, y, q, None
+        offset = n*p + 15678
+        draws[offset] = float.fromhex("-0x1.e804779c422abp+1")
+        self.assertEqual(prepare(*job)[0]["sha256"],
+                         "ae61696ca1d06b61527eda8495d38892c403bcb685740d463e4d62d05d1692c8")
+        report = match_normal_tail(draws)
+        self.assertEqual([r["offset"] for r in report["corrections"]], [offset])
+        self.assertEqual(prepare(*job)[0]["sha256"],
+                         "964a20f1d992f8a6ad42a47ce32b9bdada11dcf066d8ae805c549badf941617c")
+        draws[offset] = float.fromhex("-0x1.e804779c422acp+1")
+        with self.assertRaisesRegex(ValueError, "more than one"):
+            match_normal_tail(draws)
+        draws[offset] = float.fromhex("-0x1.e804779c422aap+1")
+        draws[0] = np.nextafter(draws[0], 0.)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            match_normal_tail(draws)
+
     def test_a_correct_solve_cannot_certify_a_wrong_query_order(self):
         # Unit penalty: sum(x*y) / (sum(x*x) + 1) = 2.
         x = np.array([[-1.], [1.]])

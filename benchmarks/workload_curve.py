@@ -1,7 +1,7 @@
 """Paired, single-thread workload curves. Run from the repository root.
 
 The parent prepares one set of float64 buffers. Each timed worker receives
-exactly those bytes in a new process, in a shuffled order in every round.
+exactly those bytes in a new process, with optional reversed-order pairs.
 """
 import argparse
 from datetime import datetime, timezone
@@ -30,6 +30,8 @@ from threadpoolctl import threadpool_info, threadpool_limits
 
 WORKER = "target/release/examples/workload_curve"
 BATCHES = (1, 32, 360, 4096)
+TAIL = Path(__file__).with_name("fixtures") / "linear-normal-tail.json"
+NORMAL_COUNT = (8192 + 4096) * 64 + 8192
 
 
 def measure(fn, repeats):
@@ -121,7 +123,32 @@ def image_data(name, n, *, test_rows=360):
     return *read("train", n), *read("t10k", test_rows)
 
 
-def workloads(suite):
+def match_normal_tail(draws):
+    """Reconcile only adjacent floats in the archived seed-42 Gaussian tail."""
+    data = TAIL.read_bytes()
+    table = json.loads(data)
+    offsets = np.flatnonzero(abs(draws) > table["cutoff"])
+    if (table["seed"] != 42 or table["draws"] != len(draws)
+            or [int(i) for i in table["values"]] != offsets.tolist()):
+        raise ValueError("normal draw positions do not match the archived tail")
+    local = hashlib.sha256(draws.astype("<f8", copy=False)).hexdigest()
+    corrections = []
+    for i in offsets:
+        actual = draws[i].item()
+        expected = float.fromhex(table["values"][str(i)])
+        if actual != expected:
+            if math.nextafter(actual, expected) != expected:
+                raise ValueError(f"normal draw {i} differs by more than one float step")
+            corrections.append(dict(offset=int(i), local=actual.hex(), canonical=expected.hex()))
+            draws[i] = expected
+    digest = hashlib.sha256(draws.astype("<f8", copy=False)).hexdigest()
+    if digest != table["sha256"]:
+        raise ValueError("normal stream differs outside the archived tail")
+    return dict(archive_sha256=hashlib.sha256(data).hexdigest(), draws=len(draws),
+                local_sha256=local, canonical_sha256=digest, corrections=corrections)
+
+
+def workloads(suite, corrections=()):
     if suite in ("digits", "images"):
         # The duplicate zero and four equidistant points straddle k=5.
         x = np.zeros((6, 64))
@@ -138,12 +165,22 @@ def workloads(suite):
         for n, p, condition in [(512, 12, "regular"), (8192, 12, "regular"),
                                 (8192, 64, "regular"), (8192, 64, "collinear")]:
             rng = np.random.default_rng(42)
-            x, q = rng.normal(size=(n, p)), rng.normal(size=(4096, p))
+            # Every shape restarts the same stream: training, queries, Ridge
+            # noise. Keep the RNG at the original position for binary labels.
+            draws = rng.standard_normal((n + 4096) * p + n)
+            for fix in corrections:
+                i = fix["offset"]
+                if i < len(draws):
+                    if draws[i] != float.fromhex(fix["local"]):
+                        raise ValueError(f"normal stream changed at draw {i}")
+                    draws[i] = float.fromhex(fix["canonical"])
+            x = draws[:n * p].reshape(n, p)
+            q = draws[n * p:-n].reshape(4096, p)
             if condition == "collinear":
                 for arr in (x, q):
                     arr[:, -1] = arr[:, 0] + 1e-5 * arr[:, -1]
             signal = 1.3 * x[:, 0] - x[:, 1] + .5
-            for kind, y in (("ridge", signal + rng.normal(size=n)),
+            for kind, y in (("ridge", signal + draws[-n:]),
                             ("logistic", rng.binomial(1, expit(signal)))):
                 for batch in (32, 4096):
                     yield condition, kind, x, y, q[:batch], None
@@ -223,14 +260,19 @@ def engine_orders(engines, rounds, rng, balanced):
             yield current.copy()
 
 
-def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None, *, balanced=False):
-    y = np.asarray(y)
-    args = [kind, str(len(x)), str(x.shape[1]), str(len(q)), str(repeats)]
+def prepare(name, kind, x, y, q, expected):
     buffers = b"".join(np.asarray(a, dtype="=f8").tobytes() for a in (x, y, q))
     inputs = dict(name=name, model=kind, shape=[len(x), x.shape[1], len(q)],
                   sha256=hashlib.sha256(buffers).hexdigest())
     if expected is not None and any(expected[k] != value for k, value in inputs.items()):
         raise ValueError(f"unmatched input buffers: {inputs}")
+    return inputs, buffers
+
+
+def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None, *, balanced=False):
+    y = np.asarray(y)
+    args = [kind, str(len(x)), str(x.shape[1]), str(len(q)), str(repeats)]
+    inputs, buffers = prepare(name, kind, x, y, q, expected)
     engines = ["native", "brute", "default"] if kind == "knn" else ["native", "binding", "sklearn"]
     if kind == "knn":
         control = oracle(x, q)
@@ -290,7 +332,7 @@ def summary(row):
                              for t in trials])
         saved = float(np.median(reference - native))
         out[engine] = dict(predict_ms=float(np.median(reference)), ratio=float(np.median(ratio)),
-                            interval=ratio_interval(ratio, row.get("balanced", False)),
+                           interval=ratio_interval(ratio, row.get("balanced", False)),
                            native_extra_fit_ms=float(fit_gap), saved_per_batch_ms=saved,
                            recover_batches=0 if fit_gap <= 0 else math.ceil(fit_gap / saved) if saved > 0 else None)
     return out
@@ -342,12 +384,16 @@ def main():
                         help="reverse each shuffled order in the next round and resample complete pairs")
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--match", type=Path, help="require the ordered input hashes in this earlier JSONL")
+    parser.add_argument("--check-only", action="store_true",
+                        help="verify the complete input sequence against --match without timing")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.rounds < 1 or not 1 <= args.repeats <= 100:
         parser.error("positive rounds and 1–100 repeats required")
     if args.balanced and (args.rounds < 4 or args.rounds % 2):
         parser.error("--balanced needs an even number of rounds, at least four")
+    if args.check_only and not args.match:
+        parser.error("--check-only requires --match")
     rng = random.Random(42)
     system = dict(host=platform.platform(), cpu=cpu_name(), architecture=platform.machine(),
                   cpu_count=os.cpu_count(), threads=1, seed=42, suite=args.suite,
@@ -363,12 +409,22 @@ def main():
     if args.suite == "linear":
         from sklearn_rust import _native
         system["extension_sha256"] = hashlib.sha256(Path(_native.__file__).read_bytes()).hexdigest()
-    jobs = workloads(args.suite)
+    corrections = ()
+    if args.match and args.suite == "linear":
+        system["normal_tail"] = match_normal_tail(np.random.default_rng(42).standard_normal(NORMAL_COUNT))
+        corrections = system["normal_tail"]["corrections"]
+    jobs = workloads(args.suite, corrections)
     if args.match:
         system["matched_archive"], expected = match_archive(args.match, args.suite)
         paired = zip(jobs, expected, strict=True)
     else:
         paired = ((job, None) for job in jobs)
+    if args.check_only:
+        inputs = [prepare(*job[:5], previous)[0] for job, previous in paired]
+        with args.output.open("x") as out:
+            print(json.dumps(dict(system=system, inputs=inputs), allow_nan=False), file=out)
+        print(args.suite, len(inputs), "matched buffers;", len(corrections), "normal corrections")
+        return
     with args.output.open("x") as out:
         print(json.dumps(system, allow_nan=False), file=out, flush=True)
         for job, expected_row in paired:
