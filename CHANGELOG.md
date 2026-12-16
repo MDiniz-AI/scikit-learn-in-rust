@@ -13,6 +13,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   [paired study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-we-skip-edges-without-changing-the-tree)
   all fits ran faster with identical memberships, at a small cost in memory.
 
+### Fixed
+
+- Python `TransformedTargetRegressor` keeps predictions in their original
+  units after a rejected fit and preserves one-column targets
+  ([#291](https://github.com/dmoliveira/scikit-learn-in-rust/issues/291)).
+  Supply a transformer or both `func` and `inverse_func`. Use an explicit
+  identity function for a direction you want to leave unchanged.
+
 ## 0.1.0 — 2026-12-16
 
 This first source release gives learners a fixed starting point for

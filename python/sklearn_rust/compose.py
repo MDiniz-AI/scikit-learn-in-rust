@@ -1,10 +1,10 @@
 """Meta-estimators for column-wise transformations and target transformations."""
-import copy
 import numbers
 import numpy as np
 
-from ._base import (_array, _Estimator, _feature_block, _fresh_estimator, _Regressor,
-                    _stack_blocks, _Transformer)
+from ._base import (_Estimator, _feature_block, _fresh_estimator, _not_fitted,
+                    _Regressor, _responses, _stack_blocks, _tags_of, _Transformer)
+from .preprocessing import FunctionTransformer
 
 
 class ColumnTransformer(_Transformer):
@@ -110,7 +110,11 @@ class ColumnTransformer(_Transformer):
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):
-    """Meta-estimator to regress on a transformed target."""
+    """Fit a regression in transformed units and predict in the original units.
+
+    A new transformer and regressor replace the fitted pair only after both
+    succeed. Pass a fitted estimator as a template to reuse its configuration.
+    """
     _params = ("regressor", "transformer", "func", "inverse_func")
 
     def __init__(self, regressor=None, *, transformer=None, func=None, inverse_func=None):
@@ -119,37 +123,45 @@ class TransformedTargetRegressor(_Regressor, _Estimator):
         self.func = func
         self.inverse_func = inverse_func
 
+    def _regressor(self):
+        if self.regressor is not None:
+            return self.regressor
+        from .linear_model import LinearRegression
+        return LinearRegression()
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        base = _tags_of(self._regressor())
+        tags.input_tags.sparse = base.input_tags.sparse
+        tags.target_tags.multi_output = base.target_tags.multi_output
+        tags.regressor_tags.poor_score = True
+        return tags
+
     def fit(self, X, y):
-        y_arr = _array(y)
-        y_2d = y_arr[:, None] if y_arr.ndim == 1 else y_arr
-        if self.transformer is not None:
-            self.transformer_ = copy.deepcopy(self.transformer)
-            yt = self.transformer_.fit_transform(y_2d)
-        elif self.func is not None:
-            self.transformer_ = None
-            yt = self.func(y_2d)
+        targets, vector = _responses(y)
+        if self.transformer is None:
+            if (self.func is None) != (self.inverse_func is None):
+                raise ValueError("Provide both func and inverse_func, or neither")
+            # Keep the inverse paired with this fit even after set_params.
+            transformer = FunctionTransformer(self.func, self.inverse_func, validate=True)
         else:
-            self.transformer_ = None
-            yt = y_2d
-        if yt.ndim == 2 and yt.shape[1] == 1:
+            if self.func is not None or self.inverse_func is not None:
+                raise ValueError("Use either transformer or func and inverse_func")
+            transformer = _fresh_estimator(self.transformer)
+        # Use the fitted mapping, not a training-only fit_transform shortcut.
+        transformer.fit(targets)
+        yt = transformer.transform(targets)
+        if vector and yt.ndim == 2 and yt.shape[1] == 1:
             yt = yt[:, 0]
-        if self.regressor is None:
-            from .linear_model import LinearRegression
-            reg = LinearRegression()
-        else:
-            reg = copy.deepcopy(self.regressor)
-        self.regressor_ = reg.fit(X, yt)
-        self.n_features_in_ = np.asarray(X).shape[1]
+        regressor = _fresh_estimator(self._regressor()).fit(X, yt)
+        width = X.shape[1] if hasattr(X, "shape") else np.shape(X)[1]
+        self.transformer_, self.regressor_ = transformer, regressor
+        self._vector_target, self.n_features_in_ = vector, width
         return self
 
     def predict(self, X):
-        pred = np.asarray(self.regressor_.predict(X))
-        was_1d = pred.ndim == 1
-        p2d = pred[:, None] if was_1d else pred
-        if self.transformer_ is not None:
-            out = self.transformer_.inverse_transform(p2d)
-        elif self.inverse_func is not None:
-            out = self.inverse_func(p2d)
-        else:
-            out = p2d
-        return out[:, 0] if was_1d and out.ndim == 2 and out.shape[1] == 1 else out
+        if not hasattr(self, "regressor_"):
+            raise _not_fitted()
+        pred, _ = _responses(self.regressor_.predict(X))
+        out = self.transformer_.inverse_transform(pred)
+        return out[:, 0] if self._vector_target and out.ndim == 2 and out.shape[1] == 1 else out
