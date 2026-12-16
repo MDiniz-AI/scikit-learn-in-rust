@@ -1,6 +1,7 @@
 # Can you beat the last reading?
 
 [Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
+[Paired replay and frozen replication](replication.md) ·
 [Introductory Rust exercise](../streaming-lesson.html) ·
 [One-row Rust benchmarks](online.md) ·
 [Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)
@@ -10,6 +11,19 @@ predictions while public observations arrived, changed one known relationship
 in a synthetic stream, and timed a synthetic workload in separate processes.
 The browser shows a fixed archive. No public feed is called by the page, tests,
 default benchmarks or offline replay.
+
+In [What if we ask five readings ahead?](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replication-panel)
+select traffic and compare **All scored** with **Transitions**. Decide which
+way the error difference will move before switching. Does the direction
+repeat in the 140-minute recording on 16 December? Now switch to the
+[ten-hour recording](replication.md#what-changed-over-ten-hours-on-16-december).
+It includes the same hours, so compare the scores without pooling them.
+Use **Link to this
+comparison** to save the recording, replay revision, feed, horizon and
+cohort. Try a UTC issue day in the earlier recording
+to see why an answer arriving tomorrow can still count today. The
+[pilot replay](replication.md) checks every scored clock against a Rust
+calendar and both fits against scikit-learn.
 
 The [replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replay)
 starts with three files: the capture manifest, feed reports and timeline.

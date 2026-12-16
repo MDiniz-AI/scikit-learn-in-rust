@@ -418,7 +418,16 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         await frame();
         selectFeed('traffic');
         if(attempts!==2) throw Error('successful study fetched again');
+        const pilot=el('replication-panel');
+        window.fetch = async (path,...args) => path==='capture/replay-72d8c14.json'
+            ? new Response('{"mode":"pilot"}') : original(path,...args);
+        pilot.open=true;
+        await until(()=>pilot.dataset.study==='error','mismatched replay digest');
+        if(!pilot.querySelector('[role=status]').textContent.includes('different SHA-256'))
+            throw Error('unexpected error for a replaced replay');
         window.fetch = original;
+        pilot.querySelector('[role=status] button').click();
+        await until(()=>ready(pilot),'verified replay retry');
         location.hash = 'match-panel';
         await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows');
         const panels = [...document.querySelectorAll('[data-study]')];
@@ -429,7 +438,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         }
         await until(()=>panels.every(ready),'load all studies');
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl'].every(once))
+        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
+             'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
@@ -439,6 +449,18 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         sizes[0], sizes[1], sizes[2]
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome; uses the archived streams directly from docs"]
+fn stream_studies() -> Result<()> {
+    let root = super::root()?.join("docs");
+    let url = site::preview(root.clone(), 0)?;
+    check_streams(
+        &mut Browser::launch()?,
+        &url,
+        root.to_str().context("non-UTF-8 docs path")?,
+    )
 }
 
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
@@ -480,8 +502,60 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
             const blend = await json('blend.json');
+            const pilots = [await json('capture/replay-72d8c14.json'),await json('pilot-2026-12-16/replay.json'),
+                            await json('pilot-2026-12-16-long/replay.json')];
+            const checkPilot = (pilot, feed) => {
+                const capture = pilot.captures[0];
+                select('pilot-recording', capture.sha256);
+                const run = pilot.feeds[feed];
+                for(const [h, scores] of Object.entries(run.horizons)) {
+                    select('pilot-horizon', h);
+                    if(el('pilot-group').length!==3+Object.keys(scores.daily).length)
+                        throw Error('stale UTC dates after switching pilot');
+                    for(const key of ['descriptive','steady','transitions', ...Object.keys(scores.daily)]) {
+                        select('pilot-group',key);
+                        const expected = scores.daily[key] ?? scores[key];
+                        const rows = el('pilot-scores').rows;
+                        const link = new URL(el('pilot-link').href).searchParams;
+                         const others = pilots.filter(p=>p!==pilot && p.feeds[feed].horizons[h][key]);
+                         const comparisons = el('pilot-other').children;
+                         if(link.get('pilot')!==capture.sha256 || link.get('revision')!==pilot.revision ||
+                            link.get('feed')!==feed || link.get('horizon')!==h || link.get('group')!==key ||
+                            comparisons.length!==others.length)
+                             throw Error('incorrect pilot link or comparison');
+                         for(const [i, other] of others.entries()) {
+                             const target = other.captures[0], cell = other.feeds[feed].horizons[h][key];
+                             const entry = comparisons[i], comparison = entry.textContent;
+                             const href = new URL(entry.querySelector('a').href).searchParams;
+                             if(href.get('pilot')!==target.sha256 || href.get('revision')!==other.revision ||
+                                href.get('feed')!==feed || href.get('horizon')!==h || href.get('group')!==key ||
+                                comparison.includes('overlapping recording')!==(other!==pilots[0] && pilot!==pilots[0]) ||
+                                !comparison.includes(cell.n ? `${cell.n} targets` : 'no shared targets'))
+                                 throw Error('wrong cross-recording comparison');
+                         }
+                        if(!el('pilot-caption').textContent.includes(`${expected.n} shared targets · ${run.unit}`) ||
+                           !el('pilot-coverage').textContent.includes(`${scores.descriptive.n} were scored`) ||
+                           rows.length!==(expected.n ? 4 : 0) ||
+                           (!expected.n && !el('pilot-answer').textContent.includes('No shared targets')) ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error(`wrong pilot cohort ${feed} ${h} ${key}`);
+                        if(!expected.n) continue;
+                        for(const [i, method] of ['last','ewma','level','residual'].entries()) {
+                            const cells=rows[i].cells;
+                            const matches=(cell, number)=>Math.abs(Number(cell.textContent.replaceAll(',',''))-number)<.000051;
+                            if(!matches(cells[1],expected.mae[method]) ||
+                               (i && !matches(cells[2],expected.mae[method]-expected.mae.last)))
+                                throw Error(`wrong ${method} pilot loss ${feed} ${h} ${key}`);
+                        }
+                        if(expected.scored_received_later_day &&
+                           !el('pilot-answer').textContent.includes(`${expected.scored_received_later_day} answers arrived`))
+                            throw Error('lost issues across midnight');
+                    }
+                }
+            };
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
+                for(const pilot of pilots) checkPilot(pilot, feed);
                 el('sensitivity-panel').open = true;
                 const omissions = sensitivity.feeds[feed];
                 if (+el('sensitivity-index').max !== omissions.blocks.length)
@@ -1182,6 +1256,19 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     )?;
     let downloads = [
         "SCORES.md",
+        "replication.json",
+        "capture/replay-72d8c14.json",
+        "capture/calendar.json",
+        "pilot-2026-12-16/replay.json",
+        "pilot-2026-12-16/calendar.json",
+        "pilot-2026-12-16/manifest.json",
+        "pilot-2026-12-16/report.json",
+        "pilot-2026-12-16/events.jsonl",
+        "pilot-2026-12-16-long/replay.json",
+        "pilot-2026-12-16-long/calendar.json",
+        "pilot-2026-12-16-long/manifest.json",
+        "pilot-2026-12-16-long/report.json",
+        "pilot-2026-12-16-long/events.jsonl",
         "sensitivity.json",
         "traffic.json",
         "horizon.json",
@@ -1252,8 +1339,37 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             "wrong stream download: {path}"
         );
     }
+    let link = browser.eval(
+        "el('pilot-horizon').value='5';
+         el('pilot-group').value='transitions';
+         el('pilot-group').dispatchEvent(new Event('change'));
+         return el('pilot-link').href",
+    )?;
+    let link = link.as_str().context("missing pilot link")?;
+    for (address, expected) in [
+        (link.to_string(), "ready"),
+        (
+            link.replace("group=transitions", "group=2026-12-14"),
+            "error",
+        ),
+    ] {
+        browser.open(&address)?;
+        let state = browser.eval(
+            "const panel=el('replication-panel'),end=performance.now()+6000;
+             while(!['ready','error'].includes(panel.dataset.study) && performance.now()<end) await frame();
+             if(!panel.open) throw Error('missing pilot link target');
+             if(panel.dataset.study==='ready' && (!el('pilot-caption').textContent.includes('184 shared targets') ||
+                !el('pilot-answer').textContent.includes('0.4980 vehicles/h higher') ||
+                !el('pilot-other').textContent.includes('26 targets') ||
+                !el('pilot-other').textContent.includes('67 targets'))) throw Error('stale pilot selection');
+             if(panel.dataset.study==='error' && (!panel.textContent.includes('cohort is unavailable') ||
+                el('pilot-scores').rows.length)) throw Error('unexpected pilot fallback');
+             return panel.dataset.study",
+        )?;
+        ensure!(state == expected, "pilot permalink did not preserve cohort");
+    }
     println!(
-        "Verified three replays, half-hour omissions, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, three pilots, half-hour omissions, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())
