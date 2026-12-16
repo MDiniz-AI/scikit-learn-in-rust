@@ -23,6 +23,26 @@ pub(crate) fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Matrix, D::Error> 
     Matrix::from_shape_vec(dim, data).map_err(D::Error::custom)
 }
 
+/// Some solvers pack the features of each component together, others
+/// pack all components of a feature. Preserve that choice: changing the
+/// strides can change the reduction order of later dot products.
+pub(crate) mod layout {
+    use super::Matrix;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(a: &Matrix, s: S) -> Result<S::Ok, S::Error> {
+        let transposed = !a.is_standard_layout();
+        (transposed, if transposed { a.t() } else { a.view() }).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Matrix, D::Error> {
+        #[derive(Deserialize)]
+        struct Stored(bool, #[serde(deserialize_with = "super::read")] Matrix);
+        let Stored(transposed, a) = Stored::deserialize(d)?;
+        Ok(if transposed { a.reversed_axes() } else { a })
+    }
+}
+
 fn entries<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
     struct Entries;
     impl<'de> Visitor<'de> for Entries {
