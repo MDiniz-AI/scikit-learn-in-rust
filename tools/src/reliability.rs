@@ -757,6 +757,8 @@ mod tests {
                 "docs/reliability/runs/operations-69aa35b.json",
                 "docs/reliability/runs/operations-d5a4ec1.json",
                 "docs/reliability/runs/operations-ab9c0a3.json",
+                "docs/reliability/runs/operations-dc69065.json",
+                "docs/reliability/runs/operations-ab7a597.json",
             ] {
                 for case in ["ordinary", "difficult", "invalid"] {
                     assert!(

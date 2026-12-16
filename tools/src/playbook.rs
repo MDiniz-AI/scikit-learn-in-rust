@@ -318,7 +318,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         }
         return paths.size;
     "#)?;
-    for width in [1280, 390] {
+    for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
         let ok = browser.eval(r#"
             const filter = (id, value) => {el(id).value=value; el(id).dispatchEvent(new Event('input'))};
@@ -407,7 +407,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const limit=performance.now()+5000;
             while(!invalid.every(d=>d.querySelector('.record table')) && performance.now()<limit) await frame();
             const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
-            if(cards.children.length!==10 || checks.length!==10 ||
+            if(cards.children.length!==10 || invalid.length!==70 || checks.length!==30 ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -418,6 +418,29 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                    row.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
                     throw Error('incorrect rejection stage: '+row.dataset.model);
             }
+            const diagnostic=prefix=>checks.find(row=>row.dataset.model==='impute.SimpleImputer' &&
+                row.dataset.revision.startsWith(prefix)).querySelector('.record pre').textContent;
+            if(!diagnostic('ab7a597').includes('Rust: ValueError: feature count mismatch') ||
+               !diagnostic('dc69065').includes('Rust: ValueError: X has 1 features'))
+                throw Error('reused the same diagnostics across revisions');
+            filter('search','');
+            const revisions=[...el('revision').options].slice(1).map(o=>o.value);
+            if(revisions.length!==7) throw Error('missing operation revisions');
+            for(const rev of revisions) {
+                filter('scope',''); filter('revision',rev);
+                const records=[...cards.querySelectorAll('details[data-fixture]')];
+                const current=checks.some(node=>node.dataset.revision===rev);
+                if(cards.children.length!==10 || records.some(node=>node.dataset.revision!==rev) ||
+                   cards.querySelectorAll('details').length!==records.length ||
+                   cards.textContent.includes('Not recorded in this log'))
+                    throw Error('mixed historical results at '+rev);
+                filter('scope','tested in a pipeline');
+                if(cards.children.length!==(current ? 7 : 5)) throw Error('wrong pipeline scope at '+rev);
+                filter('scope','known difference');
+                if(cards.children.length!==(current ? 3 : 1) || !cards.textContent.includes('RandomForestClassifier'))
+                    throw Error('wrong known differences at '+rev);
+            }
+            filter('revision',''); filter('scope','');
             filter('search','KNeighborsClassifier');
             return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
         "#)?;
@@ -475,10 +498,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     );
     let permalink = browser.eval(
         r#"
+        el('revision').value='';
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
         const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
             node=>node.querySelector('summary').textContent.includes('difficult'));
-        if (new Set(rows.map(n=>n.dataset.revision)).size < 2)
+        if (new Set(rows.map(n=>n.dataset.revision)).size !== 7)
             throw Error('lost the earlier comparison');
         return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
     "#,
@@ -490,6 +514,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         const panel=document.querySelector('details[open]');
         return panel.querySelectorAll('.record tbody tr').length===19 &&
           panel.dataset.revision===new URLSearchParams(location.search).get('revision') &&
+          el('revision').value===panel.dataset.revision &&
+          [...document.querySelectorAll('details[data-fixture]')].every(n=>n.dataset.revision===panel.dataset.revision) &&
           panel.textContent.includes('Margin · query 4, class 97') &&
           !panel.querySelector('.outside') && el('cards').children.length===1;
     "#)? == true, "RidgeClassifier permalink did not preserve the result");
@@ -611,7 +637,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         );
     }
     println!(
-        "Checked {links} evidence links, 32 weight and 14 cross-fit settings, ten rejection stages, paired outputs and desktop/mobile filters"
+        "Checked {links} evidence links, seven revisions, 32 weight and 14 cross-fit settings, 30 rejection stages, paired outputs and desktop/mobile filters"
     );
     Ok(())
 }

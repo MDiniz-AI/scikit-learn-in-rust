@@ -328,7 +328,23 @@ async function inspectOperation(panel, model, item) {
   }
 }
 
-function render(row, runs, operations) {
+// An earlier operation report cannot borrow a later pipeline, discrepancy
+// or pass. Legacy logs do not identify a revision and stay in the full view.
+function atRevision(row, revision) {
+  if (!revision) return row;
+  const operations = row.operations?.filter(item => item.revision === revision);
+  if (!operations?.length) return null;
+  const evidence = [];
+  if (row.python) evidence.push("exported");
+  if (operations.some(item => item.case === "pipeline")) evidence.push("tested in a pipeline");
+  if (operations.some(item => item.case !== "pipeline")) evidence.push("directly compared");
+  if (operations.some(item => item.outcome === "known difference")) evidence.push("known difference");
+  const status = operations.some(item => item.outcome === "failed") ? "failed"
+    : operations.some(item => item.outcome === "passed") ? "passed" : "untested";
+  return {...row, operations, status, evidence, checks: [], benchmarks: [], theorems: []};
+}
+
+function render(row, runs, operations, revision) {
   const card = text("article", "", "card");
   const head = text("div", "", "card-head");
   const identity = document.createElement("div");
@@ -351,7 +367,7 @@ function render(row, runs, operations) {
     refs.append(link(path, label));
   });
   if (!refs.childElementCount) refs.append(text("span", "No imported references"));
-  card.append(refs);
+  if (!revision) card.append(refs);
 
   for (const item of operations) {
     const details = document.createElement("details");
@@ -463,9 +479,14 @@ fetch("evidence.json").then(response => {
     $(id).textContent = data[key].toLocaleString();
   }
   const modules = [...new Set(data.estimators.map(row => row.module))].sort();
-  $("coverage").textContent = `Operation-scoped paths: ${data.direct_count} directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Older checks without a scope are shown separately.`;
+  $("coverage").textContent = `Across all records: ${data.direct_count} paths directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Choose a revision to see only its operation results.`;
   const params = new URLSearchParams(location.search);
   const model = params.get("model");
+  const revisions = new Set(data.estimators.flatMap(row => (row.operations ?? []).map(op => op.revision)));
+  for (const revision of revisions) {
+    $("revision").add(new Option(`Run ${revision.slice(0, 8)}`, revision));
+  }
+  if (revisions.has(params.get("revision"))) $("revision").value = params.get("revision");
   if (model && data.estimators.some(row => `${row.module}.${row.name}` === model)) {
     $("search").value = model;
   }
@@ -481,8 +502,11 @@ fetch("evidence.json").then(response => {
     const status = $("status").value;
     const scope = $("scope").value;
     const module = $("module").value;
+    const revision = $("revision").value;
     const rows = [];
-    for (const row of estimators) {
+    for (const entry of estimators) {
+      const row = atRevision(entry, revision);
+      if (!row) continue;
       if ((status && row.status !== status) || (module && row.module !== module)) continue;
       if (scope && !row.evidence.includes(scope)) continue;
       const path = `${row.module}.${row.name}`.toLowerCase();
@@ -492,14 +516,15 @@ fetch("evidence.json").then(response => {
       const recorded = row.operations || [];
       const operations = modelMatches ? recorded : recorded.filter(item =>
         `${item.operation} ${item.representation} ${item.fixture_sha256} ${item.revision}`.toLowerCase().includes(query));
-      if (modelMatches || runs.length || operations.length) rows.push(render(row, runs, operations));
+      if (modelMatches || runs.length || operations.length) rows.push(render(row, runs, operations, revision));
     }
     $("cards").replaceChildren(...rows);
-    $("matches").textContent = `${rows.length} of ${data.inventory_count} paths`;
+    $("matches").textContent = `${rows.length} of ${data.inventory_count} paths` +
+      (revision ? ` · operations at ${revision.slice(0, 8)} only` : "");
   };
-  ["search", "status", "module", "scope"].forEach(id => $(id).addEventListener("input", update));
+  ["search", "status", "module", "scope", "revision"].forEach(id => $(id).addEventListener("input", update));
   update();
-  if (params.has("fixture") || params.has("revision")) {
+  if (params.has("fixture") || (params.has("revision") && !revisions.has(params.get("revision")))) {
     const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
       node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
       node.dataset.revision === params.get("revision"));

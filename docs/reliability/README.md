@@ -95,6 +95,17 @@ experiment. Messages can differ. Earlier archives checked for a `ValueError`
 anywhere in the sequence, so their stage remains unknown. Run
 `python benchmarks/test_operations.py` for the negative controls.
 
+**Does the same rejection mean the same message?** Select an operation
+revision to limit the results and badges to one run. Compare the
+[main-based build](./?model=impute.SimpleImputer&revision=ab7a597c6d4076a5ef7693f9497e3b550036cbb2&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d)
+with the [research build](./?model=impute.SimpleImputer&revision=dc690657623c59dff0b0d4eb027859b69b3f4697&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d).
+Both rejected the one-column query at `transform`. Only the research build
+named the imputer and reported both column counts. The single-class logistic
+fit also gave different Rust diagnostics. All **603 paired values** and
+all ten rejection stages agreed across the [main-based run](runs/operations-ab7a597.json),
+the [research run](runs/operations-dc69065.json) and `ab9c0a3`.
+These are repeated fixtures, not additional estimator coverage.
+
 Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
 uses word unigrams and compares vocabulary before weights. SVD compares
 Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
