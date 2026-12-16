@@ -386,6 +386,66 @@ fn weighted_sgd_epochs_and_patience() -> PyResult<()> {
 
 #[test]
 #[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn signed_sgd_matches_the_epoch_clock_and_error_contraction() -> PyResult<()> {
+    reference(|py| {
+        let x = array![[1.], [1.]];
+        let y = array![1., 1.];
+        let weights = array![1., -1.];
+        let options = PyDict::new(py);
+        options.set_item("penalty", py.None())?;
+        options.set_item("fit_intercept", false)?;
+        options.set_item("learning_rate", "constant")?;
+        options.set_item("eta0", 0.5)?;
+        options.set_item("shuffle", false)?;
+        options.set_item("max_iter", 50)?;
+        options.set_item("n_iter_no_change", 2)?;
+        options.set_item("tol", 1e-4)?;
+        let cfg = SGDRegressor {
+            options: SgdOptions {
+                penalty: SgdPenalty::None,
+                fit_intercept: false,
+                learning_rate: SgdRate::Constant(0.5),
+                shuffle: false,
+                max_iter: 50,
+                n_iter_no_change: 2,
+                tol: Some(1e-4),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let csr = Features::from(&x).to_csr().unwrap();
+        let dense = x.clone().into_pyarray(py);
+        let sparse = py
+            .import("scipy.sparse")?
+            .getattr("csr_matrix")?
+            .call1((&dense,))?;
+        let target = y.clone().into_pyarray(py);
+        for (design, input) in [
+            (Features::from(&x), dense.as_any()),
+            (Features::from(&csr), &sparse),
+        ] {
+            let (model, warned) = fit("SGDRegressor", &options, input, &target, Some(&weights))?;
+            let rust = cfg.fit_with_sample_weight(design, &y, &weights).unwrap();
+            assert!(!warned);
+            assert_eq!(rust.stop_reason(), SolverStop::Converged);
+            assert_eq!(rust.n_iter(), model.getattr("n_iter_")?.extract::<usize>()?);
+            assert_eq!(
+                (rust.samples_seen() + 1) as f64,
+                model.getattr("t_")?.extract::<f64>()?
+            );
+            near(rust.coef[0], values(&model.getattr("coef_")?)?[0], 1e-14);
+            near(
+                1. - rust.coef[0],
+                0.75_f64.powi(rust.n_iter() as i32),
+                1e-14,
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
 fn averaged_regression_after_each_snapshot() -> PyResult<()> {
     use sklearn_rust::linear_model::SgdRegressorFit;
     reference(|py| {

@@ -29,6 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   [reference comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_gaussian_nb.py).
   Predictions keep a positive variance floor for constant features
   ([#339](https://github.com/dmoliveira/scikit-learn-in-rust/issues/339)).
+- Use [signed sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#do-opposite-sgd-steps-cancel)
+  in dense and sparse `SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM`
+  and Python `Perceptron` updates. Python also accepts a single weight
+  for the batch ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
 - With `full`, Python `SVC` and `LinearSVC` accept `class_weight="balanced"`
   or a dictionary keyed by the original labels. As in scikit-learn, `NuSVC`
   exposes `class_weight_` without changing its fixed-mass fit. It also accepts
