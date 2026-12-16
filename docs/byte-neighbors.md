@@ -15,7 +15,7 @@ the ordering, ties and votes stay the same. Now many coordinates are
 fractional. The new build uses the original floating-point path. At 360
 queries both variants classified **351 of 360** images correctly.
 
-### Apple M5 Pro
+### First implementation: Apple M5 Pro
 
 Median milliseconds per `predict` call, one thread. Ratios use **paired**
 rounds; above 1 favors the new build. Brackets are 95% bootstrap intervals.
@@ -40,6 +40,36 @@ build with scikit-learn 1.10.0, all 360 labels agreed. Rust still took
 build need not be a win against another library. Both timings come from
 a shared machine with variable load. Use comparisons within the same
 run, not timings from different publications.
+
+### Did it transfer to Linux?
+
+Only at larger batch sizes. With the same integer loop on a hosted
+**AMD EPYC 7763** runner, **32 queries got slower**. Keeping the row
+checks and packing in the timed call matters here.
+
+| Queries | Original ms | Byte loop ms | Original / byte loop |
+|---|---:|---:|---:|
+| 1 | 0.1057 | 0.1057 | 1.000 [0.999, 1.002] |
+| 32 | 0.6549 | 0.7199 | 0.909 [0.904, 0.912] |
+| 360 | 7.2606 | 6.1639 | 1.180 [1.178, 1.180] |
+| 4,096 | 82.2126 | 67.7052 | 1.215 [1.213, 1.218] |
+| 360, divided by 16 | 7.2480 | 7.2603 | 0.999 [0.997, 1.001] |
+
+[Raw pairs](profiles/digits-scan-epyc-pilot.json) ·
+[Reference run](profiles/digits-reference-epyc-pilot.json) ·
+[Linux job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49736587037)
+
+At 360 queries prediction peak RSS was **5.45 → 5.43 MiB** and growth
+**0.10 → 0.16 MiB**. The separate 360-label comparison gave **6.1515 ms**
+for Rust versus **3.0033 ms** for scikit-learn, with all labels matching.
+Across both hosts the input and ordered graph hashes matched in every case.
+The Linux job tested merge `b81a6ad684a5bc50ea41d80c685a67df24a09e0f`
+from head `bca357d` on Ubuntu 26.04 x86-64, rustc 1.100.1, with the same
+Python pins and one thread each for OpenMP and OpenBLAS (NumPy 0.3.30,
+SciPy 0.3.31.dev). Hosted runner thermal data was unavailable.
+An [earlier attempt](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49735394277)
+reused the baseline executable from a shared Cargo target and failed before
+the paired run. Its reference timing is excluded.
 
 ## Why is the shortcut exact?
 
