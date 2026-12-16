@@ -47,7 +47,7 @@ theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
     span 0 = span u ∧ q * span (max 0 a) < q * span (max u a) := by
   have positive := Int.lt_trans reading inside
   simp only [Int.max_eq_right (Int.le_of_lt reading), Int.max_eq_left (Int.le_of_lt inside),
-    if_pos rfl, if_neg (Int.ne_of_gt reading), if_neg (Int.ne_of_gt positive)]
+    ite_eq_right (Int.ne_of_gt reading), ite_eq_right (Int.ne_of_gt positive)]
   exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
 
 -- For GaussianNB, append x to n earlier observations with sum s and
