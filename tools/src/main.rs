@@ -7,6 +7,7 @@ mod chrome;
 mod notebooks;
 mod playbook;
 mod profile_summary;
+mod release_notes;
 mod reliability;
 mod site;
 mod terrain;
@@ -25,6 +26,7 @@ Usage: cargo xtask <command>
   cover [--write]                   Render the README banner from the staged playbook
   terrain [--write]                 Check or render the initial wireframe SVG
   reliability [--write]             Check or refresh learner evidence dashboard
+  release-notes                     Prepare GitHub release notes for the workspace version
   proofs                            Build Lean proofs and check the evidence dashboard
   dataset list                      Show opt-in benchmark datasets and integrity pins
   dataset fetch|verify NAME         Download a dataset or check local files offline
@@ -139,6 +141,7 @@ fn main() -> Result<()> {
         ["catalog", "--write"] => catalog::check(true),
         ["terrain"] | ["terrain", "--write"] => terrain::render(args.len() == 2),
         ["reliability"] | ["reliability", "--write"] => reliability::check(args.len() == 2),
+        ["release-notes"] => release_notes::write(),
         ["proofs"] => {
             run(Command::new("lake").arg("build"))?;
             reliability::check(false)
