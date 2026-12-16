@@ -242,6 +242,15 @@ theorem mutual_reachability_cut (a b distance r : Int) :
     max (max a b) distance < r ↔ a < r ∧ b < r ∧ distance < r := by
   omega
 
+-- An unvisited row has an incoming edge at most as heavy as its block's
+-- maximum. If either the source's core radius or the distance to the box
+-- reaches that maximum, even a tie cannot replace its existing parent.
+theorem reachability_block_skip (source target box dist old largest : Int)
+    (bound : box ≤ dist) (cached : old ≤ largest)
+    (skip : largest ≤ source ∨ largest ≤ box) :
+    ¬ max (max source target) dist < old := by
+  omega
+
 -- The excess-of-mass objective for two disjoint child subtrees separates.
 -- A branch beats every descendant combination iff it beats the two optima.
 theorem stability_selection (parent left right : Int) :
