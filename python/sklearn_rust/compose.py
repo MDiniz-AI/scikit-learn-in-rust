@@ -2,7 +2,7 @@
 import numbers
 import numpy as np
 
-from ._base import (_Estimator, _feature_block, _fresh_estimator, _not_fitted,
+from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _not_fitted,
                     _Regressor, _responses, _stack_blocks, _tags_of, _Transformer)
 from .preprocessing import FunctionTransformer
 
@@ -74,7 +74,7 @@ class ColumnTransformer(_Transformer):
                 out = sub
             else:
                 trans = _fresh_estimator(trans)
-                out = _feature_block(trans.fit_transform(sub, y))
+                out = _feature_block(_fit_transform(trans, sub, y))
             blocks.append(out)
             fitted.append((name, trans, idx))
         rem = [j for j in range(n_cols) if j not in used]

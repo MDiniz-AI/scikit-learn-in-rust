@@ -2,12 +2,8 @@
 import copy
 import numpy as np
 
-from ._base import (_Estimator, _estimator_type_of, _feature_block, _stack_blocks,
-                    _tags_of, _Transformer, _wrapped_is_fitted)
-
-
-def _clone(est):
-    return copy.deepcopy(est)
+from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
+                    _stack_blocks, _tags_of, _Transformer, _wrapped_is_fitted)
 
 
 class Pipeline(_Estimator):
@@ -69,7 +65,7 @@ class Pipeline(_Estimator):
         for _, step in self.steps[:-1]:
             if step is None or step == "passthrough":
                 continue
-            Xt = step.fit_transform(Xt, y)
+            Xt = _fit_transform(step, Xt, y)
         return Xt
 
     def fit(self, X, y=None):
@@ -115,7 +111,7 @@ class Pipeline(_Estimator):
     def fit_transform(self, X, y=None):
         Xt = self._fit_transform_steps(X, y)
         final = self.steps[-1][1]
-        return Xt if final in (None, "passthrough") else final.fit_transform(Xt, y)
+        return Xt if final in (None, "passthrough") else _fit_transform(final, Xt, y)
 
     def score(self, X, y=None):
         return self.steps[-1][1].score(self._transform_prefix(X), y)
@@ -153,4 +149,4 @@ class FeatureUnion(_Transformer):
         return self._combine(X, lambda trans: trans.transform(X))
 
     def fit_transform(self, X, y=None):
-        return self._combine(X, lambda trans: trans.fit_transform(X, y))
+        return self._combine(X, lambda trans: _fit_transform(trans, X, y))
