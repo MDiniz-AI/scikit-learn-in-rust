@@ -7,11 +7,19 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.1.1 — 2026-12-16
+
+This patch speeds up clustering on narrow tables and fixes Python fits
+that could change a model you were still using. To try it, follow
+[one HDBSCAN edge](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.1.1/docs/sparse-distances.md#when-can-hdbscan-skip-an-edge)
+or see [why a rejected fit used to change target units](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.1.1/docs/scaling.md#can-a-failed-fit-change-the-units).
+
 ### Changed
 
-- HDBSCAN can now skip edges on narrow dense Euclidean inputs. In the
-  [paired study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-we-skip-edges-without-changing-the-tree)
-  all fits ran faster with identical memberships, at a small cost in memory.
+- HDBSCAN can skip edges on narrow dense Euclidean inputs. In the
+  [paired study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.1.1/BENCHMARKS.md#can-we-skip-edges-without-changing-the-tree),
+  all 24 fits ran faster than v0.1.0 with identical labels and memberships.
+  Extra fit memory rose in 23 pairs.
 
 ### Fixed
 
@@ -28,6 +36,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   train from fitted templates without overwriting them. A rejected refit
   preserves the original class labels and output models
   ([#295](https://github.com/dmoliveira/scikit-learn-in-rust/issues/295)).
+
+### Known limits
+
+Equal-weight edges can still give different HDBSCAN noise assignments
+from scikit-learn. Reusing a Python model's settings does not save its
+fitted state. See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
+for `pickle` and `joblib` support.
 
 ## 0.1.0 — 2026-12-16
 
