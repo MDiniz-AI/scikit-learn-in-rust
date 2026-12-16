@@ -154,6 +154,21 @@ release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
 ### Comparing two native builds
 
+**Build each revision in its own directory.** Selecting a checkout with
+`--manifest-path` tells Cargo which files to use. With a shared target,
+older source timestamps can still make the other revision's executable
+look current. In a [two-checkout test](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370),
+requesting A → B → A ran A three times.
+
+Use fresh `--target-dir target/before` and `--target-dir target/after`
+paths on the respective `cargo run` commands. If you set a separate Cargo
+`build.build-dir`, isolate it as well. For `cargo xtask`, see the
+[environment settings](CONTRIBUTING.md#local-checks). Freeze the first
+worker outside both directories with `--save-worker`, then pass it as
+`--baseline`. Keep the commit IDs with the report: distinct hashes identify
+two binaries, but cannot tell you which source each came from.
+The [digits example](docs/byte-neighbors.md#reproduce) includes both builds.
+
 Use `cargo xtask profile-summary` to read a paired JSON report without
 repeating the experiment. Try the [stacking trace](docs/bounded-folds.md#how-much-does-reusing-the-split-save)
 where one change won three out of four pairs but lost on the overall median:
@@ -179,6 +194,29 @@ alongside the time, starting RSS, peak RSS and extra RSS. Extra RSS is
 `peak − start` **in each worker**. Subtracting the median start from
 the median peak can give a different answer. The command reads the
 `builds` and `runs` format, not the Rust vs Python `report.json`.
+
+**How can the faster build have a higher median time?** Look at the fit
+with four parallel workers in the stacking trace. The two medians are
+1,235.7401 and 1,259.6882 ms. Dividing those gives 0.9810. But the current
+build finished first in three of the four matched rounds. The **time
+ratio** column divides baseline by current *within each round*, then takes
+the median: **1.0532**. Above 1 favors the current build. Each round
+contributes one observation, regardless of the number of timed calls.
+
+For runs with an `order_seed` and 10 or 12 rounds, the command also
+checks the recorded order for each case. A block is two consecutive
+rounds with opposite build order: `AB BA` or `BA AB`. If the recording
+has been reordered, the ratios still pair by round, but an unverified
+order gets no interval.
+
+Brackets show the 2.5th and 97.5th percentiles of the median ratio after
+resampling complete blocks with replacement. With five blocks there are
+`5⁵ = 3,125` draws; with six, `6⁶ = 46,656`. The Rust command enumerates
+them all, using linear interpolation between adjacent sorted medians.
+Shorter and longer runs show the ratio alone. These percentiles describe
+one machine and workload. Check the win counts too: if the first worker
+always takes twice as long, every block has ratios 2 and 0.5. Their
+midpoint is 1.25 even though **neither build wins more often**.
 
 ### Does copying a fitted model need a file format?
 

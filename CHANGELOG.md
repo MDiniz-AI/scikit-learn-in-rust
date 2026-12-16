@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  with `cargo xtask profile-summary`. The Rust summary checks the recorded
+  worker order before resampling two-round blocks.
 - Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
   with `cargo xtask streams calendar`. Compare daily polling coverage,
   missing answers and repeat-last errors across completed recordings.
@@ -26,7 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
-- Use `MaxAbsScaler` with [finite sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
+- Fit `MaxAbsScaler`, `MinMaxScaler` and `RobustScaler` on observed
+  values when some readings are NaN. See how [an all-missing batch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-missing-batch-change-the-next-answer)
+  affects the next update after a restart.
+- Use `MaxAbsScaler` with [sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
   in Rust and Python. Mix dense and CSR batches after a reload and scale
   sparse one-hot columns without filling in the zeros.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
@@ -43,13 +49,25 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
 - Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
   Use `cv="prefit", refit=False` to tune an existing classifier on a separate holdout.
+- Trace [which tree owns a column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#which-tree-owns-column-three)
+  in `RandomTreesEmbedding`. Python now exposes `apply` and `get_feature_names_out()`
+  in the default build. Rust exposes `columns()` and `apply_nodes()`.
 
 ### Changed
 
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
+- Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
+  entry per tree per row. Pass `sparse_output=False` **before fitting** for
+  the previous dense NumPy result. Input is still dense. For the number
+  of leaf columns use `n_features_out_` instead of `n_outputs_`, which
+  counts forest responses and is 1.
 
 ### Fixed
 
+- Python `RandomTreesEmbedding` accepts a fractional `min_samples_split`,
+  rounded up against the training size. Changing `sparse_output` takes
+  effect on the next successful fit
+  ([#375](https://github.com/dmoliveira/scikit-learn-in-rust/issues/375)).
 - Python `ColumnTransformer` now fits an estimator passed as `remainder`
   instead of silently dropping unselected columns. Empty selections are skipped
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
@@ -73,6 +91,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
   sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
   validation and refit. For unsupervised models, you can omit `y` in `fit` and `score`.
+- Before generating files, `cargo xtask` checks whether a shared Cargo
+  target supplied a command built from different launcher sources
+  ([#370](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370)).
 
 ## 0.4.0 — 2026-12-16
 

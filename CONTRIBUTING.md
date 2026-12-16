@@ -78,9 +78,23 @@ cargo xtask proofs
 `cargo xtask proofs` runs `lake build` with the project's pinned Lean
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
-Run `cargo xtask` from inside the checkout you want to check. It resolves
-paths from that workspace even if two Git worktrees share a Cargo target
-directory. `cargo test --locked -p xtask` includes a two-checkout test.
+Run `cargo xtask` from inside the checkout you want to check. The launcher
+resolves paths there and compares its compiled source fingerprint with
+`tools/Cargo.toml` and the Rust and HTML files under `tools/src`. It stops
+before writing a report if Cargo reused a different command implementation.
+`cargo test --locked -p xtask` exercises both identical and changed sources.
+
+For [paired builds](BENCHMARKS.md#comparing-two-native-builds) and release
+checks, give each revision fresh output and intermediate directories.
+This also isolates dependencies and binaries outside the launcher check.
+For example, from the exact release checkout:
+
+```sh
+CARGO_TARGET_DIR="$PWD/target/review" CARGO_BUILD_BUILD_DIR="$PWD/target/review" cargo xtask release-notes
+```
+
+Use a different path for the other revision. The notes still go to
+`target/release-notes-vX.Y.Z.md` in the selected checkout.
 
 `cargo xtask catalog` checks both feature sets by compiling external imports.
 It builds `full` to populate Cargo's offline cache. Use `--write`
@@ -103,11 +117,22 @@ uv run --no-project pytest -q tests
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The
-[planner](.github/ci.py) narrows checks only for recognized Python, guide,
-notebook and proof changes. Exports, shared inputs, uncertain diffs and
+[planner](.github/ci.rs) narrows checks for recognized Python, PyO3, Rust
+integration test, guide, notebook and proof changes. For example, a binding
+module runs formatting, Clippy and both Python builds; a change to a Rust
+integration test runs the native job. A changelog entry adds the Playbook
+check. Exports, shared inputs, uncertain diffs and
 pushes to `main` get the full set. The required `rust` check verifies every
-planned result. Run `python3 .github/test_ci.py` and `actionlint` when
-changing routing. Playbook deployment requires a successful run on the
+planned result, including deliberate skips. When editing the routing, run
+these checks from the root:
+
+```sh
+rustc --edition 2024 --test .github/ci.rs -o target/test-ci
+target/test-ci
+actionlint
+```
+
+Playbook deployment requires a successful run on the
 current `main` commit.
 
 Changes to SVM, seed handling and model selection also run focused reference
