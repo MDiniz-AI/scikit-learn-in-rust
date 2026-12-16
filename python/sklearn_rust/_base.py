@@ -353,6 +353,13 @@ class _Estimator:
         self.n_features_in_: int = x.shape[1]
         return self
 
+    def _prefixed_names(self, input_features: ArrayLike | None, size: int) -> NDArray[np.object_]:
+        """Check input width separately from the number of transformed columns."""
+        if input_features is not None:
+            _input_names(self.n_features_in_, input_features)
+        prefix = type(self).__name__.lower()
+        return np.asarray([f"{prefix}{i}" for i in range(size)], dtype=object)
+
 
 class _Transformer(_Estimator):
     def fit_transform(self, X: Any, y: Any = None) -> Any:

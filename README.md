@@ -10,26 +10,21 @@
 [![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/Streaming.lean)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**An experimental, open-source Rust project for exploring the science behind machine learning.**
 
-The goal is to understand the mathematics behind scikit-learn algorithms,
-explore different implementations, and test ideas on real-world data.
+**Explore how machine learning works by building scikit-learn algorithms in Rust.**
 
-This project is developed collaboratively, with assistance from AI tools.
-It is intended for scientific learning, education, and experimentation.
-APIs and numerical behavior are still evolving.
+Change a model in your browser, trace the maths in a notebook, then compare
+the Rust implementation with scikit-learn on real data. This community-led
+project is experimental. APIs and numerical results may change.
 
-[Release notes](CHANGELOG.md) ·
-[Published versions and source downloads](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
-
-**Everyone is welcome to [contribute](CONTRIBUTING.md).** Whether you’re
-learning Rust, studying machine learning, improving documentation, or
-exploring new algorithms, there’s room for you here. 🦀
+[Quick start](#-quick-start) · [Python bindings](#-optional-python-bindings) · [Benchmarks](BENCHMARKS.md) · [Contribute](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Downloads](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
 
 ## 📘 [Start learning on GitHub Pages →](https://dmoliveira.github.io/scikit-learn-in-rust/)
 
-The free, interactive playbook runs in your browser. No installation or prior
-Rust experience required. Pick a question and change one thing at a time:
+> [!TIP]
+> **New to the project?** Try the [K-means notebook](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans).
+> Add a fourth shuttle stop and see how the walking distances change.
+> No installation or Rust experience required.
 
 | Try it in the browser | What to look for |
 |---|---|
@@ -157,8 +152,12 @@ cargo run --release --locked --example stream
 ```
 
 In a Rust project, run `cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust`.
-The library imports as `sklearn_rust`. To repeat a published experiment,
-add `--tag v0.1.0` or choose another [release tag](https://github.com/dmoliveira/scikit-learn-in-rust/releases).
+The library imports as `sklearn_rust`.
+
+> [!NOTE]
+> **Reproducing an experiment?** Pin the [release tag](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+> used in the original run by adding `--tag <version>` to `cargo add`.
+> For an unreleased revision, use `--rev <commit>` instead.
 
 ```rust
 use sklearn_rust::{array, linear_model::RidgeStats};
@@ -646,6 +645,11 @@ Both support class priors, probabilities and regularized eigen solvers.
 [Compare the two decision rules](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda)
 on classes with the same center and opposite correlations.
 
+In Python, `LinearDiscriminantAnalysis.get_feature_names_out()` labels the
+fitted projection. If SVD finds only one discriminant direction for three
+classes, it returns one name, matching `transform`. Scikit-learn 1.10 can
+return two names in that case. [Projection checks →](tests/test_discriminant.py)
+
 ## 🌀 Kernel methods
 
 `KernelRidge` supports sample weights and a separate penalty per output.
@@ -849,6 +853,10 @@ print(model.predict(words.transform(["rose bloom", "goal kick"])))
 
 `CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
 by default. With `sparse_output=True` they return SciPy CSR matrices.
+Pass the fitted count vectorizer's `get_feature_names_out()` to
+`TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
+[Check the vocabulary order →](tests/test_text.py)
+
 `TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
 sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 `CategoricalNB` accepts dense nonnegative integer codes. A new smoothing
@@ -857,6 +865,10 @@ which **incoming** signals count as hits. [Try the two rules in 3D →](https://
 
 The [Rust example](examples/sparse_text.rs) turns documents into sparse
 TF-IDF rows and classifies new text with multinomial naive Bayes.
+Both TF-IDF estimators accept `norm`, `use_idf`, `smooth_idf` and
+`sublinear_tf`. In Rust, pass `TfidfOptions` to `fit_with_options`.
+See [why the saved vocabulary matters](docs/fitted-state.md#what-if-the-columns-trade-places)
+and how to keep a sparse count matrix small with `use_idf=False`.
 
 For named measurements, Python's `DictVectorizer` returns CSR by default.
 Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
@@ -995,6 +1007,12 @@ independently, using one path buffer per worker. [Bent-path example](tests/manif
 neighbors. Choose standard or modified LLE, Hessian eigenmaps or local
 tangent space alignment (`LleMethod::Ltsa`). Each uses a dense global
 eigensolve. New rows reuse the training coordinates through local interpolation.
+
+In Python, `get_feature_names_out()` labels the fitted coordinates of `Isomap`,
+`LocallyLinearEmbedding` and `NeighborhoodComponentsAnalysis`. A neighbor
+graph has a different shape: `KNeighborsTransformer` and
+`RadiusNeighborsTransformer` return one name per **training row**, even
+when transforming a single query.
 
 `TSNE` fits a visualization rather than a reusable projection. Select
 `TsneMethod::Exact` for all pairs or `TsneMethod::BarnesHut { angle: 0.5 }`
@@ -1201,16 +1219,19 @@ the same Rust summaries.
 
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
-transformers, selectors and meta-estimators. Options and numerical results
-can differ. Python bindings export all **207 paths** (194 core and
-pure-Python estimators out of the box, plus 13 optional FerroLearn-backed
-estimators when built with `--features full` and OpenBLAS).
+transformers, selectors and meta-estimators. Python bindings export all
+**207 paths** (194 core and pure-Python estimators out of the box, plus
+13 optional FerroLearn-backed estimators when built with `--features full`
+and OpenBLAS).
+
+> [!IMPORTANT]
+> **What does 207 mean?** It counts import paths. Supported parameters,
+> input formats and numerical results can differ from scikit-learn. Check the
+> [coverage guide](docs/coverage.md) before relying on a particular feature.
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or
-[a two-coordinate SVM step](docs/svm.md). The
-[coverage guide](docs/coverage.md) separates options, input formats,
-numerical checks and persistence, including how to reach the older backends.
+[a two-coordinate SVM step](docs/svm.md).
 
 For optional [FerroLearn](https://github.com/dollspace-gay/ferrolearn)
 backends install OpenBLAS (`brew install openblas` on macOS or
@@ -1238,14 +1259,18 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
   [kernel centering, SVM updates and Gaussian process solves](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
-  The proofs cover mathematical properties, not Rust floating-point execution.
-- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers
-  and additional bindings. Changes land by feature.
+  The proofs cover mathematical properties. Separate tests check floating-point
+  behaviour in Rust.
+- Next steps include more reference datasets, sparse classifiers and additional bindings.
 
-## 🤝 Contributors
+## 🤝 Get involved
 
-- **[Diego Marinho](https://github.com/dmoliveira)** — project maintainer.
-- **[Community contributors](https://github.com/dmoliveira/scikit-learn-in-rust/graphs/contributors)** — code, tests and documentation.
-- **GPT (OpenAI)** — AI assistant for drafting this README.
+Everyone is welcome, whether you're learning Rust or working on a new algorithm.
+A small example that surprises you, a clearer explanation or a test that
+reproduces a bug can all help the next person.
+
+[Browse open issues](https://github.com/dmoliveira/scikit-learn-in-rust/issues) · [Read the contributing guide](CONTRIBUTING.md)
+
+We use AI tools to help with development and documentation.
 
 [MIT](LICENSE) · Independent project, unaffiliated with scikit-learn.

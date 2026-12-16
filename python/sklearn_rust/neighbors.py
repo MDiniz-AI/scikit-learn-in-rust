@@ -2,6 +2,7 @@
 import warnings
 from numbers import Real
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed, _Transformer
@@ -135,7 +136,16 @@ class NearestNeighbors(_KQuery, _RadiusQuery):
         return self._store(model, x, metric)
 
 
-class KNeighborsTransformer(_KQuery, _Transformer):
+class _GraphTransformer(_Transformer):
+    n_samples_fit_: int
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Label the graph columns in training row order."""
+        self._fitted()
+        return self._prefixed_names(input_features, self.n_samples_fit_)
+
+
+class KNeighborsTransformer(_KQuery, _GraphTransformer):
     """Sparse distance graphs include one extra neighbor for the diagonal."""
     _params = ("n_neighbors", "mode")
 
@@ -151,7 +161,7 @@ class KNeighborsTransformer(_KQuery, _Transformer):
         return self.kneighbors_graph(X, self._k() + (self.mode == "distance"), self.mode)
 
 
-class RadiusNeighborsTransformer(_RadiusQuery, _Transformer):
+class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
     """Sparse radius graphs with each row sorted by distance."""
     _params = ("radius", "mode")
 
@@ -303,6 +313,7 @@ class LocalOutlierFactor(_KQuery):
 class NeighborhoodComponentsAnalysis(_Transformer):
     """Supervised linear embedding. 'auto' chooses LDA, PCA or identity by rank."""
     _requires_y = True
+    components_: NDArray[np.float64]
     _params = ("n_components", "init", "warm_start", "max_iter", "tol", "random_state")
 
     def __init__(self, n_components=None, *, init="auto", warm_start=False,
@@ -356,6 +367,11 @@ class NeighborhoodComponentsAnalysis(_Transformer):
         model = _native.Nca(x, labels, init, _integer(self.max_iter, "max_iter", 1), self.tol)
         self.components_, self.n_iter_, self.objective_, self.gradient_norm_ = model.stats()
         return self._store(model, x)
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Label the coordinates of the fitted linear projection."""
+        self._fitted()
+        return self._prefixed_names(input_features, len(self.components_))
 
 
 class NearestCentroid(_Classifier, _Estimator):
