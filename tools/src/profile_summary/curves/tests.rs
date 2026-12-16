@@ -30,11 +30,8 @@ fn fixture() -> (Value, Value) {
 fn paired_costs_and_the_end_of_a_fit_advantage() -> Result<()> {
     let (header, case) = fixture();
     let output = report(&format!("{header}\n{case}"), &mut Default::default(), true)?;
-    assert!(output.contains("| +1.000000 | +0.500000 | ≥ 2 |"));
+    assert!(output.contains("| +1.000000 | +0.500000 | ≥ 2 | 3 / 3 | — | — |"));
     assert!(output.contains("No block interval") && output.contains("Worker RSS"));
-    assert_eq!(crossover(-1., -0.5)?, (Some(0), "≤ 2".into()));
-    assert_eq!(crossover(1., 0.)?, (None, "never".into()));
-    assert_eq!(crossover(0., 0.)?, (Some(0), "all".into()));
     Ok(())
 }
 
@@ -110,6 +107,14 @@ fn only_verified_reversed_triplets_get_block_intervals() -> Result<()> {
     }
     let run = |c: &Value| report(&format!("{h}\n{c}"), &mut Default::default(), false);
     assert!(run(&c)?.contains("1.5000 [1.5000, 1.5000]"));
+    // One reversed block loses money on every batch. It must be drawn
+    // at least three times out of five for the median saving to flip.
+    // 10 × 4² + 5 × 4 + 1 = 181 draws have no recovery.
+    for i in [0, 1] {
+        c["trials"][i]["binding"]["predict"] = phase(0.5);
+    }
+    c["summary"]["binding"]["interval"][0] = json!(0.5);
+    assert!(run(&c)?.contains("≥ 2 | 8 / 10 | [2, never] | 181 / 3125"));
     c["orders"][9] = json!(order);
     assert!(run(&c).is_err());
     c["orders"][9] = json!(reversed);

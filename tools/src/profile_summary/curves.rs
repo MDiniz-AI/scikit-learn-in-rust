@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::{fmt::Write, fs};
 
 mod evidence;
+mod recovery;
 
 #[derive(Deserialize)]
 struct Header {
@@ -106,30 +107,6 @@ fn check(value: &Value, expected: f64, field: &str) -> Result<()> {
     Ok(())
 }
 
-// Solve extra_fit − batches * saved ≤ 0 for nonnegative integer batches.
-// A cheaper fit can lose its advantage; "recovery = 0" hides this case.
-fn crossover(extra_fit: f64, saved: f64) -> Result<(Option<u64>, String)> {
-    if saved != 0. && (extra_fit / saved) >= 0. {
-        ensure!(
-            extra_fit / saved < 2_f64.powi(53),
-            "batch count out of range"
-        );
-    }
-    Ok(if extra_fit > 0. {
-        if saved > 0. {
-            let first = (extra_fit / saved).ceil() as u64;
-            (Some(first), format!("≥ {first}"))
-        } else {
-            (None, "never".into())
-        }
-    } else if saved < 0. {
-        let last = (extra_fit / saved).floor() as u64;
-        (Some(0), format!("≤ {last}"))
-    } else {
-        (Some(0), "all".into())
-    })
-}
-
 #[derive(Default)]
 struct Tables {
     evidence: String,
@@ -155,27 +132,12 @@ impl Tables {
         );
         let wins = pairs().filter(|(o, n)| n[0] < o[0]).count();
         let losses = pairs().filter(|(o, n)| n[0] > o[0]).count();
-        let saved = median(pairs().map(|(o, n)| o[0] - n[0]).collect());
-        let gap = median(
-            native
-                .fit
-                .iter()
-                .zip(&other.fit)
-                .map(|(n, o)| n[0] - o[0])
-                .collect(),
-        );
-        let (first, range) = crossover(gap, saved)?;
         let s = &case.summary[name];
         let predict = typical(&other.predict, 0);
         check(&s["predict_ms"], predict, "prediction median")?;
-        check(&s["native_extra_fit_ms"], gap, "paired fit cost")?;
-        check(&s["saved_per_batch_ms"], saved, "paired savings")?;
-        ensure!(
-            s.get("recover_batches") == Some(&serde_json::json!(first)),
-            "inconsistent recovery count"
-        );
+        let balanced = case.balanced && matches!(ratios.len(), 10 | 12);
         let mut interval = String::new();
-        if case.balanced && matches!(ratios.len(), 10 | 12) {
+        if balanced {
             let (lo, hi) = ratios::interval(&ratios);
             // The runner enumerates all five-block samples, but samples
             // longer runs randomly. Only compare like-for-like endpoints.
@@ -199,10 +161,8 @@ impl Tables {
             typical(&native.predict, 0),
             case.trials.len() - wins - losses
         )?;
-        writeln!(
-            self.recovery,
-            "| {id} | {name} | {gap:+.6} | {saved:+.6} | {range} |"
-        )?;
+        let costs = recovery::describe(native, other, s, balanced)?;
+        writeln!(self.recovery, "| {id} | {name} | {costs} |")?;
         Ok(())
     }
 
@@ -295,8 +255,8 @@ fn report(text: &str, inputs: &mut evidence::Inputs, rss: bool) -> Result<String
     write!(
         out,
         "\n### When does prediction repay fit?\n\n\
-        | Case | Other | Extra native fit (ms) | Saved per batch (ms) | Batches where native costs no more |\n\
-        |---:|---|---:|---:|---:|\n{}",
+        | Case | Other | Extra native fit (ms) | Saved per batch (ms) | Native costs no more | Rounds at first such batch | First batch, middle 95% | Never / draws |\n\
+        |---:|---|---:|---:|---:|---:|---:|---:|\n{}",
         tables.recovery
     )?;
     if rss {
@@ -328,7 +288,8 @@ pub fn show(args: &[&str]) -> Result<()> {
     println!(
         "Times are medians of worker medians. Prediction ratios above 1 favor native. \
         Ratios and cost differences are paired before taking medians. \
-        Batch counts project one fit plus repeated predictions, starting at zero.\n\n{output}"
+        Batch counts project one fit plus repeated predictions, starting at zero. \
+        The rounds column counts individual pairs that also break even at the first projected batch.\n\n{output}"
     );
     Ok(())
 }

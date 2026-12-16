@@ -181,6 +181,14 @@ differences. The projection assumes one fit and repeated equal-sized
 batches. If fitting is cheaper but predicting is slower, `≤` gives the
 **last** batch count that still costs no more. Zero means fitting alone.
 
+**Does the 27th batch always repay the fit?** Only six of ten observed
+rounds on EPYC broke even at 27. The same was true at 66 on the virtual
+M1. Recompute both medians together in every block resample. The middle
+95% of first batch counts span 26–28 and 54–69 respectively. For the
+larger queries, 3,125 of 3,125 EPYC draws and 3,093 of 3,125 M1 draws
+never recover. The table keeps these draws at the high end when trimming
+2.5% from each tail, rounding the number removed down.
+
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.
 For images, changing the neighbor order need not change the set or the
