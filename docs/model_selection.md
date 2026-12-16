@@ -24,6 +24,17 @@ The fitted `sparse_output_` decision applies to later queries, even if
 every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
 sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
 
+**What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
+subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
+learns **102.5**, but a Python `FrozenEstimator` must keep subtracting
+**2.5**. Call `transform` on the frozen step. The pipeline can still use
+`fit_transform`: it calls the frozen step's no-op `fit` and then
+`transform`. A supervised encoder with its own `fit_transform` still
+returns cross-fitted training values. See the [four composition tests](../tests/test_frozen_composition.py).
+
+Only freeze a mapping learned independently of your validation rows.
+Otherwise its stored statistics can leak information into every fold.
+
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
 expanding and fixed-width time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures

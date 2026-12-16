@@ -119,6 +119,14 @@ def _feature_block(values: Any) -> Any:
     return values
 
 
+def _fit_transform(step: Any, x: Any, y: Any) -> Any:
+    """Keep cross-fitted training values; frozen steps omit the combined call."""
+    combined = getattr(step, "fit_transform", None)
+    if combined is not None:
+        return combined(x, y)
+    return step.fit(x, y).transform(x)
+
+
 def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
     if not blocks:
@@ -187,7 +195,14 @@ def _not_fitted() -> ValueError:
 
 
 def _wrapped_is_fitted(estimator: Any) -> bool:
-    """For scikit-learn's fitted-state hook, including third-party steps."""
+    """Check native steps without importing scikit-learn during fitting."""
+    if isinstance(estimator, _Estimator):
+        if not estimator._requires_fit:
+            return True
+        hook = getattr(estimator, "__sklearn_is_fitted__", None)
+        if hook is not None:
+            return bool(hook())
+        return any(name.endswith("_") and not name.startswith("__") for name in vars(estimator))
     from sklearn.exceptions import NotFittedError  # type: ignore[import-untyped]
     from sklearn.utils.validation import check_is_fitted  # type: ignore[import-untyped]
     try:
@@ -200,6 +215,7 @@ def _wrapped_is_fitted(estimator: Any) -> bool:
 class _Estimator:
     _estimator_type: str | None = None
     _requires_y: bool | None = None
+    _requires_fit: bool = True
     _transformer: bool | None = None
     _sparse_input: bool = False
     _allow_nan: bool = False
@@ -230,6 +246,7 @@ class _Estimator:
         )
         tags.input_tags.sparse = self._sparse_input
         tags.input_tags.allow_nan = self._allow_nan
+        tags.requires_fit = self._requires_fit
         return tags
 
     @staticmethod

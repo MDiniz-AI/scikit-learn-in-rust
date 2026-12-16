@@ -20,6 +20,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#291](https://github.com/dmoliveira/scikit-learn-in-rust/issues/291)).
   Supply a transformer or both `func` and `inverse_func`. Use an explicit
   identity function for a direction you want to leave unchanged.
+- Pipelines, column transformers and feature unions now preserve a frozen
+  step's training statistics. Call `transform` or `predict` on the frozen
+  step instead of a combined training method
+  ([#293](https://github.com/dmoliveira/scikit-learn-in-rust/issues/293)).
 
 ## 0.1.0 — 2026-12-16
 
