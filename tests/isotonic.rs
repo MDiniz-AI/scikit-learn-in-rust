@@ -18,6 +18,13 @@ fn a_binary_plateau_at_one_quarter_stays_on_the_bin_edge() -> Result<()> {
     let loc = array![0., 0., 0., 1., 1., 1., 1., 1.];
     let model = IsotonicRegression::default().fit_with_sample_weight(&loc, &y, &y.mapv(|_| 1.))?;
     assert_eq!(model.predict(&array![0.5])?[0], 0.25);
+    // A discarded row must not switch the other rows to rounded means.
+    let with_zero = IsotonicRegression::default().fit_with_sample_weight(
+        &array![0., 1., 2., 3., 4., 5., 6., 7., 3.5],
+        &array![1., 0., 0., 1., 0., 0., 0., 0., 42.],
+        &array![1., 1., 1., 1., 1., 1., 1., 1., 0.],
+    )?;
+    assert_eq!(with_zero.predict(&x)?, expected);
     Ok(())
 }
 

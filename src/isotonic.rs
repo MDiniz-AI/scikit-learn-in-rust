@@ -124,8 +124,10 @@ impl Pool {
         Self {
             blocks: Vec::new(),
             increasing,
-            binary: y.iter().all(|&v| v == 0. || v == 1.)
-                && weights.is_none_or(|w| w.iter().all(|&v| v == 0. || v == 1.)),
+            binary: y.iter().enumerate().all(|(i, &v)| {
+                let weight = weights.map_or(1., |w| w[i]);
+                weight == 0. || (weight == 1. && (v == 0. || v == 1.))
+            }),
         }
     }
 
