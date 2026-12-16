@@ -1,18 +1,9 @@
 #![cfg(feature = "serde")]
 
-use serde::de::DeserializeOwned;
+mod checkpoint;
+use checkpoint::{Test, reject};
 use serde_json::{Value, from_slice, from_value, json, to_value, to_vec};
 use sklearn_rust::{Matrix, array, csr::Features, decomposition::*};
-
-type Test = Result<(), Box<dyn std::error::Error>>;
-
-fn reject<T: DeserializeOwned>(saved: &Value, edits: &[(&str, Value)]) {
-    for (path, bad) in edits {
-        let mut edited = saved.clone();
-        *edited.pointer_mut(path).unwrap() = bad.clone();
-        assert!(from_value::<T>(edited).is_err(), "{path}: {bad}");
-    }
-}
 
 #[test]
 fn projection_saves_the_packed_axes_but_not_the_sparse_query_cache() -> Test {

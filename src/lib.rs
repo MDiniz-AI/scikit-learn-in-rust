@@ -31,6 +31,8 @@ pub mod dummy;
 pub mod ensemble;
 pub mod feature_extraction;
 pub mod feature_selection;
+#[cfg(feature = "serde")]
+mod float_bits;
 mod folds;
 pub mod frozen;
 pub mod gaussian_process;

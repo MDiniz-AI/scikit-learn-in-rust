@@ -7,6 +7,7 @@ use super::{
     centroid::Centroids,
     decomposition::Axes,
     encoders::{LabelBin, LabelEnc, MultiLabelBin, OneHotEnc, OrdinalEnc},
+    forest::Grove,
     invalid,
     latent::Latent,
     logistic::Logit,
@@ -18,6 +19,7 @@ use super::{
     stochastic::Online,
     topics::Topics,
     transforms::{Chain, Impute, Indicator, NeighborFill, Scaler, Variance},
+    tree::Branches,
 };
 use pyo3::{
     PyClass,
@@ -113,7 +115,9 @@ pub(super) fn _restore_fitted<'py>(
         Axes,
         Latent,
         Nonnegative,
-        Topics
+        Topics,
+        Branches,
+        Grove
     );
     Err(invalid("unknown fitted model type"))
 }
