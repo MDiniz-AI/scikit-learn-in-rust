@@ -423,7 +423,8 @@ class _Estimator:
     def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
         """Validate shape and dtype before conversion, retaining sparse storage."""
         x = X if hasattr(X, "tocsr") else np.asarray(X)
-        if np.iscomplexobj(x):
+        if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
+                                  any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
             raise ValueError("Complex data not supported")
         if x.ndim != 2:
             raise ValueError("Reshape your data into a matrix of samples by features")

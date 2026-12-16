@@ -51,10 +51,25 @@ class Pipeline(_Estimator):
     def _pairwise_input(self):
         return _pairwise_input_of(self._first_active())
 
+    @property
+    def _removes_nan(self):
+        return any(getattr(step, "_removes_nan", False) for _, step in self.steps)
+
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         steps = [step for _, step in self.steps if step is not None and step != "passthrough"]
-        tags.input_tags.sparse = all(_tags_of(step).input_tags.sparse for step in steps)
+        inputs = [_tags_of(step).input_tags for step in steps]
+        tags.input_tags.sparse = all(t.sparse for t in inputs)
+        if inputs:
+            # The vectorizer consumes documents even if its output is CSR.
+            tags.input_tags.string = inputs[0].string
+            tags.input_tags.two_d_array = inputs[0].two_d_array
+            # A scaler can preserve NaNs. Only stop checking at a step that
+            # actually removes them, including a nested imputation pipeline.
+            for step, capabilities in zip(steps, inputs):
+                tags.input_tags.allow_nan = capabilities.allow_nan
+                if not capabilities.allow_nan or getattr(step, "_removes_nan", False):
+                    break
         final = self.steps[-1][1] if self.steps else None
         if final is not None and final != "passthrough":
             last = _tags_of(final)
