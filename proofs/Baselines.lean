@@ -343,6 +343,13 @@ theorem sparse_cross (xy xSum count localX localY fullY : Int)
     xy - xSum*fullY = xy - xSum*localY + count*localX*(localY-fullY) := by
   grind
 
+-- One coordinate of a linear kernel, multiplied by n² to clear the
+-- training mean's denominator. The new query q is not part of total.
+theorem centered_cross_kernel (n total q x : Int) :
+    n^2*(q*x) - n*(total*x) - n*(q*total) + total^2 =
+      (n*q-total)*(n*x-total) := by
+  grind
+
 -- PAVA replaces a downward step by the pooled value c. The residuals
 -- balance at c: a*(l-c) = b*(c-r) = t. No feasible u ≤ v improves it.
 theorem pool_violation (a b l r c t u v : Int)

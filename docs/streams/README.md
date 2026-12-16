@@ -2269,7 +2269,34 @@ cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --outp
 cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced
 ```
 
-The recorder used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f)
+### How do I record a UTC day?
+
+Build before the collection window. For the [replication](replication.md)
+use a new directory for each date. Start the second command from 23:45 UTC
+the previous evening through 00:00:30 UTC on the requested date. For example:
+
+```sh
+cargo build --release --locked -p sklearn-bench --bin sklearn-bench
+target/release/sklearn-bench streams capture --utc-day 2026-12-17 --output target/study/2026-12-17
+```
+
+The first requests wait for midnight UTC. The manifest records the actual
+start, including setup time. A late start cannot be backdated. Each of
+the 1,440 slots belongs to its **UTC minute**: even a start at 00:00:20
+leaves the next slot at 00:01:00 and the last at 23:59:00. A slot over
+30 seconds late is skipped. A small backward clock correction can delay
+a poll; it cannot move it into the previous minute. After a suspension
+check the end time before starting another recording. Keep the original
+files, including failures.
+
+The hourly progress line shows counts only. Keep `report.json` closed
+during collection. For an interrupted day, follow [the restart procedure](#what-if-the-recorder-stops)
+with `--minutes 1440` and the checked prefix. `--utc-day` starts a new
+day and cannot be combined with `--minutes` or `--resume`.
+
+### Which builds made the original recordings?
+
+The original 600-minute recorder used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f)
 through minute 583 and [c42e86f](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c42e86f)
 after the [interruption](#what-if-the-recorder-stops). The final polls
 used an optimized build, so individual service times and RSS samples

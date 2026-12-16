@@ -2,7 +2,10 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _class_factors, _Classifier, _Estimator, _features, _integer, _Regressor, _seed
+from ._base import (
+    _array, _class_factors, _Classifier, _Estimator, _features, _integer, _Regressor, _seed,
+    _weight_vector,
+)
 
 
 class _Online(_Estimator):
@@ -13,7 +16,7 @@ class _Online(_Estimator):
 
     def _update(self, X, y, weights, partial, classes=None):
         x = _features(X)
-        w = None if weights is None else _array(weights)
+        w = _weight_vector(weights, x.shape[0])
         if w is not None and w.shape != (x.shape[0],):
             raise ValueError("Expected one weight per row")
         previous = getattr(self, "_model", None) if partial else None

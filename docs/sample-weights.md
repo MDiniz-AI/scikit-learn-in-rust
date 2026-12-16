@@ -24,6 +24,8 @@ duplicates and points exactly on the boundary.
 - **DBSCAN** accepts negative weights. Reject an all-zero vector, but
   allow nonzero entries to cancel. In exact units, when the global sum is
   zero, the mass inside a neighborhood is the negative of the mass outside.
+- **SGD** takes a step for each row. Two opposite weights can sum to zero
+  and [still move the model](#do-opposite-sgd-steps-cancel).
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -56,6 +58,37 @@ the inputs and returns zero duals without forming a square kernel.
 `fit_targets` takes an optional weight vector and requires positive mass
 if supplied. Both paths check the query shape and values on prediction.
 
+## Do opposite SGD steps cancel?
+
+Show `SGDRegressor` the same row twice: `x = 1`, `y = 1`. Start at
+slope zero, use squared error and a constant learning rate of ½, with
+no intercept, penalty or shuffling. Give the rows weights `+1` and `−1`.
+
+| Visit | Prediction before | Residual | Change in slope | Slope after |
+|---|---:|---:|---:|---:|
+| First | 0 | 1 | +½ | ½ |
+| Second | ½ | ½ | −¼ | ¼ |
+
+The second visit sees a smaller error. For this example, a pair of
+steps at rates `+a` and `−a` moves the slope by `a²` times the original
+residual. At `a = ½` each pair leaves **¾** of the preceding error.
+Compare the [exact identity](../proofs/Coordinate.lean) `sgd_opposite_steps`
+with the [dense and sparse check](../tests/solver_stress.rs). The two
+weighted losses cancel at a *fixed* slope, so these iterates describe
+the order of updates, not minimization of a signed batch objective.
+
+`SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM` and Python `Perceptron`
+accept finite signed sample weights in `fit` and `partial_fit`. Python
+also broadcasts a scalar across the batch. A negative weight reverses
+the row's loss update. Regularization, the one-class offset drift and
+the learning clock keep their usual direction. Class multipliers must
+still be nonnegative. An all-zero batch is invalid.
+
+Run `cargo xtask reference solver_reference` to compare the stopping epoch,
+clock and slope against scikit-learn 1.10.0. The
+[binding tests](../tests/test_stochastic.py) resume a saved fit with a
+zero-sum pair, a negative scalar and then ordinary weights.
+
 ## Can a positive total hide an unbounded loss?
 
 Give three rows the same feature value, **0**, and labels **7, 7, 42**.
@@ -84,7 +117,7 @@ above **1/3**. Driving `b` toward negative infinity drives the loss there
 too. A larger iteration budget cannot produce a finite minimum, and L2
 on the slope cannot help an unpenalized intercept.
 
-Rust checks each sample weight before solving, so even the harmless
+Rust logistic regression checks each weight before solving, so even the harmless
 cancellation is outside its contract. DBSCAN's signed neighborhood sums
 do not minimize this loss. Run `cargo xtask reference solver_reference`
 for the [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
