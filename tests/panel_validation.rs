@@ -57,6 +57,61 @@ fn pending_labels_and_simultaneous_queries_never_reach_training() -> Result<()> 
 }
 
 #[test]
+fn a_predeclared_cohort_includes_groups_silent_in_the_test_interval() -> Result<()> {
+    let rows = [
+        (2, i64::MIN, Some(i64::MIN)),
+        (7, -3, None),
+        (9, -2, Some(-1)),
+        (2, -1, Some(0)),
+        (7, 0, None),
+        (2, 0, Some(0)),
+        (9, 1, None),
+    ];
+    let mut rows: Vec<_> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (group, time, label_time))| PanelRow {
+            id: usize::MAX - i,
+            group,
+            time,
+            label_time,
+        })
+        .collect();
+    let window = Window {
+        start: 0,
+        end: 1,
+        groups: &[7, 9],
+    };
+    let fold = &panel_folds(&rows, &[window], History::Unseen)?[0];
+    assert_eq!(fold.split.train, [0]);
+    assert_eq!(fold.split.test, [4]); // an unanswered query is still a prediction
+    assert_eq!(
+        fold.excluded,
+        [
+            (rows[1].id, Exclusion::ReservedGroup),
+            (rows[2].id, Exclusion::ReservedGroup),
+            (rows[3].id, Exclusion::UnresolvedAtCutoff),
+            (rows[5].id, Exclusion::OutsideTestCohort),
+            (rows[6].id, Exclusion::AfterWindow),
+        ]
+    );
+    let empty = Window {
+        groups: &[9],
+        ..window
+    };
+    let mut fits = 0;
+    let result = out_of_fold(&rows, &[window, empty], History::Returning, |split| {
+        fits += 1;
+        Ok(split.test.clone())
+    });
+    assert!(result.is_err());
+    assert_eq!(fits, 0);
+    rows[5].label_time = Some(-1);
+    assert!(panel_folds(&rows, &[window], History::Returning).is_err());
+    Ok(())
+}
+
+#[test]
 fn concentrated_rare_class_cannot_be_split_in_half() -> Result<()> {
     let groups = [9, 9, 2, 2, 7, 7];
     let report = group_balance(&groups, &[0, 0, 0, 0, 99, 99], 2, 42)?;
