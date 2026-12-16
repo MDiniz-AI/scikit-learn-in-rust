@@ -69,6 +69,104 @@ the theorem does not model the processor. The Rust tests also repeat
 every distinct byte gap for 1,024 columns and challenge the ordering with
 a one-unit difference near the largest sum.
 
+## Did the extra neighbor pay for itself?
+
+The [first attempt](profiles/pixels/m5/pixel-pass1-probe.json) recomputed
+the floating-point distance of every row that could still make the cut.
+On 32 MNIST queries against 1,437 rows it **lost**, 14.49 ms versus
+8.09 ms for the original scan. The [second attempt](profiles/pixels/m5/pixel-pass2-probe.json)
+deferred those calculations: 2.30 ms versus 6.88 ms. These exploratory
+runs used one worker per build and case, three calls per worker. Load
+varied considerably. For instance, on all 60,000 training rows the first
+attempt appeared to win by 12× at 256 queries; the baseline alone varied
+from 3.05 to 5.86 seconds. Use the balanced comparisons below instead.
+
+### Apple M5 Pro
+
+On one thread, use 1,437 training rows for all three datasets. Each entry
+shows **original Rust time / revised Rust time** and a 95% block-bootstrap
+interval. Above one favors the revision. The original here already has
+the raw-byte optimization, so digits is a control. A single query also
+bypasses the new path.
+
+| Queries | [Digits](profiles/pixels/m5/digits-matched-1.json) | [MNIST](profiles/pixels/m5/mnist-matched-1.json) | [Fashion-MNIST](profiles/pixels/m5/fashion-mnist-matched-1.json) |
+|---:|---:|---:|---:|
+| 1 | 1.03 [1.01, 1.05] | 1.04 [0.98, 1.19] | 1.04 [0.93, 1.07] |
+| 32 | 1.04 [0.99, 1.08] | 3.05 [2.91, 3.24] | 3.23 [3.08, 3.26] |
+| 360 | 1.02 [0.98, 1.03] | 5.26 [5.10, 5.38] | 5.47 [5.30, 5.61] |
+| 4,096 | 1.01 [1.01, 1.02] | 5.59 [5.41, 5.65] | 5.70 [5.58, 5.80] |
+
+At 360 queries the median times fell from 86.70 to 16.36 ms for MNIST
+and 54.69 to 9.38 ms for Fashion-MNIST. Each build got 306 and 282
+labels right respectively, versus 351 on digits. Dividing the digits
+values by 16 bypassed both byte paths: the 360-query ratio was 1.001.
+
+Now use all **60,000** training rows. Did the cost of packing 47,040,000
+pixels on each call wipe out the gain?
+
+| Data | Threads | 32 queries | 256 queries | Median ms at 256, original → revised |
+|---|---:|---:|---:|---:|
+| [MNIST](profiles/pixels/m5/mnist-full-1.json) | 1 | 3.65 [3.48, 3.72] | 5.80 [5.36, 6.57] | 1,329.89 → 253.57 |
+| [Fashion-MNIST](profiles/pixels/m5/fashion-mnist-full-1.json) | 1 | 3.02 [3.00, 3.38] | 6.03 [5.93, 6.12] | 1,915.74 → 311.14 |
+| [MNIST](profiles/pixels/m5/mnist-full-8.json) | 8 | 6.97 [6.48, 7.33] | 8.59 [6.77, 9.99] | 471.19 → 52.27 |
+| [Fashion-MNIST](profiles/pixels/m5/fashion-mnist-full-8.json) | 8 | 5.56 [4.58, 6.12] | 6.53 [5.11, 6.53] | 561.74 → 101.64 |
+
+The revision won all ten pairs in each of these eight cases. At 256
+queries both builds got 251 MNIST and 228 Fashion-MNIST labels right.
+All **420 fresh workers**, including the controls, passed the full-sort
+check. These are matching results on short test prefixes.
+
+**Memory:** On the 360-query MNIST prefix the median prediction peak
+rose from 80.99 to 81.92 MiB, growth from 0.28 to 1.13 MiB. On all
+60,000 rows with 256 queries and one thread, the new worker started at
+782.44 MiB and peaked at 782.61 MiB, growth 0.16 MiB. This does **not**
+mean the packed array took 0.16 MiB: live allocations can reuse resident
+pages. RSS is sampled during warm-up, and each column has its own median.
+
+The 16 December 2026 runs used macOS 26.4.1 arm64, rustc 1.100.1 release,
+`315bc82` versus `251c328` (`fae97f5` for the first attempt). All seven
+balanced reports name the same two executable hashes. `pmset -g therm`
+reported no thermal or performance warnings before and after each run.
+The machine was shared; small movements in controls are not evidence for
+the new kernel.
+
+### Does revised Rust beat scikit-learn on the full test sets?
+
+**No for both 784-pixel datasets on this Mac.** A separate comparison
+scored every test image, using a new process per engine. Here the ratio
+is **scikit-learn time / revised Rust time**. The numerator has changed.
+Every predicted label agreed: 351/360 correct on digits, 9,688/10,000
+on MNIST and 8,554/10,000 on Fashion-MNIST at both thread counts.
+
+| Data | Threads | Rust ms | scikit-learn ms | Python / Rust |
+|---|---:|---:|---:|---:|
+| [Digits](profiles/pixels/m5/reference-digits-1.json) | 1 | 2.93 | 2.98 | 1.02 |
+| [MNIST](profiles/pixels/m5/reference-mnist-1.json) | 1 | 15,504 | 7,365 | 0.48 |
+| [Fashion-MNIST](profiles/pixels/m5/reference-fashion-mnist-1.json) | 1 | 16,329 | 14,277 | 0.87 |
+| [Digits](profiles/pixels/m5/reference-digits-8.json) | 8 | 0.63 | 5.45 | 8.62 |
+| [MNIST](profiles/pixels/m5/reference-mnist-8.json) | 8 | 4,734 | 3,879 | 0.82 |
+| [Fashion-MNIST](profiles/pixels/m5/reference-fashion-mnist-8.json) | 8 | 4,455 | 4,151 | 0.93 |
+
+These are medians of three calls in **one** Rust-first comparison per
+setting, not paired intervals. Python's one-thread Fashion-MNIST calls
+ranged from 7.43 to 15.77 seconds. The historical eight-thread ratios
+([0.222](reliability/runs/mnist-knn.json) and
+[0.238](reliability/runs/fashion-mnist-knn.json)) came from a different
+run. Compare old and new Rust using the paired experiments above.
+
+The full passes also show why a low sampled RSS increase in the prefix
+experiment can mislead. On one-thread MNIST the Rust process started at
+726.89 MiB, peaked at 775.97 MiB and grew by 49.08 MiB. The Python
+figures were 485.22, 492.17 and 6.95 MiB. Each full batch pays for
+packing again; the final 16 queries fall back to the direct scan.
+
+The reference runs used `246fd8735bb05330bda1db3125d85441a761648e`,
+CPython 3.12.16, scikit-learn 1.10.0, NumPy 2.3.5 and SciPy 1.18.1
+(Apple Accelerate). The runner sets the same thread limits for Rayon,
+OpenMP and BLAS. Scikit-learn used its default on digits and explicit
+brute force on the two official image splits. These full passes check
+labels; the ordered distance checks use the shorter batches above.
+
 ## Reproduce the comparison
 
 The [paired worker](../benchmarks/examples/digits_scan.rs) uses the
@@ -103,6 +201,14 @@ done
 On GitHub, choose **Reproduce the digits scan** and enable `images`.
 The [workflow](../.github/workflows/digits-scan.yml) saves the run
 revisions, library thread settings and reports. No dataset is uploaded.
+For the eight-thread comparison, change `--threads 1` to `--threads 8`
+and select fresh output names. To inspect the recorded
+intervals without running the models:
+
+```sh
+cargo xtask profile-summary docs/profiles/pixels/m5/*-matched-1.json \
+  docs/profiles/pixels/m5/*-full-*.json
+```
 
 The matched sweep uses 1,437 training rows and 1, 32, 360 or 4,096 queries.
 Digits uses its seed-42 split. The two larger datasets use the first
