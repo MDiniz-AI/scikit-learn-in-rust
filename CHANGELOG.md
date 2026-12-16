@@ -41,6 +41,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Fit `NearestNeighbors` on [sparse documents](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word)
   and query with sparse or dense rows. Exact Euclidean and Manhattan
   scans keep zero-distance edges, including after a reload.
+- Compare four [forecast methods](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md)
+  on the same answered questions in three recordings. Explore both horizons
+  and transitions, replay delayed labels with River and verify the paired
+  errors offline with `cargo xtask streams verify`.
 - Append missing-value flags in training column order with Python
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.
