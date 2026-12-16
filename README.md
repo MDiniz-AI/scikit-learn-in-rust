@@ -294,6 +294,9 @@ model.partial_fit([[2], [3]], [5, 7])
 print(model.predict([[4]]))  # [8.16666667]
 ```
 
+You can save this fitted `Ridge` with `pickle` and continue with the next
+batch. [Why does a restart need more than the line?](docs/fitted-state.md)
+
 Browse the [Python bindings](https://dmoliveira.github.io/scikit-learn-in-rust/#python-api).
 Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`, `MiniBatchKMeans`,
 `StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or any of the five naive Bayes

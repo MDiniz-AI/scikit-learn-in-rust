@@ -20,7 +20,9 @@ full = [
 ]
 
 [dependencies]
-sklearn_rust = { package = "scikit-learn-in-rust", path = ".." }
+sklearn_rust = { package = "scikit-learn-in-rust", path = "..", features = ["serde"] }
+ciborium = "0.2"
+serde = { version = "1", features = ["derive"] }
 ferrolearn-core = { version = "0.5", optional = true }
 ferrolearn-cluster = { version = "0.5", optional = true }
 ferrolearn-linear = { version = "0.5", optional = true }
