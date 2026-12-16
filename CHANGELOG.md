@@ -27,6 +27,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `ColumnTransformer` now fits an estimator passed as `remainder`
   instead of silently dropping unselected columns. Empty selections are skipped
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
+- With unequal sample weights, `RandomForestClassifier` and `ExtraTreesClassifier`
+  now balance by class weight totals. `class_weight="balanced_subsample"`
+  balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)
+  check the unbagged result; individual bootstrap draws can differ
+  ([#322](https://github.com/dmoliveira/scikit-learn-in-rust/issues/322)).
 
 ## 0.3.0 — 2026-12-16
 

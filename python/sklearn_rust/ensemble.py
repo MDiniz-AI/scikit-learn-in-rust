@@ -7,7 +7,7 @@ from ._base import (_array, _Classifier, _Estimator, _fresh_estimator, _integer,
                     _Regressor, _require_full, _seed, _Transformer)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._voting import VotingClassifier, VotingRegressor
-from .tree import _TreeClassification, _TreeRegression, _TreeSettings
+from .tree import _class_weights, _TreeClassification, _TreeRegression, _TreeSettings
 
 
 class _Forest(_TreeSettings):
@@ -55,9 +55,21 @@ class _Forest(_TreeSettings):
 
 
 class RandomForestClassifier(_TreeClassification, _Forest):
-    """Average class probabilities across bootstrapped CART trees."""
+    """Average class probabilities across bootstrapped CART trees.
+
+    ``class_weight="balanced_subsample"`` balances each tree's own draw.
+    ``"balanced"`` uses the weighted class frequencies before sampling.
+    """
     _features = "sqrt"
     _params = _Forest._params + ("class_weight",)
+
+    def _training_settings(self, x, classes, codes, sample_weight):
+        # Resolve dictionaries against original labels here. The forest needs
+        # the original row weights to balance either before or after sampling.
+        balance = self.class_weight if isinstance(self.class_weight, str) else None
+        factors = self.class_weight if balance is None else None
+        w = _class_weights(classes, codes, factors, sample_weight)
+        return (self._settings(x, w), balance), w
 
 
 class RandomForestRegressor(_TreeRegression, _Forest):
