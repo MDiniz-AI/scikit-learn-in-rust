@@ -7,8 +7,8 @@
 [Performance and quality controls](../benchmarks/README.md) ·
 [Forecast replication](../streams/replication.md)
 
-Open [RidgeClassifier](./?model=linear_model.RidgeClassifier) or the
-[weighted comparison](./?model=linear_model.RidgeClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d).
+Open [RidgeClassifier](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier) or the
+[weighted comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d).
 The earlier
 [pipeline result](runs/classifier-pipeline-2026-12-16.txt) checked final class
 spaces and labels after variance filtering, separately for each output.
@@ -85,7 +85,7 @@ call isolated. Format 3 saves the condition and both diagnostics.
 | Call checked for `ValueError` | Invalid input |
 |---|---|
 | `fit` | RidgeClassifier: two weights for six rows; logistic regression: one class; TF-IDF: empty vocabulary; SVD: too many components; forest: missing label; RidgeCV: zero leave-one-out penalty |
-| `transform` | SimpleImputer: wrong query width; [OneHotEncoder](./?model=preprocessing.OneHotEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=6d5499dac17bdc6a4cc9d7d1cdab327c4ee89866688cb131f67d323bd79e1382): unseen category with errors enabled |
+| `transform` | SimpleImputer: wrong query width; [OneHotEncoder](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.OneHotEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=6d5499dac17bdc6a4cc9d7d1cdab327c4ee89866688cb131f67d323bd79e1382): unseen category with errors enabled |
 | `fit_transform` | TargetEncoder: two targets for six rows |
 | `partial_fit` | MiniBatchKMeans: one initial sample for two clusters |
 
@@ -97,8 +97,8 @@ anywhere in the sequence, so their stage remains unknown. Run
 
 **Does the same rejection mean the same message?** Select an operation
 revision to limit the results and badges to one run. Compare the
-[main-based build](./?model=impute.SimpleImputer&revision=ab7a597c6d4076a5ef7693f9497e3b550036cbb2&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d)
-with the [research build](./?model=impute.SimpleImputer&revision=dc690657623c59dff0b0d4eb027859b69b3f4697&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d).
+[main-based build](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=ab7a597c6d4076a5ef7693f9497e3b550036cbb2&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d)
+with the [research build](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=dc690657623c59dff0b0d4eb027859b69b3f4697&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d).
 Both rejected the one-column query at `transform`. Only the research build
 named the imputer and reported both column counts. The single-class logistic
 fit also gave different Rust diagnostics. All **603 paired values** and
@@ -119,7 +119,7 @@ seed integers do not specify identical draw sequences.
 
 ### How small is a negligible weight?
 
-In [query 4](./?model=linear_model.RidgeClassifier&revision=69aa35bc795b72db9ed54843d2be8f37c4cf933f&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4),
+In [query 4](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier&revision=69aa35bc795b72db9ed54843d2be8f37c4cf933f&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4),
 change the weight of `[500, −800]` from **0.000010** to **0.000011**.
 It has class 3. Does 3 take the lead?
 
@@ -170,7 +170,7 @@ fixtures stopped at `get_feature_names_out`: that method did not yet exist.
 The other 32 comparisons ran. With [fitted names](https://github.com/dmoliveira/scikit-learn-in-rust/pull/394)
 at [`d5a4ec1`](runs/operations-d5a4ec1.json), all 34 records matched
 `69aa35b` exactly, including the 50 numeric encoder entries. Try the
-[same fourth query](./?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4)
+[same fourth query](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4)
 in this independent build. The weight sweep uses the default class weights.
 With [class balancing](../sample-weights.md), deleting a zero-weight row
 can change the weights on the remaining rows.
@@ -182,7 +182,7 @@ python benchmarks/operations.py --fixture 98871824c4b1db21f8c89134f79f7f4132609c
 
 ### Is that label change leakage or rounding?
 
-Open [the binary pipeline at α = 1](./?model=preprocessing.TargetEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Cross-fit&alpha=1).
+Open [the binary pipeline at α = 1](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.TargetEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Cross-fit&alpha=1).
 The training levels are `[1,1,2,2,3,3]`, labels `[3,3,41,41,3,3]`.
 Each pair is a fold. For training, estimate the frequency of class 41
 without that fold. The held-out level is absent, so the unsmoothed
@@ -210,7 +210,7 @@ one binary64 step (`0.33333333333333337` versus `0.3333333333333333`).
 Replacing both query columns with the same correctly rounded means
 changes no labels. The two problematic levels have identical inputs.
 
-Now [let each training row encode its own label](./?model=linear_model.RidgeClassifier&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Full&alpha=1).
+Now [let each training row encode its own label](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Full&alpha=1).
 This deliberately leaky `fit` followed by `transform` yields `[0,0,1,1,0,0]`.
 At α = 1 the slope changes from −1 to **+8/7**, the intercept becomes
 −5/7 and both engines predict `[3,41,3,3]`. The real pipelines agreed
@@ -235,7 +235,7 @@ python benchmarks/operations.py --fixture 82b9cfaf142773f33892fb9f2ce02d31627ea9
 
 ### Is the same probability the same vote?
 
-Open the [original draws](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).
+Open the [original draws](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).
 Both forests assign class 41 probability 1/7 on `[2, 1]`. The one tree
 voting for it is **2** in Rust and **6** in Python (counting from zero).
 Across all three queries **6 of 21** tree–query pairs disagree: two on
@@ -243,7 +243,7 @@ the first query, three on the second and one on the third.
 
 Now choose **Both use Python draws**. What happens to that first gap?
 It grows from zero to 1/7, while both other gaps disappear. On `[5, 1]`
-the [two 3/7 results](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=sklearn&query=2)
+the [two 3/7 results](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=sklearn&query=2)
 still conceal two changed votes. [Trace tree 4](../forest-draws.md#trace-the-first-split-in-tree-4)
 to see how changing which feature gets considered first can change the leaf.
 Only pure leaves permit counting votes in place of averaging probabilities.
