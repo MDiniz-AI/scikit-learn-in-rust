@@ -53,6 +53,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
+- `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
+  `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
+  `PolynomialFeatures` saves one index range per fitted degree.
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
@@ -107,6 +110,63 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## What if the columns trade places?
+
+Take a classifier that adds **3** per mention of `goal` and subtracts
+**2** per mention of `rose`. Its training columns are `[goal, rose]`.
+The query `goal goal rose` gives `[2, 1]` and a score of **4**.
+Swap the columns but keep the trained coefficients. Now the score is
+**−1**. A width check passes both times.
+
+The gap is `(3 − (−2)) × (2 − 1) = 5`. The [Lean proof](../proofs/Baselines.lean)
+`swapped_word_gap` shows exactly when the swap would go unnoticed: the
+two counts or the two coefficients must agree. Use distinct counts when
+testing a saved vocabulary. With `DictVectorizer(sort=False)`, the saved
+permutation also restores the order in which keys first appeared.
+
+### What does a repeated word weigh?
+
+Train on `["goal goal rose", "goal"]`. Both documents contain `goal`,
+but only one contains `rose`. The second `goal` in the first document
+changes its term count, **not** its document frequency.
+
+| Setting | Weights for `goal goal rose` before row normalization |
+|---|---|
+| Default smoothed IDF | `[2, 1 + ln(3/2)]` |
+| `smooth_idf=False` | `[2, 1 + ln(2)]` |
+| `sublinear_tf=True` | `[1 + ln(2), 1 + ln(3/2)]` |
+| `use_idf=False` | `[2, 1]` |
+
+Use `norm=None` to see those numbers. With `norm="l1"` the last row
+becomes `[2/3, 1/3]`; the default `norm="l2"` divides by `√5` instead.
+Empty documents and queries containing only unknown words stay zero.
+`TfidfVectorizer` learns the vocabulary and applies these rules directly.
+`TfidfTransformer` takes a dense, CSR or CSC count matrix. Both remember
+the fitted weighting until the next successful fit. Set `sparse_output=True`
+for SciPy CSR. With IDF disabled the transformer only needs the input
+width and settings, even for [100 million columns](../tests/test_text.py).
+
+An input matrix can include a column absent from **all** training rows.
+With IDF on and smoothing off its weight is **+∞**. If a query activates it,
+unnormalized dense output, SciPy CSR and Rust `sparse_parts` can carry
+the infinity. Normalization returns an error, as does `transform_sparse`
+when the result would violate Rust's finite `CsrMatrix` contract.
+
+### What crosses the process boundary?
+
+The [worker tests](../tests/test_text_restart.py) save a text projection
+and a polynomial regression pipeline. Across independent SVD fits an axis
+can flip sign, so compare the pairwise dot products. After reload the
+coordinates themselves must match. A quadratic plan for 10 million inputs
+has **50,000,015,000,001** output columns including the bias. A query with
+two nonzeros needs only six entries: the bias, two values, their two
+squares and their product. Loading the plan never asks for `powers_`.
+
+Run `cargo xtask reference text_restart_reference` to compare held-out
+documents and wide polynomial columns with scikit-learn. Try
+`cargo test --locked --features serde --test text_state` to see which
+[malformed records](../tests/text_state.rs) are rejected.
 
 ## What can a covariance matrix hide?
 

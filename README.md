@@ -853,6 +853,10 @@ which **incoming** signals count as hits. [Try the two rules in 3D →](https://
 
 The [Rust example](examples/sparse_text.rs) turns documents into sparse
 TF-IDF rows and classifies new text with multinomial naive Bayes.
+Both TF-IDF estimators accept `norm`, `use_idf`, `smooth_idf` and
+`sublinear_tf`. In Rust, pass `TfidfOptions` to `fit_with_options`.
+See [why the saved vocabulary matters](docs/fitted-state.md#what-if-the-columns-trade-places)
+and how to keep a sparse count matrix small with `use_idf=False`.
 
 For named measurements, Python's `DictVectorizer` returns CSR by default.
 Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
