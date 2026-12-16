@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
+  with `cargo xtask streams calendar`. Compare daily polling coverage,
+  missing answers and repeat-last errors across completed recordings.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
