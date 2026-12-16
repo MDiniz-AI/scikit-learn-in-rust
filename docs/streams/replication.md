@@ -248,8 +248,8 @@ The [interrupted pilot on 16 December](pilot-2026-12-16/interrupted/README.md)
 had 14 polls in six complete minutes. No feed finished warm-up. Keep its
 prefix for debugging, outside the score tables.
 
-For a new series use [one recorder](README.md#run-fresh-experiments)
-with `--minutes 1440` in a fresh directory each UTC day. Pass completed
+For a new series use [one recorder](README.md#how-do-i-record-a-utc-day)
+with `--utc-day YYYY-MM-DD` in a fresh directory each UTC day. Pass completed
 capture directories in chronological order, including the follow-up
 day. Use `--evaluation --calendar target/calendar.json` for the frozen
 calendar, giving the Rust and Python commands the same ordered directories.
