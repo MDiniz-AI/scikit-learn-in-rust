@@ -5,11 +5,15 @@
 use super::{
     Bayes, Density, Linear, NormalEquations, Scale,
     centroid::Centroids,
+    covariance::{Covariance, Moments},
     decomposition::Axes,
+    discriminant::GaussianRule,
     encoders::{LabelBin, LabelEnc, MultiLabelBin, OneHotEnc, OrdinalEnc},
     forest::Grove,
     invalid,
     isolation::Isolation,
+    isotonic::Isotonic,
+    kernels::DualRidge,
     latent::Latent,
     logistic::Logit,
     naive_bayes::{Categories, Discrete},
@@ -119,6 +123,11 @@ pub(super) fn _restore_fitted<'py>(
         Nonnegative,
         Topics,
         Branches,
+        DualRidge,
+        Moments,
+        Covariance,
+        GaussianRule,
+        Isotonic,
         Grove
     );
     Err(invalid("unknown fitted model type"))
