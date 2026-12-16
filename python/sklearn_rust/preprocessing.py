@@ -354,6 +354,10 @@ class PolynomialFeatures(_Transformer):
         return _unpack(self._fitted().transform(_features(X)))
 
 
+def _wide_id(value):
+    return isinstance(value, numbers.Integral) and abs(int(value)) > 2**53
+
+
 def _to_seq_list(y):
     arr = np.asarray(y)
     # NumPy wraps a generator in a scalar object array. Consume only such
@@ -366,9 +370,12 @@ def _to_seq_list(y):
         raise ValueError("Expected 1D array")
     # NumPy may promote a sequence of signed and unsigned integers to f64.
     # Recover from the original values before adjacent large IDs can alias.
-    if (arr.dtype.kind == "f" and isinstance(y, (list, tuple)) and len(y)
-            and all(isinstance(v, numbers.Integral) for v in y)):
-        arr = np.asarray(y, dtype=object if arr.min() < 0 else np.uint64)
+    if arr.dtype.kind == "f" and isinstance(y, (list, tuple)) and len(y):
+        if all(isinstance(v, numbers.Integral) for v in y):
+            arr = np.asarray(y, dtype=object if arr.min() < 0 else np.uint64)
+        elif ((np.fmax.reduce(arr) >= 2**53 or np.fmin.reduce(arr) <= -(2**53))
+              and any(map(_wide_id, y))):
+            arr = np.asarray(y, dtype=object)
     return arr.tolist(), arr.dtype
 
 
@@ -376,11 +383,11 @@ def _to_table_list(X):
     if isinstance(X, np.ndarray):
         if X.ndim != 2:
             raise ValueError("Expected 2D array")
-        return X.tolist(), X.dtype
+        return X.tolist()
     rows = [list(r) for r in X]
     if not rows or not rows[0]:
         raise ValueError("Expected non-empty 2D array")
-    return rows, np.dtype(object)
+    return rows
 
 
 class LabelEncoder(_Transformer):
@@ -461,7 +468,8 @@ class MultiLabelBinarizer(_Transformer):
     def _fit(self, y, sparse):
         model, output = _native.MultiLabelBin.fit(y, sparse)
         z = _unpack(output)
-        self.classes_ = np.asarray(model.classes())
+        values = model.classes()
+        self.classes_ = np.asarray(values, dtype=_category_dtype(None, [values]))
         self._model = model
         return z
 
@@ -487,8 +495,21 @@ def _ordinal_table(X, *, numeric=True):
     ):
         if X.ndim != 2:
             raise ValueError("Expected 2D array")
-        return _array(X), X.dtype
+        return _array(X)
     return _to_table_list(X)
+
+
+def _category_dtype(X, values):
+    # Keep object columns heterogeneous and typed arrays at their input precision.
+    if isinstance(X, np.ndarray):
+        return X.dtype
+    inferred = np.result_type(*(np.asarray(c).dtype for c in values))
+    if inferred.kind in "biuS":
+        return inferred
+    # A float promotion must not merge distinct integer keys in the public vocabulary.
+    if inferred.kind == "f" and not any(_wide_id(v) for col in values for v in col):
+        return inferred
+    return np.dtype(object)
 
 
 class OrdinalEncoder(_Transformer):
@@ -530,19 +551,12 @@ class OrdinalEncoder(_Transformer):
             if self.unknown_value is not None:
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
             unk = None
-        table, dtype = _ordinal_table(X)
+        table = _ordinal_table(X)
         model = _native.OrdinalEnc(table, unk, missing)
         if output.kind != "f" and np.isnan(missing) and model.has_missing():
             raise ValueError("Set encoded_missing_value to an integer or use a floating dtype")
-        # Preserve mixed Python values (including None) and the exact NumPy
-        # dtype of typed arrays. Numeric list inputs infer their numeric type.
         values = model.categories()
-        if not isinstance(X, np.ndarray):
-            inferred = np.result_type(*(np.asarray(c).dtype for c in values))
-            if inferred.kind in "biu" or (inferred.kind == "f" and all(
-                not isinstance(v, int) or abs(v) <= 2**53 for col in values for v in col
-            )):
-                dtype = inferred
+        dtype = _category_dtype(X, values)
         categories = [np.asarray(c, dtype=dtype) for c in values]
         self.categories_, self.n_features_in_ = categories, len(categories)
         self._numeric = isinstance(table, np.ndarray)
@@ -551,7 +565,7 @@ class OrdinalEncoder(_Transformer):
 
     def transform(self, X):
         model = self._fitted()
-        table, _ = _ordinal_table(X, numeric=self._numeric)
+        table = _ordinal_table(X, numeric=self._numeric)
         return model.transform(table).astype(self.dtype, copy=False)
 
     def inverse_transform(self, X):
@@ -573,18 +587,20 @@ class OneHotEncoder(_Transformer):
         self.handle_unknown = handle_unknown
 
     def fit(self, X, y=None):
-        table, dtype = _to_table_list(X)
+        table = _to_table_list(X)
         ignore = self.handle_unknown == "ignore"
         if self.handle_unknown not in ("error", "ignore"):
             raise ValueError("handle_unknown must be 'error' or 'ignore'")
         model = _native.OneHotEnc(table, self.drop, ignore)
-        self.categories_ = [np.asarray(c, dtype=dtype if dtype.kind in "iuSU" else None) for c in model.categories()]
+        values = model.categories()
+        dtype = _category_dtype(X, values)
+        self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
         self._model = model
         self.n_features_in_ = len(self.categories_)
         return self
 
     def transform(self, X):
-        table, _ = _to_table_list(X)
+        table = _to_table_list(X)
         return _unpack(self._fitted().transform(table, bool(self.sparse_output)))
 
     def inverse_transform(self, X):

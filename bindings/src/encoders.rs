@@ -6,7 +6,7 @@ use super::{
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::{
     prelude::*,
-    types::{PyBool, PyFloat, PyInt, PyList, PyString},
+    types::{PyBool, PyBytes, PyFloat, PyInt, PyList, PyString},
 };
 use sklearn_rust::{
     Array2, Matrix,
@@ -19,11 +19,13 @@ use std::cmp::Ordering;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum CatVal {
+    Bool(bool),
     Int(i64),
     // Values above i64::MAX only. Keep common signed categories compact
     // and avoid rounding adjacent unsigned IDs through an f64.
     Upper(#[serde(deserialize_with = "upper_id")] u64),
     Float(#[serde(deserialize_with = "ordered_float")] f64),
+    Bytes(Vec<u8>),
     Text(String),
     Null,
     Nan,
@@ -80,6 +82,10 @@ fn cmp_int_float(a: i128, b: f64) -> Option<Ordering> {
 impl PartialOrd for CatVal {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         match (self, other) {
+            // Python bools compare like 0 and 1, but must round-trip as bools.
+            (CatVal::Bool(a), CatVal::Bool(b)) => Some(a.cmp(b)),
+            (CatVal::Bool(a), b) => CatVal::Int(i64::from(*a)).partial_cmp(b),
+            (a, CatVal::Bool(b)) => a.partial_cmp(&CatVal::Int(i64::from(*b))),
             (CatVal::Int(a), CatVal::Int(b)) => Some(a.cmp(b)),
             (CatVal::Upper(a), CatVal::Upper(b)) => Some(a.cmp(b)),
             (CatVal::Int(_), CatVal::Upper(_)) => Some(Ordering::Less),
@@ -93,6 +99,7 @@ impl PartialOrd for CatVal {
             (CatVal::Float(a), CatVal::Upper(b)) => {
                 cmp_int_float((*b).into(), *a).map(Ordering::reverse)
             }
+            (CatVal::Bytes(a), CatVal::Bytes(b)) => Some(a.cmp(b)),
             (CatVal::Text(a), CatVal::Text(b)) => Some(a.cmp(b)),
             (CatVal::Null, CatVal::Null) | (CatVal::Nan, CatVal::Nan) => Some(Ordering::Equal),
             (CatVal::Null, CatVal::Nan) => Some(Ordering::Less),
@@ -101,15 +108,19 @@ impl PartialOrd for CatVal {
             (_, CatVal::Null | CatVal::Nan) => Some(Ordering::Less),
             (CatVal::Text(_), _) => Some(Ordering::Greater),
             (_, CatVal::Text(_)) => Some(Ordering::Less),
+            (CatVal::Bytes(_), _) => Some(Ordering::Greater),
+            (_, CatVal::Bytes(_)) => Some(Ordering::Less),
         }
     }
 }
 
 fn cat_to_py<'py>(py: Python<'py>, v: &CatVal) -> PyResult<Bound<'py, PyAny>> {
     match v {
+        CatVal::Bool(b) => Ok(PyBool::new(py, *b).to_owned().into_any()),
         CatVal::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
         CatVal::Upper(i) => Ok(i.into_pyobject(py)?.into_any()),
         CatVal::Float(f) => Ok(f.into_pyobject(py)?.into_any()),
+        CatVal::Bytes(b) => Ok(PyBytes::new(py, b).into_any()),
         CatVal::Text(s) => Ok(s.into_pyobject(py)?.into_any()),
         CatVal::Null => Ok(py.None().into_bound(py)),
         CatVal::Nan => Ok(f64::NAN.into_pyobject(py)?.into_any()),
@@ -129,7 +140,10 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         Ok(CatVal::Null)
     } else if obj.is_instance_of::<PyString>() {
         Ok(CatVal::Text(obj.extract::<String>()?))
-    } else if obj.is_instance_of::<PyInt>() && !obj.is_instance_of::<PyBool>() {
+    } else if obj.is_instance_of::<PyInt>() {
+        if obj.is_instance_of::<PyBool>() {
+            return obj.extract::<bool>().map(CatVal::Bool);
+        }
         obj.extract::<i64>()
             .map(CatVal::Int)
             .or_else(|_| obj.extract::<u64>().map(CatVal::Upper))
@@ -140,6 +154,8 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         } else {
             CatVal::Float(f)
         })
+    } else if let Ok(bytes) = obj.cast::<PyBytes>() {
+        Ok(CatVal::Bytes(bytes.as_bytes().to_vec()))
     } else if let Ok(i) = obj.extract::<i64>() {
         Ok(CatVal::Int(i))
     } else if let Ok(i) = obj.extract::<u64>() {
@@ -520,6 +536,7 @@ fn numbers(x: X<'_>) -> PyResult<Matrix> {
 // fitted domain, so these values go through the regular unknown policy.
 fn numeric_key(value: CatVal) -> f64 {
     match value {
+        CatVal::Bool(b) => f64::from(b),
         CatVal::Float(f) => f,
         CatVal::Nan => f64::NAN,
         CatVal::Int(i) if cmp_int_float(i.into(), i as f64) == Some(Ordering::Equal) => i as f64,
