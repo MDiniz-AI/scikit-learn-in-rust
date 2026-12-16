@@ -16,6 +16,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   for dense least squares with nonnegative slopes and a free intercept.
   Each target can use different columns. See the [constant-column comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_robust.py)
   for a case where the intercept can differ ([#337](https://github.com/dmoliveira/scikit-learn-in-rust/issues/337)).
+- Python `DummyClassifier` supports all five prediction strategies.
+  `DummyRegressor` adds quantiles, fixed constants and `return_std`.
+  Both accept sample weights, multiple targets and sparse features
+  ([#338](https://github.com/dmoliveira/scikit-learn-in-rust/issues/338)).
 
 ## 0.5.0 — 2026-12-16
 

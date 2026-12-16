@@ -29,8 +29,6 @@ decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer s
 decomposition.SparseCoder n_jobs
 decomposition.SparsePCA n_jobs verbose
 decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
-dummy.DummyClassifier constant random_state strategy
-dummy.DummyRegressor constant quantile
 ensemble.AdaBoostClassifier estimator
 ensemble.AdaBoostRegressor estimator
 ensemble.BaggingClassifier estimator n_jobs oob_score verbose warm_start

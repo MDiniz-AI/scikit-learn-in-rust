@@ -409,8 +409,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<kernels::DualRidge>()?;
     m.add_class::<kernels::KernelAxes>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;
-    m.add_class::<baselines::Prior>()?;
-    m.add_class::<baselines::Constant>()?;
+    m.add_function(wrap_pyfunction!(baselines::dummy_priors, m)?)?;
+    m.add_function(wrap_pyfunction!(baselines::dummy_constant, m)?)?;
     m.add_class::<transforms::Scaler>()?;
     m.add_class::<transforms::Impute>()?;
     m.add_class::<transforms::Chain>()?;

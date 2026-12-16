@@ -4,7 +4,7 @@ import numpy as np
 
 from ._base import _features, _unpack
 from . import _native, metrics
-from ._base import _array, _Classifier, _Estimator, _Regressor
+from ._base import _array, _Classifier, _Estimator
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -23,6 +23,7 @@ from .decomposition import (
     TruncatedSVD,
 )
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
+from .dummy import DummyClassifier, DummyRegressor
 from .ensemble import (
     AdaBoostClassifier, AdaBoostRegressor, BaggingClassifier, BaggingRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
@@ -314,34 +315,6 @@ class RobustScaler(_ScaleFeatures):
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())
-
-
-class DummyClassifier(_Classifier, _Estimator):
-    """Predict the most frequent training label, reporting training priors."""
-
-    def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        model = _native.Prior(x, codes)
-        self.classes_, self.class_prior_ = classes, np.asarray(model.priors())
-        return self._store(model, x)
-
-    def predict_proba(self, X):
-        return self._fitted().probabilities(_array(X))
-
-
-class DummyRegressor(_Regressor, _Estimator):
-    """Constant prediction learned from the training targets."""
-    _params = ("strategy",)
-
-    def __init__(self, *, strategy="mean"):
-        self.strategy = strategy
-
-    def fit(self, X, y):
-        x = _array(X)
-        model = _native.Constant(x, _array(y), self.strategy)
-        self.constant_ = np.array([[model.constant()]])
-        return self._store(model, x)
 
 
 class GaussianNB(_Classifier, _Estimator):
