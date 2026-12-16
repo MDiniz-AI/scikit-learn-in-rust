@@ -24,6 +24,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   step's training statistics. Call `transform` or `predict` on the frozen
   step instead of a combined training method
   ([#293](https://github.com/dmoliveira/scikit-learn-in-rust/issues/293)).
+- Searches, selectors, multioutput models and one-vs-rest classifiers can
+  train from fitted templates without overwriting them. A rejected refit
+  preserves the original class labels and output models
+  ([#295](https://github.com/dmoliveira/scikit-learn-in-rust/issues/295)).
 
 ## 0.1.0 — 2026-12-16
 

@@ -1,5 +1,4 @@
 """Dense and sparse feature scoring and selection."""
-import copy
 import warnings
 
 import numpy as np
@@ -324,8 +323,9 @@ class SelectFromModel(_MaskSelector):
 
     def fit(self, X, y=None):
         x = _array(X)
-        self.estimator_ = copy.deepcopy(self.estimator).fit(x, y) if y is not None else copy.deepcopy(self.estimator).fit(x)
-        imp = _feature_importance(self.estimator_)
+        model = _fresh_estimator(self.estimator)
+        model = model.fit(x, y) if y is not None else model.fit(x)
+        imp = _feature_importance(model)
         thresh = float(np.mean(imp)) if self.threshold in (None, "mean") else (
             float(np.median(imp)) if self.threshold == "median" else float(self.threshold)
         )
@@ -334,7 +334,7 @@ class SelectFromModel(_MaskSelector):
             keep = np.argsort(-imp)[:int(self.max_features)]
             mask = np.zeros_like(mask)
             mask[keep] = True
-        self.threshold_ = thresh
+        self.estimator_, self.threshold_ = model, thresh
         return self._store(mask, x)
 
 
@@ -366,7 +366,7 @@ class SequentialFeatureSelector(_MaskSelector):
                 cols = np.flatnonzero(trial)
                 scores = []
                 for train, test in splits:
-                    est = copy.deepcopy(self.estimator).fit(x[train][:, cols], y_arr[train])
+                    est = _fresh_estimator(self.estimator).fit(x[train][:, cols], y_arr[train])
                     scores.append(float(est.score(x[test][:, cols], y_arr[test])))
                 m = float(np.mean(scores))
                 if m > best_score:
