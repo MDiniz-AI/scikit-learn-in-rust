@@ -47,6 +47,18 @@ def test_ridge_resumes_from_the_old_statistics_without_mutating_the_original(res
     assert_array_equal(original.predict(QUERY), control.predict(QUERY))
 
 
+def test_saved_aliases_follow_the_copy_even_when_the_native_value_comes_first(restore):
+    line = rust.Ridge().partial_fit(X[:49], Y[:49])
+    stats, resumed, predictor = restore((line._stats, line, line._model))
+    assert stats is resumed._stats and stats is not line._stats
+    assert predictor is resumed._model and predictor is not line._model
+    resumed.partial_fit(X[49:], Y[49:])
+    coef, intercept = stats.solve(1.).parameters()
+    assert_array_equal(coef, resumed.coef_)
+    assert intercept == resumed.intercept_
+    assert_array_equal(predictor.parameters()[0], line.coef_)
+
+
 def test_scaler_keeps_moments_including_a_previously_constant_column(restore):
     first = X[:49].copy()
     first[:, 1] = 3.

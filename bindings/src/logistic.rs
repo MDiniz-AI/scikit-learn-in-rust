@@ -31,6 +31,10 @@ pub struct Logit(LogisticModel);
 
 #[pymethods]
 impl Logit {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }

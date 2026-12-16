@@ -1,5 +1,7 @@
 //! Pickle owns the Python attributes and object graph. Only the fitted Rust
 //! value travels as versioned CBOR, with the same checks as native reloads.
+//! For `deepcopy`, the bindings clone their owned Rust values directly.
+//! Python's copy module memoizes each returned object, including shared steps.
 use super::{
     Bayes, Linear, NormalEquations, Scale, invalid, logistic::Logit, ridge::Margins,
     robust::Responses,
