@@ -13,6 +13,8 @@ use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{Array2, Axis, svm as native};
 
+mod weighted;
+
 fn ferro<E: std::fmt::Display>(e: E) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
@@ -74,6 +76,55 @@ macro_rules! svc_dispatch {
 
 #[pymethods]
 impl FerroSvc {
+    #[staticmethod]
+    fn weighted<'py>(
+        py: Python<'py>,
+        x: X<'_>,
+        y: Classes<'_>,
+        weights: Y<'_>,
+        kernel: (&str, usize, Option<f64>, &str, f64),
+        settings: (f64, f64, usize, &str, bool),
+    ) -> PyResult<weighted::Fit<'py>> {
+        let (name, degree, value, mode, offset) = kernel;
+        let (c, tol, limit, shape, ties) = settings;
+        let g = gamma(value, mode)?;
+        let shape = decision_shape(shape)?;
+        let x = x.as_array().to_owned();
+        let y = y.as_array().to_owned();
+        let weights = weights.as_array().to_vec();
+        let model = py.detach(|| {
+            let mut solver = native::SVC::new(c);
+            solver.options.tol = tol;
+            if limit > 0 {
+                solver.options.max_iter = limit;
+            }
+            solver.class_weight = native::ClassWeight::Values(weights);
+            let gamma = || match g {
+                Gamma::Scale => native::KernelOptions::scaled_gamma(&x),
+                Gamma::Auto => Ok(1. / x.ncols() as f64),
+                Gamma::Value(value) => Ok(value),
+            };
+            let kernel = match name {
+                "linear" => native::Kernel::Linear,
+                "rbf" => native::Kernel::Rbf(gamma()?),
+                "sigmoid" => native::Kernel::Sigmoid {
+                    gamma: gamma()?,
+                    coef0: offset,
+                },
+                "poly" => native::Kernel::Polynomial {
+                    gamma: gamma()?,
+                    degree: degree.try_into().map_err(|_| "invalid degree")?,
+                    coef0: offset,
+                },
+                _ => return Err("unknown weighted kernel"),
+            };
+            solver
+                .with_kernel(kernel)
+                .fit_with_reference_updates(&x, &y)
+        });
+        weighted::parameters(py, model.map_err(invalid)?, &y, shape, ties)
+    }
+
     #[new]
     #[allow(clippy::too_many_arguments)]
     fn new(

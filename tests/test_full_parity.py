@@ -35,16 +35,17 @@ def test_svc_and_nusvc_parity():
         assert_allclose(m_rust.decision_function(X), m_sk.decision_function(X), atol=1e-3)
 
 
+@pytest.mark.parametrize("weight", ["balanced", {30: 5.}])
 @pytest.mark.parametrize("name, options", [
     ("SVC", dict(kernel="linear", C=.15)),
     ("LinearSVC", dict(dual=False)),
     ("NuSVC", dict(kernel="linear", nu=.25)),
 ])
-def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options):
+def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, weight):
     X = np.arange(-2., 6.)[:, None]
     y = np.repeat([10, 30], [6, 2])
     query = np.arange(-1.75, 6., .5)[:, None]
-    opts = dict(**options, class_weight={30: 5.}, tol=1e-8, max_iter=30000)
+    opts = dict(**options, class_weight=weight, tol=1e-8, max_iter=30000)
     model = clone(getattr(sr, name)(**opts))
     for key, value in opts.items():
         assert model.get_params()[key] == value
@@ -54,6 +55,7 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options):
         return
     ref = getattr(sk_svm, name)(**opts).fit(X, y)
     model.fit(X, y)
+    assert_allclose(model.intercept_, ref.intercept_, atol=1e-5)
     assert_array_equal(model.predict(query), ref.predict(query))
     assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
     unweighted = clone(model).set_params(class_weight=None).fit(X, y)
@@ -89,6 +91,55 @@ def test_svm_weights_use_global_frequencies_and_original_labels(name, weights):
     with pytest.raises(ValueError, match="class_weight"):
         model.set_params(class_weight={"typo": 1.5}).fit(X, y)
     assert_array_equal(model.predict(query), ref.predict(query))
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "sigmoid"])
+def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
+    rng = np.random.default_rng(341)
+    X = rng.normal(size=(43, 4))
+    y = rng.permutation(np.repeat([4, 7, 19, 42], [6, 8, 12, 17]))
+    query = rng.normal(size=(13, 4))
+    opts = dict(kernel=kernel, class_weight="balanced", tol=1e-8, max_iter=30000,
+                decision_function_shape="ovo", coef0=.3, gamma=.25, C=.6)
+    model = sr.SVC(**opts).fit(X, y)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    assert_array_equal(model.support_vectors_, X[model.support_])
+    assert_array_equal(y[model.support_], np.repeat(model.classes_, model.n_support_))
+    assert_array_equal(model.support_, ref.support_)
+    assert_allclose(model.intercept_, ref.intercept_, atol=1e-4)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    scores = model.decision_function(query)
+    assert_allclose(scores, ref.decision_function(query), atol=1e-4)
+    if kernel == "linear":
+        assert_allclose(scores, query @ model.coef_.T + model.intercept_, atol=1e-10)
+    with pytest.raises(ValueError, match="break_ties"):
+        clone(model).set_params(break_ties=True).fit(X, y).predict(query)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("ties", [False, True])
+def test_weighted_svc_zero_pair_margins_and_confidence_votes(ties):
+    # LIBSVM gives a zero margin to the second class of a pair, while
+    # the OVR confidence calculation gives it to the first.
+    X = np.full((6, 2), 2.)
+    y = [2, 3, 2, 3, 1, 1]
+    opts = dict(class_weight="balanced", break_ties=ties, max_iter=1000)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    model = sr.SVC(**opts).fit(X, y)
+    assert_array_equal(model.decision_function(X), ref.decision_function(X))
+    assert_array_equal(model.predict(X), ref.predict(X))
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+def test_svc_calibration_preserves_bounded_margins_and_refits():
+    X, y = np.arange(-2., 6.)[:, None], np.repeat([10, 30], [6, 2])
+    model = sr.SVC(kernel="linear", C=.15, class_weight="balanced", probability=True).fit(X, y)
+    assert_allclose(model.intercept_, [-1.5])
+    assert_allclose(model.predict_proba(X).sum(axis=1), 1.)
+    model.set_params(class_weight=None).fit(X, y)
+    refit = clone(model).fit(X, y)
+    assert_allclose(model.predict_proba(X), refit.predict_proba(X))
 
 
 @pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")

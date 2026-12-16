@@ -39,6 +39,11 @@ class _KernelSvm(_Estimator):
 
 
 class _ClassificationSvm(_Classifier, _KernelSvm):
+    def _voting(self):
+        if not isinstance(self.break_ties, (bool, np.bool_)):
+            raise ValueError("break_ties must be boolean")
+        return self.decision_function_shape, bool(self.break_ties)
+
     def _store_classifier(self, model, x, classes, weights):
         self.classes_, self.class_weight_ = classes, weights
         self.support_ = model.support()
@@ -56,7 +61,8 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
         return bool(self.probability)
 
     def _predict_proba(self, X):
-        return self._fitted().predict_proba(_array(X))
+        model = self._fitted()
+        return (getattr(self, "_calibrator", None) or model).predict_proba(_array(X))
 
     @property
     def predict_proba(self):
@@ -89,7 +95,7 @@ class SVC(_ClassificationSvm):
 
     def fit(self, X, y):
         _require_full("SVC")
-        if self.kernel == "sigmoid" and self.max_iter <= 0:
+        if self.kernel == "sigmoid" and self.class_weight is None and self.max_iter <= 0:
             raise ValueError(
                 "SVC(kernel='sigmoid') requires a positive max_iter "
                 "(upstream solver can stall with max_iter <= 0)"
@@ -98,13 +104,33 @@ class SVC(_ClassificationSvm):
         classes, codes = self._labels(y)
         weights = _class_multipliers(classes, codes, self.class_weight)
         g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroSvc(
-            x, codes, self.kernel, float(self.C), _integer(self.degree, "degree", 1),
-            g_val, g_mode, float(self.coef0), bool(self.shrinking), self._probability_enabled(),
-            float(self.tol), self._max_iter(), self.decision_function_shape, bool(self.break_ties),
-            weights if self.class_weight is not None else None,
+        kernel = _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0)
+        c, tol, limit = float(self.C), float(self.tol), self._max_iter()
+        voting = self._voting()
+        probability = self._probability_enabled()
+        # Use the native pair solver for weighted penalties, including
+        # coincident samples and pairs with no free support vector.
+        weighted = self.class_weight is not None
+        backend = None
+        if not weighted or probability:
+            # A calibration fold can contain coincident opposite labels.
+            # The backend skips zero-curvature updates, so bound its work.
+            budget = 100_000 if weighted and not limit else limit
+            backend = _native.FerroSvc(
+                x, codes, self.kernel, c, *kernel, bool(self.shrinking), probability, tol, budget,
+                *voting, weights if weighted else None,
+            )
+        if not weighted:
+            self._calibrator = None
+            return self._store_classifier(backend, x, classes, weights)
+        model, support, counts, dual, bias = _native.FerroSvc.weighted(
+            x, codes, weights, (self.kernel, *kernel), (c, tol, limit, *voting),
         )
-        return self._store_classifier(model, x, classes, weights)
+        self._calibrator = backend
+        self.classes_, self.class_weight_ = classes, weights
+        self.support_, self.n_support_, self.support_vectors_ = support, counts, x[support]
+        self.dual_coef_, self.intercept_ = dual, bias
+        return self._store(model, x)
 
 
 class SVR(_Regressor, _KernelSvm):
@@ -214,7 +240,7 @@ class NuSVC(_ClassificationSvm):
         model = _native.FerroNuSvc(
             x, codes, self.kernel, float(self.nu), _integer(self.degree, "degree", 1),
             g_val, g_mode, float(self.coef0), self._probability_enabled(),
-            float(self.tol), self._max_iter(), self.decision_function_shape, bool(self.break_ties),
+            float(self.tol), self._max_iter(), *self._voting(),
         )
         return self._store_classifier(model, x, classes, weights)
 
