@@ -1,7 +1,5 @@
 //! Incremental Gaussian and discrete likelihoods in log space.
-use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, preprocessing::StandardScaler,
-};
+use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing::StandardScaler};
 use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -28,7 +26,7 @@ fn declared_classes(ids: &[usize]) -> Result<Vec<usize>> {
 }
 
 #[cfg(feature = "serde")]
-fn valid_class_counts(labels: &[usize], counts: &Vector) -> bool {
+fn valid_class_counts(labels: &[usize], counts: &crate::Vector) -> bool {
     // Training increments the counts one row at a time. Declared classes
     // may still be absent, but at least one class has to have been seen.
     labels.len() == counts.len()
