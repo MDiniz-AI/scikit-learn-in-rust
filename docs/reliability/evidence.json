@@ -1,9 +1,9 @@
 {
   "inventory_count": 207,
-  "imported_count": 89,
-  "unknown_count": 118,
+  "imported_count": 90,
+  "unknown_count": 117,
   "untested_count": 0,
-  "passed_count": 89,
+  "passed_count": 90,
   "failed_count": 0,
   "estimators": [
     {
@@ -208,14 +208,28 @@
       "name": "HDBSCAN",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "imported": true,
       "source": [
         "src/cluster/hdbscan.rs"
       ],
-      "tests": [],
+      "tests": [
+        "tests/reachability.rs",
+        "benchmarks/tests/hdbscan_reference.rs"
+      ],
       "theorems": [],
-      "checks": [],
+      "checks": [
+        {
+          "test": "nonfinite_rows_do_not_enter_memberships_or_centers",
+          "status": "passed",
+          "date": "2026-12-16",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8,
+          "options": "Eight finite rows in four pairs, min_cluster_size = min_samples = 2. Compare partitions, memberships and centroids (absolute error < 1e-12) and exact medoids to the finite reference. Rust also receives one NaN and one infinite row; check their labels and probabilities separately.",
+          "command": "cargo xtask reference hdbscan_reference",
+          "report": "docs/reliability/runs/hdbscan-2026-12-16.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
