@@ -8,6 +8,7 @@ both machines.
 
 [Measured code](https://github.com/dmoliveira/scikit-learn-in-rust/tree/d9d3ceb0da4a40e8ff6100f3c62494c885987b05) ·
 [Successful jobs](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49919930612) ·
+[Second pair of hosts](../curves-e3e5f13/README.md#did-the-timing-reversals-repeat) ·
 [Run the comparison](../performance.md#compare-two-new-machines) ·
 [Original three-round M5 study](../performance.md)
 
@@ -103,6 +104,15 @@ ordered resamples of five reversed pairs: the middle 95% of counts span
 resamples respectively never recover. A zero in the archive means no
 initial deficit. As the digits example shows, a later loss is possible.
 
+Reproduce the table from the repository root with the
+[offline Rust command](../../../BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit):
+
+```sh
+cargo xtask curve-summary docs/research/curves-d9d3ceb/arm64/linear.jsonl docs/research/curves-d9d3ceb/x86_64/linear.jsonl
+```
+
+Or check the first-batch calculation independently in Python:
+
 ```python
 # From the repository root. Change the batch to 4096 and check the infinities.
 from itertools import product
@@ -182,4 +192,5 @@ On Linux, seed-42 Rust target RMSE went from 26.479 to 26.790 with
 the shared draws; on macOS it went from 26.484 to 26.812. Closer
 predictions did not mean better forecasts. These draws come from a
 separate generator, unlike [reusing scikit-learn's own samples](../../forest-draws.md).
-See [how to exchange the exact input buffers](../performance.md#did-the-two-machines-grow-trees-on-the-same-houses).
+See [how to exchange the exact input buffers](../performance.md#did-the-two-machines-grow-trees-on-the-same-houses)
+and [why 22 answers still changed](../curves-e3e5f13/README.md#follow-query-1).
