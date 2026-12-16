@@ -20,7 +20,8 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    # Keep the two short Python jobs off the four-core build runners.
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
@@ -85,6 +86,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - if: "!contains(fromJSON(needs.plan.outputs.jobs), 'native')"
+        run: cargo fmt --package sklearn-rust-python --check
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -174,7 +179,7 @@ jobs:
   rust:
     if: always()
     needs: [plan, native, python, benchmarks, lean, playbook]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - name: Verify every planned check

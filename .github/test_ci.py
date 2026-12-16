@@ -14,9 +14,18 @@ class CheckSelection(unittest.TestCase):
         self.assertEqual(jobs_for(["proofs/Streaming.lean"]), {"lean", "playbook"})
         self.assertEqual(jobs_for(["notebooks/batch-loss.ipynb"]), {"playbook"})
 
+    def test_crate_local_changes_keep_their_checks(self):
+        paths = ["bindings/src/encoders.rs", "tests/test_full_coverage.py"]
+        self.assertEqual(jobs_for(paths), {"python"})
+        self.assertEqual(jobs_for(["tests/ridge.rs"]), {"native"})
+        self.assertEqual(jobs_for(paths + ["tests/ridge.rs"]), {"native", "python"})
+        self.assertEqual(jobs_for(["tests/svm_one_class.rs"]), {"native", "benchmarks"})
+        self.assertEqual(jobs_for(["bindings/src/svm.rs"]), {"python", "benchmarks"})
+
     def test_shared_inputs_override_fast_paths(self):
         for path in (
-            "python/sklearn_rust/__init__.py", "docs/svm.md",
+            "python/sklearn_rust/__init__.py", "bindings/src/lib.rs", "docs/svm.md",
+            "bindings/Cargo.toml", "bindings/src/nested/new.rs", "tests/fixtures/example.rs",
             "docs/streams/app.js", "docs/benchmarks/index.html",
             ".github/workflows/ci.yml", "Cargo.lock", "pyproject.toml",
             "src/compose.rs", "tests/test_name.py\njobs=python", "unknown",

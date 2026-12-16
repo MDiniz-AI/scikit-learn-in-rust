@@ -12,11 +12,14 @@ ALL = {"native", "python", "benchmarks", "lean", "playbook"}
 def jobs_for(paths):
     jobs = set()
     for path in paths:
-        if path in {"python/sklearn_rust/__init__.py", "docs/svm.md"}:
-            # The catalog reads __all__, and Rust includes the SVM guide.
+        if path in {"python/sklearn_rust/__init__.py", "bindings/src/lib.rs", "docs/svm.md"}:
+            # Keep both export lists and the guide included by Rust on the full route.
             return ALL
-        if re.fullmatch(r"python/sklearn_rust/\w+\.py|tests/test_\w+\.py", path):
+        if re.fullmatch(r"python/sklearn_rust/\w+\.py|tests/test_\w+\.py|bindings/src/\w+\.rs", path):
+            # The Python job formats, lints and builds both PyO3 feature sets.
             jobs.add("python")
+        elif re.fullmatch(r"tests/\w+\.rs", path):
+            jobs.add("native")
         elif path == "docs/playbook.js":
             # tests/test_playbook.py executes the embedded Python lessons.
             jobs.update(("python", "playbook"))
@@ -31,6 +34,8 @@ def jobs_for(paths):
             # In particular, benchmarks embed files from docs/streams/ and
             # docs/benchmarks/. Don't skip Rust for an entire directory.
             return ALL
+    if references_for(paths):
+        jobs.add("benchmarks")
     return jobs or ALL
 
 
