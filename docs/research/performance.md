@@ -347,9 +347,11 @@ and maturin manifests respectively, with their default features.
 
 ### Compare two new machines
 
-The manual [Matched image and linear workloads](../../.github/workflows/workload-curves.yml)
-workflow builds the same commit on Ubuntu x86-64 and macOS arm64, verifies
-the dataset archives and runs ten fresh-process rounds. It also checks
+The [Matched image and linear workloads](../../.github/workflows/workload-curves.yml)
+workflow builds the same commit on Ubuntu x86-64 and macOS arm64. It runs
+on request or when a pull request changes the workflow. Each job builds
+the binding and native worker in separate directories, verifies the dataset
+archives and runs ten fresh-process rounds. It also checks
 the full ordered graph fingerprints and reversed-label predictions
 outside the timing loop. It uploads raw
 reports for 30 days. Only use **successful** jobs for complete curves;
@@ -360,8 +362,26 @@ end of each series include load and thermal observations. A VM without
 temperature sensors is marked explicitly. The workflow is a reproduction
 recipe; its presence does not establish a result on either host.
 
-For the same input check locally, add `--rounds 10 --match
+For the same input check locally, add `--rounds 10 --balanced --match
 docs/research/images-curve-aa2865e.jsonl` to the `images` command above
 and use `linear-curve-aa2865e.jsonl` for `linear`. `--match` checks the
 model, case order, matrix dimensions and SHA-256 of the actual training,
 label and query bytes before timing each case. It does not require a speedup.
+
+**Why reverse the order?** With ten independent seed-42 shuffles, native
+Rust would run before scikit-learn just once on one linear workload but
+eight times on another. `--balanced` picks a random order and reverses it
+in the next round. Every engine precedes each other engine five times.
+The recorded `orders` keep the sequence explicit. The 95% intervals use
+the median of the ten paired timing ratios in each of the `5⁵` ordered
+resamples of entire two-round blocks. These estimate run-to-run variation
+on a host. They do not describe variation over new datasets.
+
+Run `python benchmarks/test_workload_curve.py` for negative controls. A
+small training gradient can coexist with predictions in the wrong order.
+The runner reconstructs every query from the fitted coefficients and
+intercept (and the sigmoid for logistic) outside the clocks. An image ID
+must be integral before indexing; a fractional value cannot silently fall
+back to a coincident training row. Each engine records separate digests of
+the ordered ID–distance pairs and labels, so a matching vote alone cannot
+stand in for an identical graph.

@@ -7,6 +7,7 @@ import argparse
 from datetime import datetime, timezone
 import gzip
 import hashlib
+from itertools import product
 import json
 import math
 import os
@@ -159,11 +160,16 @@ def oracle(x, q):
 
 def check_neighbors(result, x, y, q, truth, control, rust):
     graph = np.array(result.pop("graph"))
-    ids, distances = graph[:, :, 0].astype(int), graph[:, :, 1]
+    if graph.shape != (len(q), 5, 2) or not np.isfinite(graph).all():
+        raise ValueError("expected five finite ID-distance pairs per query")
+    raw, distances = graph[:, :, 0], graph[:, :, 1]
+    if np.any(raw < 0) or np.any(raw >= len(x)) or np.any(np.floor(raw) != raw):
+        raise ValueError("invalid neighbor IDs")
+    ids = raw.astype(int)
     expected_ids, expected_distances = control
     np.testing.assert_allclose(distances, expected_distances, atol=1e-10, rtol=0)
-    if np.any(ids < 0) or np.any(ids >= len(x)) or np.any(np.diff(np.sort(ids), axis=1) == 0):
-        raise ValueError("invalid neighbor IDs")
+    if np.any(np.diff(np.sort(ids), axis=1) == 0):
+        raise ValueError("repeated neighbor IDs")
     # Validate each reported ID, including alternative legal boundary ties.
     for j in range(5):
         np.testing.assert_allclose(np.linalg.norm(x[ids[:, j]] - q, axis=1), distances[:, j],
@@ -171,26 +177,53 @@ def check_neighbors(result, x, y, q, truth, control, rust):
     if rust:
         np.testing.assert_array_equal(ids, expected_ids)
     pred = np.asarray(result.pop("predictions"))
+    if pred.shape != (len(q),):
+        raise ValueError("expected one label per query")
     votes = [np.bincount(y[row], minlength=10).argmax() for row in ids]
     np.testing.assert_array_equal(pred, votes)
     return pred, dict(accuracy=float(np.mean(pred == truth)),
+                      graph_sha256=hashlib.sha256(np.ascontiguousarray(graph, dtype="<f8")).hexdigest(),
+                      labels_sha256=hashlib.sha256(np.ascontiguousarray(pred, dtype="<i8")).hexdigest(),
                       reordered_rows=int(np.any(expected_ids != ids, axis=1).sum()),
                       different_sets=int(np.any(np.sort(expected_ids) != np.sort(ids), axis=1).sum()),
                       max_distance_error=float(np.max(abs(expected_distances - distances))))
 
 
-def check_linear(result, x, y, kind):
+def check_linear(result, x, y, q, kind):
     w = np.array(result.pop("coef"))
-    scores = x @ w + result.pop("intercept")
+    intercept = result.pop("intercept")
+    scores = x @ w + intercept
     residual = (expit(scores) if kind == "logistic" else scores) - y
     gradient = np.r_[x.T @ residual + w, residual.sum()] / len(x)
     norm = float(np.max(np.abs(gradient)))
     if not np.isfinite(norm) or norm > 1e-5:
         raise ValueError(f"unsolved {kind} system: scaled residual {norm}")
-    return np.array(result.pop("predictions")), dict(gradient_inf=norm)
+    # Fit residuals alone cannot catch a wrong prediction column or row order.
+    predictions = np.asarray(result.pop("predictions"))
+    expected = q @ w + intercept
+    if kind == "logistic":
+        expected = expit(expected)
+    if predictions.shape != (len(q),) or not np.isfinite(predictions).all():
+        raise ValueError("expected one finite prediction per query")
+    np.testing.assert_allclose(predictions, expected, rtol=1e-12, atol=1e-12)
+    return predictions, dict(gradient_inf=norm,
+                             max_reconstruction_error=float(np.max(abs(expected - predictions))))
 
 
-def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None):
+def engine_orders(engines, rounds, rng, balanced):
+    """Pair each random permutation with its reverse in the next round."""
+    if balanced and (rounds < 4 or rounds % 2):
+        raise ValueError("balanced runs need at least two complete pairs of rounds")
+    current = list(engines)
+    for i in range(rounds):
+        if balanced and i % 2:
+            yield current[::-1]
+        else:
+            rng.shuffle(current)
+            yield current.copy()
+
+
+def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None, *, balanced=False):
     y = np.asarray(y)
     args = [kind, str(len(x)), str(x.shape[1]), str(len(q)), str(repeats)]
     buffers = b"".join(np.asarray(a, dtype="=f8").tobytes() for a in (x, y, q))
@@ -202,10 +235,10 @@ def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None):
     if kind == "knn":
         control = oracle(x, q)
     trials, quality = [], {}
-    for _ in range(rounds):
-        order.shuffle(engines)
+    orders = list(engine_orders(engines, rounds, order, balanced))
+    for sequence in orders:
         trial, outputs, checks = {}, {}, {}
-        for engine in engines:
+        for engine in sequence:
             command = [WORKER] if engine == "native" else [sys.executable, __file__, "--worker", engine]
             process = subprocess.run(command + args, input=buffers, capture_output=True, timeout=180)
             if process.returncode:
@@ -214,7 +247,7 @@ def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None):
             if kind == "knn":
                 pred, metrics = check_neighbors(result, x, y, q, truth, control, engine == "native")
             else:
-                pred, metrics = check_linear(result, x, y, kind)
+                pred, metrics = check_linear(result, x, y, q, kind)
             outputs[engine] = pred
             checks[engine] = metrics
             trial[engine] = result
@@ -230,7 +263,20 @@ def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None):
             raise ValueError("non-reproducible metrics")
         quality = checks
         trials.append(trial)
-    return dict(**inputs, quality=quality, trials=trials)
+    return dict(**inputs, quality=quality, trials=trials, orders=orders, balanced=balanced)
+
+
+def ratio_interval(ratios, balanced):
+    # A reversed pair is one sampling unit. For ten rounds use all 5^5
+    # ordered resamples; larger studies retain bounded sampling cost.
+    blocks = np.asarray(ratios).reshape(-1, 2 if balanced else 1)
+    n = len(blocks)
+    if balanced and n <= 5:
+        draws = np.array(list(product(range(n), repeat=n)))
+    else:
+        draws = np.random.default_rng(42).integers(n, size=(2000, n))
+    medians = np.median(blocks[draws], axis=(1, 2))
+    return np.percentile(medians, [2.5, 97.5]).tolist()
 
 
 def summary(row):
@@ -240,13 +286,11 @@ def summary(row):
     for engine in sorted(set(trials[0]) - {"native"}):
         reference = np.array([t[engine]["predict"]["median_ms"] for t in trials])
         ratio = reference / native
-        rng = np.random.default_rng(42)
-        replicates = np.median(rng.choice(ratio, size=(2000, len(ratio))), axis=1)
         fit_gap = np.median([t["native"]["fit"]["median_ms"] - t[engine]["fit"]["median_ms"]
                              for t in trials])
         saved = float(np.median(reference - native))
         out[engine] = dict(predict_ms=float(np.median(reference)), ratio=float(np.median(ratio)),
-                           interval=np.percentile(replicates, [2.5, 97.5]).tolist(),
+                            interval=ratio_interval(ratio, row.get("balanced", False)),
                            native_extra_fit_ms=float(fit_gap), saved_per_batch_ms=saved,
                            recover_batches=0 if fit_gap <= 0 else math.ceil(fit_gap / saved) if saved > 0 else None)
     return out
@@ -294,16 +338,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("digits", "images", "linear"))
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--balanced", action="store_true",
+                        help="reverse each shuffled order in the next round and resample complete pairs")
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--match", type=Path, help="require the ordered input hashes in this earlier JSONL")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.rounds < 1 or not 1 <= args.repeats <= 100:
         parser.error("positive rounds and 1–100 repeats required")
+    if args.balanced and (args.rounds < 4 or args.rounds % 2):
+        parser.error("--balanced needs an even number of rounds, at least four")
     rng = random.Random(42)
     system = dict(host=platform.platform(), cpu=cpu_name(), architecture=platform.machine(),
                   cpu_count=os.cpu_count(), threads=1, seed=42, suite=args.suite,
-                  rounds=args.rounds, repeats=args.repeats, scipy=scipy.__version__,
+                  rounds=args.rounds, repeats=args.repeats, balanced=args.balanced, scipy=scipy.__version__,
                   compiler=subprocess.check_output(["rustc", "--version"], text=True).strip(),
                   revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   worker_sha256=hashlib.sha256(Path(WORKER).read_bytes()).hexdigest(),
@@ -312,6 +360,9 @@ def main():
                   runtime=[{k: item[k] for k in ("internal_api", "num_threads", "version")}
                            for item in threadpool_info()], initial=conditions())
     system["numpy_blas"] = np.__config__.show(mode="dicts")["Build Dependencies"]["blas"]["name"]
+    if args.suite == "linear":
+        from sklearn_rust import _native
+        system["extension_sha256"] = hashlib.sha256(Path(_native.__file__).read_bytes()).hexdigest()
     jobs = workloads(args.suite)
     if args.match:
         system["matched_archive"], expected = match_archive(args.match, args.suite)
@@ -321,7 +372,7 @@ def main():
     with args.output.open("x") as out:
         print(json.dumps(system, allow_nan=False), file=out, flush=True)
         for job, expected_row in paired:
-            row = compare(*job, args.rounds, args.repeats, rng, expected_row)
+            row = compare(*job, args.rounds, args.repeats, rng, expected_row, balanced=args.balanced)
             row["summary"] = summary(row)
             row["after"] = conditions()
             print(json.dumps(row, allow_nan=False), file=out, flush=True)
