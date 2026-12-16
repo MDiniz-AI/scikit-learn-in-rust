@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
+                    _label_array, _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
 
@@ -238,7 +238,7 @@ class RidgeCV(_RidgeGrid, _Linear):
 
 def _linear_labels(y):
     """A single-column table is a label vector, never a multi-target fit."""
-    labels = np.asarray(y)
+    labels = _label_array(y)
     if labels.ndim == 2 and labels.shape[1] == 1:
         try:
             from sklearn.exceptions import DataConversionWarning

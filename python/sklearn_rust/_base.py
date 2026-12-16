@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from numbers import Number
+from numbers import Integral, Number
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
@@ -61,6 +61,58 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     if missing and len(weights) > len(classes) - len(missing):
         raise ValueError(f"The classes, {np.asarray(missing).tolist()}, are not in class_weight")
     return factors
+
+
+def _wide_id(value: Any) -> bool:
+    return isinstance(value, Integral) and abs(int(value)) > 2**53
+
+
+def _label_array(y: ArrayLike) -> NDArray[Any]:
+    """Preserve integer keys before splitting, sorting or comparing labels."""
+    labels = np.asarray(y)
+    if labels.ndim == 2 and labels.dtype.kind in "US" and isinstance(y, (list, tuple)):
+        # An unrelated text output must not turn numeric keys into strings.
+        raw = np.asarray(y, dtype=object)
+        text = str if labels.dtype.kind == "U" else bytes
+        if any(not isinstance(v, text) for v in raw.flat):
+            labels = raw
+    if labels.dtype.kind == "f" and labels.itemsize >= 8 and isinstance(y, (list, tuple)) and labels.size:
+        # Even [0, 2**63, 2**63 + 1] infers float64. Recover from the
+        # source, never by casting the rounded result back to integers.
+        if labels.ndim == 1 and all(isinstance(v, Integral) for v in y):
+            labels = np.asarray(y, dtype=object if labels.min() < 0 else np.uint64)
+        elif np.fmax.reduce(labels, axis=None) >= 2**53 or np.fmin.reduce(labels, axis=None) <= -(2**53):
+            raw = np.asarray(y, dtype=object)
+            if any(map(_wide_id, raw.flat)):
+                labels = raw
+    if labels.dtype.kind == "O":
+        # Boxing an existing object array leaves NumPy scalars in place.
+        # Their comparisons can still promote a Python integer to float.
+        numeric = (np.integer, np.floating)
+        if any(isinstance(v, numeric) for v in labels.flat):
+            labels = np.fromiter((v.item() if isinstance(v, numeric) else v for v in labels.flat),
+                                 dtype=object, count=labels.size).reshape(labels.shape)
+    return labels
+
+
+def _valid_label_numbers(labels: NDArray[Any], *, discrete: bool) -> bool:
+    """Check floating labels, including floats boxed alongside wide integer IDs."""
+    if labels.dtype.kind == "f":
+        return bool(np.isfinite(labels).all() and
+                    (not discrete or np.equal(labels, np.floor(labels)).all()))
+    if labels.dtype.kind == "O":
+        return all(v.is_integer() if discrete else np.isfinite(v)
+                   for v in labels.flat if isinstance(v, (float, np.floating)))
+    return True
+
+
+def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Keep comparisons and searches in a common, lossless label order."""
+    if a.dtype.kind == b.dtype.kind:
+        return a, b
+    # A common dtype for signed and unsigned integers can be float64.
+    # Boxing separately preserves the original integers even above 2**53.
+    return a.astype(object, copy=False), b.astype(object, copy=False)
 
 
 def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
@@ -473,14 +525,12 @@ class _Classifier(_Estimator):
 
     @staticmethod
     def _labels(y: ArrayLike) -> tuple[NDArray[Any], NDArray[np.uintp]]:
-        labels = np.asarray(y)
+        labels = _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
         if labels.dtype.kind == "c":
             raise ValueError("Complex data not supported")
-        if labels.dtype.kind == "f" and (
-            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
-        ):
+        if not _valid_label_numbers(labels, discrete=True):
             raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)
         return classes, encoded.astype(np.uintp, copy=False)
