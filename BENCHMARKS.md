@@ -293,6 +293,44 @@ cargo xtask profile-summary docs/profiles/fitted-copy.json docs/profiles/fitted-
 cargo xtask profile-summary docs/profiles/fitted-import.json
 ```
 
+### Does the first load cost more memory?
+
+At 8 and 128 features the first load added more RSS than the second
+in **23 of 24** same-extension pairs. In the [first-use control](docs/profiles/fitted-load-control.json)
+the newer extension added more RSS than the earlier one in **10 of 12** narrow pairs on the
+first load. When each worker loaded and dropped one copy before starting
+the sampler, that difference disappeared: **six lower, six tied**. But
+the newer extension still peaked higher in **10 of 12** warmed pairs.
+At 128 features its starting RSS was higher in every warmed pair.
+
+Each arrow compares the [same two extensions](#does-copying-a-fitted-model-need-a-file-format).
+“Load” is the call sampled for memory. Timing always uses seven **later**
+calls per worker. Growth is measured from that worker's own start. Δ is
+the median of the six paired differences in growth, in KiB.
+
+| Features | Load | Start MiB | Peak MiB | Growth MiB | Δ KiB | Higher growth / 6 | Median ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 1 | 33.02 → 33.08 | 33.09 → 33.19 | 0.063 → 0.109 | +48 | 6 | 0.0140 → 0.0128 |
+| 8 | 2 | 33.19 → 33.26 | 33.20 → 33.26 | 0.016 → 0 | −8 | 0 | 0.0131 → 0.0129 |
+| 128 | 1 | 37.67 → 37.58 | 37.80 → 37.83 | 0.141 → 0.219 | +72 | 4 | 0.2605 → 0.2359 |
+| 128 | 2 | 37.64 → 37.80 | 37.70 → 37.83 | 0.016 → 0 | −8 | 0 | 0.2472 → 0.2353 |
+| 1,024 | 1 | 94.01 → 93.41 | 103.01 → 101.68 | 8.891 → 8.109 | +40 | 5 | 19.3456 → 16.0974 |
+| 1,024 | 2 | 102.03 → 102.90 | 111.35 → 112.00 | 8.516 → 8.016 | 0 | 1 | 15.7438 → 16.3765 |
+
+**Compare down the rows instead.** At 1,024 features the second load
+started and peaked higher in all 12 same-extension comparisons. Median
+paired peak increases were 8.05 and 9.13 MiB. Two calls can't tell us
+[whether that continues](https://github.com/dmoliveira/scikit-learn-in-rust/issues/314).
+Zero measured growth can mean reuse or a missed short peak. The wide
+timings went both ways; neither extension changed its pickle code.
+
+**Repeat.** Keep both libraries from the first run. Build `fitted_copy`
+at `db571a9` and add `--load-control` to the original comparison command
+with a fresh output path. Run `cargo xtask profile-summary docs/profiles/fitted-load-control.json`
+to check the archive. All 72 fresh workers matched the earlier input,
+saved bytes and predictions before and after the next batch. Worker and
+case order reversed each round. All 504 timed calls are included.
+
 ### What does a validation plan cost during fit?
 
 The [weighted LassoCV worker](benchmarks/examples/validation_plans.rs)

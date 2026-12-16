@@ -27,6 +27,9 @@ struct Args {
     /// Measure pickle.dumps and pickle.loads in separate fresh processes.
     #[arg(long)]
     split_pickle: bool,
+    /// Sample RSS on the first load or after loading and dropping one copy.
+    #[arg(long, conflicts_with = "split_pickle")]
+    load_control: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
@@ -37,6 +40,7 @@ enum Method {
     Pickle,
     Dumps,
     Loads,
+    WarmLoads,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -117,9 +121,15 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
                 let other = loads.call1((&saved,))?;
                 (phase, saved, other)
             }
-            Method::Loads => {
+            Method::Loads | Method::WarmLoads => {
                 let saved = save()?;
-                let (phase, other) = measure(1, job.repeats, || Ok(loads.call1((&saved,))?))?;
+                let load = || Ok(loads.call1((&saved,))?);
+                // Only vary first use before the RSS baseline. Both cases
+                // time repeated calls after the separate memory pass.
+                if matches!(job.method, Method::WarmLoads) {
+                    drop(load()?);
+                }
+                let (phase, other) = measure(1, job.repeats, load)?;
                 (phase, saved, other)
             }
             Method::Deepcopy => {
@@ -177,7 +187,9 @@ fn main() -> Result<()> {
     }
     let mut args = Args::parse();
     args.pairs.extension = Some(args.extension);
-    let methods = if args.split_pickle {
+    let methods = if args.load_control {
+        [Method::Loads, Method::WarmLoads]
+    } else if args.split_pickle {
         [Method::Dumps, Method::Loads]
     } else {
         [Method::Deepcopy, Method::Pickle]
