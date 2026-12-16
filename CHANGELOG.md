@@ -7,8 +7,21 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Route training arguments to a Python `Pipeline` step with
+  `ridge__sample_weight` and choose evaluation weights separately with
+  `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+
 ### Fixed
 
+- Python `Pipeline` exposes the final step's supported responses by name.
+  Scikit-learn scorers can select the right binary probability or margin.
+  Cloning also preserves subclass constructor settings
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Python `RidgeClassifier`, `LogisticRegression` and `accuracy_score`
+  preserve distinct integer labels beyond `2**53`, including comparisons
+  between signed and unsigned arrays.
 - `Lasso` and `ElasticNet`, including joint fits and cross-validation,
   now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
   Reversing every weight leaves predictions unchanged. Python treats a

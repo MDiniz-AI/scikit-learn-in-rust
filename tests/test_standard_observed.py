@@ -141,6 +141,21 @@ def test_reject_before_promotion_or_copy_and_do_not_densify(monkeypatch):
         assert model.transform(x, copy=True).nnz == x.nnz
 
 
+@pytest.mark.parametrize("bad", [[[np.inf, np.nan]], [[np.nan, -np.inf]], [[1., np.inf]]])
+def test_infinity_is_not_a_missing_value_on_either_dense_path(bad):
+    model = rust.StandardScaler(copy=False).fit([[1., 2.], [3., 4.]])
+    for observed in (False, True):
+        if observed:
+            model.partial_fit([[np.nan, 3.]])  # start with per-column counts
+        before = model._model.__reduce__()[1]
+        for call in (model.fit, model.partial_fit, model.transform, model.inverse_transform):
+            values = np.asarray(bad)
+            with pytest.raises(ValueError, match="inf"):
+                call(values)
+            assert_array_equal(values, bad)
+            assert model._model.__reduce__()[1] == before
+
+
 def test_v1_complete_record_still_loads_and_can_switch_to_sparse():
     # #335, before per-feature counts: [[1, 0], [2, 4]].
     raw = bytes.fromhex("a365636f756e7402646d65616ea36176016364696d8102646461746182f93e00"

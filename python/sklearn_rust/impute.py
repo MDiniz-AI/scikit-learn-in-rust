@@ -11,6 +11,16 @@ from .preprocessing import _names
 
 
 class _ImputationNames(_Transformer):
+    _removes_nan = True
+
+    def _input(self, X, width=None):
+        if hasattr(X, "tocsr"):
+            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
+        return _array(self._checked_matrix(X, width))
+
+    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+        return self._fitted().transform(self._input(X, self.n_features_in_))
+
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Name retained values followed by missingness flags in fitted column order."""
         values, flags = self._fitted().output_columns()
@@ -35,10 +45,16 @@ class MissingIndicator(_ImputationNames):
         self.features = features
         self.error_on_new = error_on_new
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        # Both the native and the precomputed paths emit Boolean flags.
+        tags.transformer_tags.preserves_dtype = []
+        return tags
+
     def fit(self, X, y=None):
         if self.features not in ("all", "missing-only"):
             raise ValueError("features must be 'all' or 'missing-only'")
-        x = _array(X)
+        x = self._input(X)
         model = _native.Indicator(x, self.features == "all", self.error_on_new)
         return self._finish(model, x)
 
@@ -95,7 +111,7 @@ class SimpleImputer(_Imputer):
         self.keep_empty_features = keep_empty_features
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._input(X)
         model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator)
         self.statistics_ = np.asarray(model.statistics())
         return self._store(model, x)
@@ -113,7 +129,7 @@ class KNNImputer(_Imputer):
         self.add_indicator = add_indicator
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._input(X)
         k = _integer(self.n_neighbors, "n_neighbors", 1)
         model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator)
         return self._store(model, x)
@@ -139,7 +155,7 @@ class IterativeImputer(_Imputer):
         self.add_indicator, self.keep_empty_features = add_indicator, keep_empty_features
 
     def fit_transform(self, X, y=None):
-        x = _array(X)
+        x = self._input(X)
         k = self.n_nearest_features
         if k is not None:
             k = _integer(k, "n_nearest_features", 1)

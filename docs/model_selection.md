@@ -15,6 +15,11 @@ and the order of the columns in each branch determine the feature order.
 With `full`, earlier integrations are available via `compose::backend`,
 `pipeline::backend` and `model_selection::backend`.
 
+**Which rows count toward a Python pipeline score?** Compare
+[three scores for the same six predictions](research/contracts.md#which-rows-count-toward-the-score).
+`ridge__sample_weight` trains the named step; `score(..., sample_weight=...)`
+chooses how much each prediction counts at evaluation.
+
 **Does a sparse branch make the whole result sparse?** In Python, four
 different IDs give four one-hot columns with four stored entries in 16
 cells. At the default `sparse_threshold=0.3`, `ColumnTransformer` chooses
