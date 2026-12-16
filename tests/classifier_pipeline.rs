@@ -1,31 +1,14 @@
 use sklearn_rust::{
     Labels, Matrix, Result, array,
     linear_model::{LogisticRegression, RidgeClassifier},
-    multiclass::{Classifier, ClassifierModel},
+    multiclass::{Classifier, ClassifierModel, OneVsRestClassifier},
     multioutput::MultiOutputClassifier,
     neighbors::{FittedKNeighborsClassifier, KNeighborsClassifier},
-    pipeline::{ClassifierStep, FitEstimator, FitTransform, Pipeline, Predict, Transform},
+    pipeline::{ClassifierStep, FitEstimator, Pipeline, Predict, Standardize, WithResponses},
     preprocessing::StandardScaler,
     tree::DecisionTreeClassifier,
 };
 use std::{cell::Cell, rc::Rc};
-
-struct Scale;
-struct Scaled(StandardScaler);
-
-impl FitTransform<Matrix> for Scale {
-    type Output = Matrix;
-    type Fitted = Scaled;
-    fn fit(&self, x: &Matrix) -> Result<Scaled> {
-        Ok(Scaled(StandardScaler::fit(x)?))
-    }
-}
-impl Transform<Matrix> for Scaled {
-    type Output = Matrix;
-    fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        self.0.transform(x)
-    }
-}
 
 fn data() -> (Matrix, Labels, Matrix) {
     (
@@ -51,7 +34,7 @@ where
     let scaler = StandardScaler::fit(&x)?;
     let explicit = Classifier::fit(&config, &scaler.transform(&x)?, &y)?;
     let expected = ClassifierModel::predict(&explicit, &scaler.transform(&query)?)?;
-    let pipeline = Pipeline::new(Scale, config).fit(&x, &y)?;
+    let pipeline = Pipeline::new(Standardize, config).fit(&x, &y)?;
     assert_eq!(pipeline.predict(&query)?, expected);
     assert!(pipeline.predict(&Matrix::zeros((2, 3))).is_err());
     Ok(())
@@ -105,7 +88,7 @@ fn hard_prediction_closure_pipeline_nests_in_multioutput_without_thread_bounds()
             fits: Rc::clone(&fit_count),
         })
     };
-    let pipeline = Pipeline::new(Scale, ClassifierStep::new(train));
+    let pipeline = Pipeline::new(Standardize, ClassifierStep::new(train));
     let model = MultiOutputClassifier::new(pipeline).fit(&x, &targets)?;
     assert_eq!(fits.get(), 2);
     let scaler = StandardScaler::fit(&x)?;
@@ -127,7 +110,7 @@ fn hard_prediction_closure_pipeline_nests_in_multioutput_without_thread_bounds()
 #[test]
 fn probabilistic_final_step_does_not_implicitly_advertise_pipeline_probabilities() -> Result<()> {
     let (x, y, query) = data();
-    let pipeline = Pipeline::new(Scale, LogisticRegression::new()).fit(&x, &y)?;
+    let pipeline = Pipeline::new(Standardize, LogisticRegression::new()).fit(&x, &y)?;
     assert!(
         pipeline
             .estimator
@@ -135,5 +118,49 @@ fn probabilistic_final_step_does_not_implicitly_advertise_pipeline_probabilities
             .is_ok()
     );
     assert_labels_only(&pipeline, &query);
+    Ok(())
+}
+
+#[test]
+fn one_vs_rest_uses_training_units_and_signed_margins_only_when_requested() -> Result<()> {
+    let x = array![[8.], [12.]];
+    let y = array![7, 42];
+    let query = array![[9.], [10.], [11.], [22.]];
+    let ridge = || Pipeline::new(Standardize, RidgeClassifier::default());
+    let labels = OneVsRestClassifier::new(ridge()).fit(&x, &y)?;
+    assert!(labels.predict(&query).is_err());
+
+    let model = OneVsRestClassifier::new(WithResponses(ridge())).fit(&x, &y)?;
+    // The two training features become -1 and +1, as do the binary targets.
+    // With alpha=1 the slope is 2/(2+1); allow rounding in the linear solve.
+    let margins = model.decision_function(&query)?;
+    assert_eq!(margins.dim(), (4, 1));
+    for (&score, expected) in margins.iter().zip([-1. / 3., 0., 1. / 3., 4.]) {
+        assert!((score - expected).abs() < 1e-12);
+    }
+    assert_eq!(model.predict(&query)?, array![7, 7, 42, 42]);
+    assert!(model.predict_proba(&query).is_err());
+    assert!(model.decision_function(&Matrix::zeros((1, 2))).is_err());
+    Ok(())
+}
+
+#[test]
+fn probability_only_closure_keeps_the_positive_column_for_each_class() -> Result<()> {
+    let (x, _, query) = data();
+    let y = array![42, 42, 7, 7, 91, 91];
+    let fits = Cell::new(0);
+    let train = |x: &Matrix, y: &Labels| {
+        fits.set(fits.get() + 1);
+        KNeighborsClassifier::new().with_n_neighbors(1).fit(x, y)
+    };
+    let base = WithResponses(Pipeline::new(Standardize, train));
+    let model = OneVsRestClassifier::new(base).fit(&x, &y)?;
+    assert_eq!(fits.get(), 3);
+    assert_eq!(model.classes(), &[7, 42, 91]);
+    assert_eq!(model.predict(&query)?, array![42, 91, 7]);
+    assert_eq!(
+        model.predict_proba(&query)?,
+        array![[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]]
+    );
     Ok(())
 }
