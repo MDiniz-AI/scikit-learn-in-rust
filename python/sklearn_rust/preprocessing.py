@@ -319,7 +319,11 @@ class TargetEncoder(_Transformer):
 
 
 class PolynomialFeatures(_Transformer):
-    """Expand monomials into a NumPy array, or CSR for sparse inputs."""
+    """Expand monomials into a NumPy array, or CSR for sparse inputs.
+
+    Fitting and transforming use a compact plan. Read ``powers_`` only if
+    the dense table of exponents fits in memory.
+    """
     _sparse_input = True
     _params = ("degree", "interaction_only", "include_bias")
 
@@ -336,8 +340,13 @@ class PolynomialFeatures(_Transformer):
             min_deg, max_deg = 0, int(self.degree)
         model = _native.Poly(x, max_deg, min_deg, bool(self.interaction_only), bool(self.include_bias))
         self.n_output_features_ = model.n_features_out()
-        self.powers_ = model.powers()
         return self._store(model, x)
+
+    @property
+    def powers_(self):
+        """Fresh exponents, one row per output and one column per input."""
+        # Degrees fit in intp. Match NumPy's signed counts without a second copy.
+        return self._fitted().powers().view(np.intp)
 
     def transform(self, X):
         return _unpack(self._fitted().transform(_features(X)))
