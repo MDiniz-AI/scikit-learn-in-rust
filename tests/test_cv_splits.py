@@ -204,11 +204,13 @@ def test_rejected_search_refit_preserves_both_results_and_predictions(name):
     x = np.arange(12.)[:, None]
     model = _search(name, RejectFinalFit(), {"alpha": [.1, 1., 10.]}).fit(x, x[:, 0])
     results, params, score = model.cv_results_, model.best_params_, model.best_score_
+    metadata = model.n_splits_, model.best_index_, model.refit_time_
     before = model.predict(x)
     with pytest.raises(ValueError, match="rejected final fit"):
-        model.fit(x, np.tile([-1., 1.], 6))
+        model.set_params(cv=3).fit(x, np.tile([-1., 1.], 6))
     assert model.cv_results_ is results
     assert model.best_params_ == params and model.best_score_ == score
+    assert (model.n_splits_, model.best_index_, model.refit_time_) == metadata
     assert_array_equal(model.predict(x), before)
 
 

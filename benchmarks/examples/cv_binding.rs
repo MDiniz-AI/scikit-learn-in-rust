@@ -78,6 +78,9 @@ struct Trial {
     traversal_bytes: usize,
     outcome: check::Outcome,
     detail: check::Detail,
+    // Earlier frozen workers exposed only the means on the search model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reported_scores_sha256: Option<String>,
 }
 
 fn data(rows: usize, seed: u64) -> (Matrix, Vector) {
@@ -205,6 +208,7 @@ impl<'py> Study<'py> {
             means,
             alpha,
             detail,
+            reported_scores_sha256: None,
         })
     }
 
@@ -241,6 +245,7 @@ impl<'py> Study<'py> {
             means,
             alpha,
             detail,
+            reported_scores_sha256: Some(check::reported_scores(&model, job.folds, alpha)?),
         })
     }
 }
@@ -250,6 +255,7 @@ struct Measurement<'py> {
     means: Vec<f64>,
     alpha: f64,
     detail: check::Detail,
+    reported_scores_sha256: Option<String>,
 }
 
 fn worker(job: Job) -> Result<Trial> {
@@ -290,6 +296,7 @@ fn worker(job: Job) -> Result<Trial> {
                     alpha: result.alpha,
                 },
                 detail: result.detail,
+                reported_scores_sha256: result.reported_scores_sha256,
             })
         },
     )

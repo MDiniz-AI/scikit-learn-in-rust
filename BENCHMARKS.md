@@ -306,6 +306,56 @@ setup, use `--rows 103 --folds 5 --rounds 1 --repeats 1`. The separate
 training rows and leaking a gap or future row. The [binding tests](tests/test_cv_splits.py)
 also compare a 53-row Ridge grid and unseen predictions with scikit-learn.
 
+### What does reporting every fold score cost?
+
+How do we know a search reported the right scores in the right order?
+A different ordering can have the **same mean**. The [search worker](benchmarks/examples/cv_binding/check.rs)
+now reads each candidate across the `split*_test_score` columns after
+timing. The hash of those values must match the separate fold fits,
+including the gapped control. You can also [trace one tied winner](docs/model_selection.md#which-row-won-the-search).
+
+Here both workers already use compact integer folds. The new one adds
+the result table, including parameter masks, ranks and timings. It keeps
+one score per candidate per fold and reuses the two fold timing arrays
+for the next candidate. The score payload for 20 folds and three
+penalties is `20 × 3 × 8 = 480` bytes. RSS measures the entire process.
+
+| Integer CV · raw trials | Whole search ms · compact → with table | Paired ms | Faster pairs | Peak MiB | Extra MiB |
+|---|---:|---:|---:|---:|---:|
+| [2,003 rows · 5 folds](docs/profiles/cv-binding-results-small.json) | 1.2187 → 1.2689 | +0.1008 | 1/4 | 125.47 → 125.76 | 0.73 → 0.75 |
+| [200,003 rows · 20 folds](docs/profiles/cv-binding-results-large.json) | 209.24 → 211.33 | −0.09 | 2/4 | 149.07 → 150.45 | 23.29 → 24.90 |
+
+Across all four split sources, the table cost time in 11/16 small pairs
+and 9/16 large pairs. The small gapped search was slower in all four
+pairs. The large integer search used more peak and extra RSS in three
+of four pairs. The same penalties won and all 1,024 predictions matched
+within each comparison. Holdout R² was `0.97400571` on the small study
+versus `−0.00001042` for the training mean. The larger study reproduced
+the ordinary and gapped scores above.
+
+**Did the memory saving survive the new table?** In a [direct comparison
+with eager folds](docs/profiles/cv-binding-results-combined.json) on
+200,003 rows and 20 folds, the new search reduced peak RSS from 181.35
+to 154.51 MiB and extra RSS from 55.45 to 28.27 MiB. Both fell in all
+four integer pairs. Search time was mixed: 244.40 → 245.90 ms, paired
+median +1.40 ms, two faster pairs. This comparison uses the same inputs
+and alternating order within each round. Don't subtract times from the
+earlier, busier run to estimate the cost of the table.
+
+Use the [same host settings and commands](#what-does-an-integer-cv-search-keep-in-memory),
+keeping the extension from `3517ec9` for both sides. Compare the compact
+worker at `3517ec9` with `c9444b0` (save as `target/cv-results`) using
+`--baseline target/cv-compact`.
+Use four rounds, `--rows 2003 --folds 5 --repeats 7` for the small
+study and `--rows 200003 --folds 20 --repeats 3` for the large one.
+For the direct comparison, use the large settings with `--baseline target/cv-eager`.
+Choose fresh output paths. Expect a new `reported_scores_sha256` in
+search workers alongside the changed wrapper hash.
+
+```sh
+cargo xtask profile-summary docs/profiles/cv-binding-results-small.json docs/profiles/cv-binding-results-large.json docs/profiles/cv-binding-results-combined.json
+```
+
 ### Selection inside each fold
 
 [Read the exercises and results](docs/selection.md#which-rows-should-a-selector-hold-out).

@@ -12,12 +12,22 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust's [`model_selection::k_fold`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-many-indices-does-a-fold-need)
   yields one ordered pair at a time. Clone the iterator to replay the
   remaining folds or skip ahead with `nth`.
+- Python `GridSearchCV` and `RandomizedSearchCV` now show individual
+  fold scores, parameter columns, timings and the [winning row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search)
+  even when `refit=False`.
 
 ### Changed
 
 - Python regression searches with integer `cv` now build indices on
   demand. [Peak search memory fell in eight matched pairs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
   Regenerating indices costs time: three of four 20-fold searches slowed down.
+
+### Fixed
+
+- Python grid search now sorts parameter names before breaking ties.
+  Both searches warn and select the first candidate when every mean
+  score is NaN. Empty grids fail before training
+  ([#299](https://github.com/dmoliveira/scikit-learn-in-rust/issues/299)).
 
 ## 0.1.1 — 2026-12-16
 

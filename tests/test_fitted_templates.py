@@ -38,6 +38,7 @@ def test_search_step_replacements_do_not_train_the_parameter_grid():
     search = rust.GridSearchCV(_pipeline(), {"line": [line]}, cv=3).fit(X, Y)
     assert_array_equal(line.predict(QUERY), before)
     assert search.best_params_["line"] is line
+    assert search.cv_results_["param_line"][0] is line
     assert search.best_estimator_.named_steps["line"] is not line
     expected = _pipeline().set_params(line__alpha=.25).fit(X, Y)
     assert_array_equal(search.predict(QUERY), expected.predict(QUERY))
