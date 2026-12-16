@@ -19,6 +19,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
 
+### Fixed
+
+- `cargo xtask` now checks the active worktree when multiple checkouts
+  share a build directory. A reused executable could previously read the
+  other checkout's proofs and evidence or write release notes there.
+
 ## 0.3.0 — 2026-12-16
 
 You can now pause a training stream, save the fitted model and give it

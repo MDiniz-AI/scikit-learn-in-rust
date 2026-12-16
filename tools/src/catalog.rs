@@ -1,3 +1,4 @@
+use super::root;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
@@ -7,10 +8,6 @@ use std::{
 };
 
 const INDEX: &str = "docs/estimators.json";
-
-fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
-}
 
 #[derive(Deserialize)]
 pub struct Entry {
@@ -22,7 +19,7 @@ pub struct Entry {
 }
 
 pub fn entries() -> Result<Vec<Entry>> {
-    let rows: Vec<Entry> = serde_json::from_slice(&fs::read(root().join(INDEX))?)?;
+    let rows: Vec<Entry> = serde_json::from_slice(&fs::read(root()?.join(INDEX))?)?;
     let valid = |name: &str| {
         !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
     };
@@ -40,7 +37,7 @@ pub fn entries() -> Result<Vec<Entry>> {
 
 pub fn definitions() -> Result<BTreeMap<String, String>> {
     let mut native = BTreeMap::new();
-    collect(&root().join("src"), &mut native)?;
+    collect(&root()?.join("src"), &mut native)?;
     Ok(native)
 }
 
@@ -61,7 +58,7 @@ fn collect(path: &Path, names: &mut BTreeMap<String, String>) -> Result<()> {
                         .next()
                         .unwrap();
                     let file = path
-                        .strip_prefix(root())?
+                        .strip_prefix(root()?)?
                         .to_string_lossy()
                         .replace('\\', "/");
                     names

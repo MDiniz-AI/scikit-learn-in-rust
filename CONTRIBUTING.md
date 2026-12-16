@@ -78,6 +78,9 @@ cargo xtask proofs
 `cargo xtask proofs` runs `lake build` with the project's pinned Lean
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
+Run `cargo xtask` from inside the checkout you want to check. It resolves
+paths from that workspace even if two Git worktrees share a Cargo target
+directory. `cargo test --locked -p xtask` includes a two-checkout test.
 
 `cargo xtask catalog` checks both feature sets by compiling external imports.
 It builds `full` to populate Cargo's offline cache. Use `--write`

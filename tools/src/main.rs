@@ -1,6 +1,11 @@
 //! Native project commands. The library does not depend on this workspace member.
 use anyhow::{Context, Result, bail, ensure};
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::LazyLock,
+};
 
 mod catalog;
 mod chrome;
@@ -48,6 +53,24 @@ Usage: cargo xtask <command>
 
 fn cargo() -> Command {
     Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+}
+
+// Cargo can reuse the same executable across worktrees. A path captured
+// at compile time may still exist and silently check the wrong revision.
+fn root() -> Result<&'static Path> {
+    static ROOT: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        // Honor Cargo's runtime selection, including --manifest-path from
+        // another checkout. A directly invoked binary starts at the caller.
+        let start = env::var_os("CARGO_MANIFEST_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && p.ends_with("tools"))
+            .or_else(|| env::current_dir().ok())?;
+        start
+            .ancestors()
+            .find(|p| p.join("Cargo.toml").is_file() && p.join("tools/Cargo.toml").is_file())
+            .and_then(|p| p.canonicalize().ok())
+    });
+    ROOT.as_deref().context("run xtask from a project checkout")
 }
 
 fn run(command: &mut Command) -> Result<()> {
@@ -127,7 +150,7 @@ fn external(source: &str, full: bool, test: bool) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+    env::set_current_dir(root()?)?;
     fs::create_dir_all("target")?;
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();

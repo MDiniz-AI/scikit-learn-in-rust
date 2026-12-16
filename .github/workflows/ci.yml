@@ -72,7 +72,7 @@ jobs:
       - run: cargo run --locked --example workflow --features full
       - run: cargo xtask catalog
       - run: cargo xtask reliability
-      - run: cargo test --locked -p xtask --bin xtask
+      - run: cargo test --locked -p xtask
       - run: cargo xtask terrain
 
   python:
