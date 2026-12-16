@@ -7,7 +7,7 @@ use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{Phase, builds, measure, measure_passes};
+use sklearn_bench::{Phase, binding, builds, measure, measure_passes};
 use sklearn_rust::{Matrix, Vector};
 use std::{
     collections::BTreeMap,
@@ -16,7 +16,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-mod binding;
 #[path = "cv_binding/check.rs"]
 mod check;
 mod paired;

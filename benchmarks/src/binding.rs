@@ -1,9 +1,9 @@
-//! Import one frozen wrapper in an isolated package. The other Python
-//! sources and the built extension are common to both sides of a pair.
+//! Import an isolated package with either a frozen wrapper or a frozen
+//! extension. Hash the files shared by the two sides of the comparison.
+use crate::{builds::hex, packages};
 use anyhow::{Result, ensure};
 use pyo3::prelude::*;
 use sha2::{Digest, Sha256};
-use sklearn_bench::{builds::hex, packages};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -15,6 +15,23 @@ pub fn with_module<T>(
     wrapper: &[u8],
     run: impl FnOnce(Python<'_>, Bound<'_, PyModule>, String) -> Result<T>,
 ) -> Result<T> {
+    with_package(extension, Some((module, wrapper)), None, run)
+}
+
+pub fn with_extension<T>(
+    extension: &Path,
+    expected_sha256: &str,
+    run: impl FnOnce(Python<'_>, Bound<'_, PyModule>, String) -> Result<T>,
+) -> Result<T> {
+    with_package(extension, None, Some(expected_sha256), run)
+}
+
+fn with_package<T>(
+    extension: &Path,
+    replacement: Option<(&str, &[u8])>,
+    expected_sha256: Option<&str>,
+    run: impl FnOnce(Python<'_>, Bound<'_, PyModule>, String) -> Result<T>,
+) -> Result<T> {
     let root = tempfile::tempdir_in("target")?;
     let package = root.path().canonicalize()?.join("sklearn_rust");
     fs::create_dir(&package)?;
@@ -23,7 +40,9 @@ pub fn with_module<T>(
     sources.sort_by_key(|s| s.file_name());
     for source in sources {
         let name = source.file_name();
-        if !source.path().extension().is_some_and(|ext| ext == "py") || name == module {
+        if !source.path().extension().is_some_and(|ext| ext == "py")
+            || replacement.is_some_and(|(module, _)| name == module)
+        {
             continue;
         }
         let bytes = fs::read(source.path())?;
@@ -31,9 +50,18 @@ pub fn with_module<T>(
         shared.update(&bytes);
         fs::write(package.join(name), bytes)?;
     }
-    fs::write(package.join(module), wrapper)?;
+    if let Some((module, wrapper)) = replacement {
+        fs::write(package.join(module), wrapper)?;
+    }
     let bytes = fs::read(extension)?;
-    shared.update(&bytes);
+    if let Some(expected) = expected_sha256 {
+        ensure!(
+            hex(Sha256::new().chain_update(&bytes)) == expected,
+            "extension changed before import"
+        );
+    } else {
+        shared.update(&bytes);
+    }
     fs::write(
         package.join(if cfg!(windows) {
             "_native.pyd"
