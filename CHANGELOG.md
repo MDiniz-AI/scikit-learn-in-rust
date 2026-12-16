@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
+- Use [dense Rust regression pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-neighbor-gets-closer-after-scaling)
+  inside multioutput regression, voting and stacking. Nearest neighbors,
+  trees and forests work as final steps. Wrap fit closures in `RegressorStep`.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
