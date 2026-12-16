@@ -55,7 +55,7 @@ pub(super) fn append<'a>(
                 writeln!(text, "\n### Repeated loads in one process\n")?;
                 writeln!(
                     text,
-                    "Live RSS is sampled just before dropping each copy. Δ compares post-drop RSS to the previous displayed drop in the same worker, starting before the first load. Values are medians across rounds.\n"
+                    "Live RSS is sampled just before releasing each model or buffer. Δ compares post-drop RSS to the previous displayed drop in the same worker, starting before the first allocation. Values are medians across rounds. Timed calls always load the model.\n"
                 )?;
                 writeln!(
                     text,

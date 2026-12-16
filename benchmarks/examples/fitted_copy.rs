@@ -34,6 +34,10 @@ struct Args {
     /// worker for each listed number of prior drops, e.g. 0,1,128.
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["split_pickle", "load_control"])]
     load_after: Vec<usize>,
+    /// Repeat the untimed prefix with deep copies and two matrix-sized
+    /// buffers. Every worker still profiles and times pickle.loads.
+    #[arg(long, requires = "load_after")]
+    drop_controls: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
@@ -48,10 +52,20 @@ enum Method {
     AfterDrops(usize),
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+enum Prefix {
+    Load,
+    Deepcopy,
+    FixedBuffer,
+    GrowingBuffer,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Job {
     features: usize,
     method: Method,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefix: Option<Prefix>,
     repeats: usize,
 }
 
@@ -81,14 +95,36 @@ struct LoadTrace {
     dropped_mib: Vec<f64>,
 }
 
-fn trace_drops<'py>(
-    py: Python<'py>,
-    n: usize,
-    load: impl Fn() -> Result<Bound<'py, PyAny>>,
-) -> Result<LoadTrace> {
-    // Import in the zero-drop control too. Allocate the trace before
-    // sampling so an expanding log can't look like retained model data.
-    let weakref = py.import("weakref")?.getattr("ref")?;
+// Touch every cell in the same order. Only the initial reservation
+// differs. The growing case follows serde's 1 MiB limit on Vec hints.
+fn buffer_cycle(cells: usize, growing: bool) -> Result<f64> {
+    let capacity = if growing {
+        cells.min((1 << 20) / size_of::<f64>())
+    } else {
+        cells
+    };
+    let mut values = Vec::with_capacity(capacity);
+    for i in 0..cells {
+        values.push(i as f64);
+    }
+    std::hint::black_box(&values);
+    let live = rss_mib()?;
+    drop(values);
+    Ok(live)
+}
+
+fn model_cycle(model: Bound<'_, PyAny>, weakref: &Bound<'_, PyAny>) -> Result<f64> {
+    let weak = weakref.call1((&model,))?;
+    let live = rss_mib()?;
+    drop(model);
+    // Do not force collection or retain a strong reference to the copy.
+    ensure!(weak.call0()?.is_none(), "wrapper still alive after drop");
+    Ok(live)
+}
+
+fn trace_drops(n: usize, cycle: impl Fn() -> Result<f64>) -> Result<LoadTrace> {
+    // Allocate the trace before sampling so an expanding log can't look
+    // like retained model data.
     let buffer = || -> Result<Vec<f64>> {
         let mut v = Vec::new();
         v.try_reserve_exact(n)?;
@@ -99,16 +135,7 @@ fn trace_drops<'py>(
     let mut dropped_mib = buffer()?;
     let start_mib = rss_mib()?;
     for i in 0..n {
-        let model = load()?;
-        let weak = weakref.call1((&model,))?;
-        live_mib[i] = rss_mib()?;
-        drop(model);
-        // Do not force collection or retain a strong reference to the copy.
-        ensure!(
-            weak.call0()?.is_none(),
-            "wrapper still alive after drop {}",
-            i + 1
-        );
+        live_mib[i] = cycle()?;
         dropped_mib[i] = rss_mib()?;
     }
     Ok(LoadTrace {
@@ -182,7 +209,17 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
                     drop(load()?);
                 }
                 if let Method::AfterDrops(n) = job.method {
-                    load_trace = Some(trace_drops(py, n, load)?);
+                    // Include the same import in the zero-drop and buffer controls.
+                    let weakref = py.import("weakref")?.getattr("ref")?;
+                    let cells = job.features * job.features;
+                    load_trace = Some(trace_drops(n, || {
+                        match job.prefix.unwrap_or(Prefix::Load) {
+                            Prefix::Load => model_cycle(load()?, &weakref),
+                            Prefix::Deepcopy => model_cycle(deepcopy.call1((&line,))?, &weakref),
+                            Prefix::FixedBuffer => buffer_cycle(cells, false),
+                            Prefix::GrowingBuffer => buffer_cycle(cells, true),
+                        }
+                    })?);
                 }
                 let (phase, other) = measure(1, job.repeats, load)?;
                 (phase, saved, other)
@@ -209,8 +246,21 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
         let bytes = saved.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes();
         let pickle_sha256 = paired::hex(Sha256::new().chain_update(bytes));
         let batch = (next.into_pyarray(py), z.into_pyarray(py));
+        // Validate the alternate model-producing path outside all measurements.
+        let copied = if matches!(job.prefix, Some(Prefix::Deepcopy)) {
+            let model = deepcopy.call1((&line,))?;
+            ensure!(predictions(&model)? == before_sha256);
+            model.call_method1("partial_fit", batch.clone())?;
+            Some(predictions(&model)?)
+        } else {
+            None
+        };
         other.call_method1("partial_fit", batch.clone())?;
         let after_sha256 = predictions(&other)?;
+        ensure!(
+            copied.is_none_or(|v| v == after_sha256),
+            "deep copy diverged"
+        );
         ensure!(after_sha256 != before_sha256, "ineffective update");
         ensure!(
             predictions(&line)? == before_sha256,
@@ -262,11 +312,27 @@ fn main() -> Result<()> {
     let mut jobs = Vec::new();
     for features in [8, 128, 1024] {
         for &method in &methods {
-            jobs.push(Job {
+            let job = Job {
                 features,
                 method,
+                prefix: None,
                 repeats: args.pairs.repeats.get(),
-            });
+            };
+            if args.drop_controls && !matches!(method, Method::AfterDrops(0)) {
+                for prefix in [
+                    Prefix::Load,
+                    Prefix::Deepcopy,
+                    Prefix::FixedBuffer,
+                    Prefix::GrowingBuffer,
+                ] {
+                    jobs.push(Job {
+                        prefix: Some(prefix),
+                        ..job
+                    });
+                }
+            } else {
+                jobs.push(job);
+            }
         }
     }
     let mut controls = BTreeMap::new();
@@ -292,8 +358,9 @@ fn main() -> Result<()> {
                 *control == t.outcome && *size == t.pickle_bytes,
                 "inputs, predictions or saved state changed"
             );
+            let prefix = job.prefix.map_or_else(String::new, |p| format!(" {p:?}"));
             println!(
-                "{build} round {round}, {} features, {:?}: {:.4} ms ({:.2} MiB peak)",
+                "{build} round {round}, {} features, {:?}{prefix}: {:.4} ms ({:.2} MiB peak)",
                 job.features, job.method, t.copy.median_ms, t.copy.peak_mib
             );
             Ok(())
