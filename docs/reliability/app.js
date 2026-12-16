@@ -62,6 +62,11 @@ function render(row, runs) {
   identity.append(text("h3", row.name), text("div", `${row.module} · ${row.implementation === "core" ? "Rust core" : "FerroLearn"}${row.python ? " · Python binding" : ""}`, "path"));
   head.append(identity, text("span", row.status, `badge ${row.status}`));
   card.append(head);
+  const scopes = text("div", "", "scopes");
+  for (const scope of row.evidence) {
+    scopes.append(text("span", scope, scope === "known difference" ? "difference" : ""));
+  }
+  card.append(scopes);
   const refs = text("div", "", "refs");
   row.source.forEach(path => {
     const label = row.source.length === 1 ? "Source" : path.split("/").at(-1);
@@ -75,10 +80,29 @@ function render(row, runs) {
   if (!refs.childElementCount) refs.append(text("span", "No imported references"));
   card.append(refs);
 
+  for (const item of row.operations || []) {
+    const details = document.createElement("details");
+    const scope = item.case === "pipeline" ? "Pipeline" : `Direct · ${item.case}`;
+    details.append(text("summary", `${scope} · ${item.outcome} · ${item.revision.slice(0, 8)} · ${item.operation}`));
+    for (const [label, value] of [
+      ["Input", item.representation],
+      ["Max absolute difference", `${number(item.observed)} (tolerance ${number(item.tolerance)})`],
+      ["Reference", `scikit-learn ${item.reference_version}`],
+      ["Runtime", item.runtime],
+      ["Recorded", `${item.date} at ${item.revision}`],
+      ["Fixture SHA-256", item.fixture_sha256],
+      ["At this revision", "python benchmarks/operations.py"],
+    ]) details.append(text("p", `${label}: ${value}`, "detail"));
+    if (item.reason) details.append(text("p", item.reason, "detail difference"));
+    details.append(link(item.report, "Inputs and paired responses"));
+    card.append(details);
+  }
   for (const item of row.checks) {
     const details = document.createElement("details");
-    details.append(text("summary", `${item.test} · ${item.status} · ${item.date}`));
+    const scope = item.scope === "pipeline" ? "Pipeline" : "Archived check";
+    details.append(text("summary", `${scope} · ${item.test} · ${item.status} · ${item.date}`));
     for (const [label, value] of [
+      ["Source revision", "Not recorded in this log"],
       ["Test", item.test], ["Version", item.version], ["Training rows", String(item.samples)],
       ["Options", item.options], ["Command", item.command],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
@@ -122,7 +146,7 @@ function render(row, runs) {
       ["Options", item.options],
       ["Rust runtime", item.system],
       ["Reference runtime", item.reference],
-      ...(item.revision ? [["Run at commit", item.revision]] : []),
+      ["Run at commit", item.revision || "Not recorded"],
       ...(item.fetch ? [["Download", item.fetch]] : []),
       ["Reproduce", item.command],
     ];
@@ -150,6 +174,11 @@ fetch("evidence.json").then(response => {
     $(id).textContent = data[key].toLocaleString();
   }
   const modules = [...new Set(data.estimators.map(row => row.module))].sort();
+  $("coverage").textContent = `Operation-scoped paths: ${data.direct_count} directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Older checks without a scope are shown separately.`;
+  const model = new URLSearchParams(location.search).get("model");
+  if (model && data.estimators.some(row => `${row.module}.${row.name}` === model)) {
+    $("search").value = model;
+  }
   for (const module of modules) {
     const option = document.createElement("option");
     option.value = module;
@@ -160,11 +189,14 @@ fetch("evidence.json").then(response => {
   const update = () => {
     const query = $("search").value.trim().toLowerCase();
     const status = $("status").value;
+    const scope = $("scope").value;
     const module = $("module").value;
     const rows = [];
     for (const row of estimators) {
       if ((status && row.status !== status) || (module && row.module !== module)) continue;
-      const modelMatches = `${row.module}.${row.name}`.toLowerCase().includes(query);
+      if (scope && !row.evidence.includes(scope)) continue;
+      const path = `${row.module}.${row.name}`.toLowerCase();
+      const modelMatches = query === model?.toLowerCase() ? path === query : path.includes(query);
       const runs = modelMatches ? row.benchmarks : row.benchmarks.filter(item =>
         `${item.dataset} ${item.case}`.toLowerCase().includes(query));
       if (modelMatches || runs.length) rows.push(render(row, runs));
@@ -172,7 +204,7 @@ fetch("evidence.json").then(response => {
     $("cards").replaceChildren(...rows);
     $("matches").textContent = `${rows.length} of ${data.inventory_count} paths`;
   };
-  ["search", "status", "module"].forEach(id => $(id).addEventListener("input", update));
+  ["search", "status", "module", "scope"].forEach(id => $(id).addEventListener("input", update));
   update();
 }).catch(error => {
   $("matches").textContent = error.message;
