@@ -8,8 +8,10 @@ use std::collections::BTreeMap;
 
 mod categorical;
 mod discrete;
+mod gaussian;
 pub use categorical::{CategoricalModel, CategoricalNB};
 pub use discrete::{BernoulliNB, ComplementNB, DiscreteModel, DiscreteOptions, MultinomialNB};
+pub use gaussian::GaussianBatch;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_bayes as backend;
@@ -194,7 +196,7 @@ impl GaussianNB {
     #[inline]
     fn distance(
         x: ArrayView1<'_, f64>,
-        mean: &Vector,
+        mean: ArrayView1<'_, f64>,
         variance: impl Iterator<Item = f64>,
         constant: Option<&impl Fn(usize) -> bool>,
         mut include_variance: impl FnMut(f64),
@@ -256,7 +258,7 @@ impl GaussianNB {
                 let mut log_var = 0.;
                 let d = Self::distance(
                     x,
-                    g.mean(),
+                    g.mean().view(),
                     g.variances().map(|v| v + epsilon),
                     Some(&constant),
                     |v| log_var += v.ln(),
@@ -340,7 +342,7 @@ impl GaussianNB {
             .try_for_each(|(i, mut scores)| {
                 let row = x.row(i);
                 for (j, (mu, var, base)) in params.iter().enumerate() {
-                    let d = Self::distance(row, mu, var.iter().copied(), constant, |_| {});
+                    let d = Self::distance(row, mu.view(), var.iter().copied(), constant, |_| {});
                     scores[j] = base - 0.5 * d;
                     if !scores[j].is_finite() {
                         return Err("likelihood overflow; scale X");

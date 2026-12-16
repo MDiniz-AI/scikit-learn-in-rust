@@ -2,9 +2,8 @@
 
 import numpy as np
 
-from ._base import _features, _unpack
 from . import _native, metrics
-from ._base import _array, _Classifier, _Estimator
+from ._base import _array, _features, _unpack
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -64,7 +63,7 @@ from .multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClass
 from .multioutput import (
     ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
 )
-from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
+from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
@@ -315,39 +314,3 @@ class RobustScaler(_ScaleFeatures):
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())
-
-
-class GaussianNB(_Classifier, _Estimator):
-    """Gaussian naive Bayes. Supply all classes on the first partial_fit."""
-
-    def fit(self, X, y):
-        return self._start(X, *self._labels(y))
-
-    def _start(self, X, classes, codes):
-        x = _array(X)
-        model = _native.Bayes(x, codes)
-        self.classes_ = classes
-        return self._store(model, x)
-
-    def partial_fit(self, X, y, classes=None):
-        if not hasattr(self, "_model"):
-            if classes is None:
-                raise ValueError("Supply classes for the first batch")
-            labels, _ = self._labels(classes)
-            return self._start(X, labels, self._known_labels(y, labels))
-        if classes is not None and not np.array_equal(np.unique(classes), self.classes_):
-            raise ValueError("Classes cannot change during partial_fit")
-        self._model.update(_array(X), self._known_labels(y, self.classes_))
-        return self
-
-    def predict_proba(self, X):
-        probs = self._fitted().probabilities(_array(X))
-        if probs.shape[1] == self.classes_.size:
-            return probs
-        out = np.zeros((len(probs), self.classes_.size))
-        out[:, self._model.classes()] = probs
-        return out
-
-    def predict(self, X):
-        indices = self.predict_proba(X).argmax(axis=1)
-        return self.classes_[indices]

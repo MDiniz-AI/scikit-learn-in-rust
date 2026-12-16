@@ -20,6 +20,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `DummyRegressor` adds quantiles, fixed constants and `return_std`.
   Both accept sample weights, multiple targets and sparse features
   ([#338](https://github.com/dmoliveira/scikit-learn-in-rust/issues/338)).
+- Python `GaussianNB` accepts `priors`, `var_smoothing` and sample weights.
+  `partial_fit` smooths each incoming batch as in the
+  [reference comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_gaussian_nb.py).
+  Predictions keep a positive variance floor for constant features
+  ([#339](https://github.com/dmoliveira/scikit-learn-in-rust/issues/339)).
 
 ## 0.5.0 — 2026-12-16
 
