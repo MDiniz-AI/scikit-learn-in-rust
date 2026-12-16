@@ -128,6 +128,7 @@ class SGDClassifier(_Online, _Classifier):
         scores = self._fitted().scores(_features(X), False)
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
+    @_Classifier._response_name("predict_proba")
     def _predict_proba(self, X):
         return self._fitted().scores(_features(X), True)
 
@@ -137,6 +138,7 @@ class SGDClassifier(_Online, _Classifier):
             raise AttributeError(f"Probability estimates are not available for loss={self.loss!r}")
         return self._predict_proba
 
+    @_Classifier._response_name("predict_log_proba")
     def _predict_log_proba(self, X):
         with np.errstate(divide="ignore"):
             return np.log(self.predict_proba(X))

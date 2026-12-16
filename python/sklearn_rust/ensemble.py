@@ -444,6 +444,7 @@ class StackingClassifier(_Stacking, _Classifier):
         if final is not None and not hasattr(final, method):
             raise AttributeError(f"The final estimator has no {method}")
 
+        @self._response_name(method)
         def response(X):
             features = self.transform(X)
             return getattr(self.final_estimator_, method)(features)

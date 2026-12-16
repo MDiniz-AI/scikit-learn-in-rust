@@ -60,6 +60,7 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
             raise ValueError("Expected probability to be a boolean")
         return bool(self.probability)
 
+    @_Classifier._response_name("predict_proba")
     def _predict_proba(self, X):
         model = self._fitted()
         return (getattr(self, "_calibrator", None) or model).predict_proba(_array(X))

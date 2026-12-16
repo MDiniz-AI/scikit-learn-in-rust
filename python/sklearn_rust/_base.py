@@ -1,8 +1,9 @@
 """Shared estimator conventions and dense input conversion."""
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
-from numbers import Number
+from numbers import Integral, Number
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
     from sklearn.utils import Tags  # type: ignore[import-untyped]
 
 _E = TypeVar("_E", bound="_Estimator")
+_Response = TypeVar("_Response", bound=Callable[..., Any])
 
 
 def _array(x: ArrayLike) -> NDArray[np.float64]:
@@ -59,6 +61,58 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     if missing and len(weights) > len(classes) - len(missing):
         raise ValueError(f"The classes, {np.asarray(missing).tolist()}, are not in class_weight")
     return factors
+
+
+def _wide_id(value: Any) -> bool:
+    return isinstance(value, Integral) and abs(int(value)) > 2**53
+
+
+def _label_array(y: ArrayLike) -> NDArray[Any]:
+    """Preserve integer keys before splitting, sorting or comparing labels."""
+    labels = np.asarray(y)
+    if labels.ndim == 2 and labels.dtype.kind in "US" and isinstance(y, (list, tuple)):
+        # An unrelated text output must not turn numeric keys into strings.
+        raw = np.asarray(y, dtype=object)
+        text = str if labels.dtype.kind == "U" else bytes
+        if any(not isinstance(v, text) for v in raw.flat):
+            labels = raw
+    if labels.dtype.kind == "f" and labels.itemsize >= 8 and isinstance(y, (list, tuple)) and labels.size:
+        # Even [0, 2**63, 2**63 + 1] infers float64. Recover from the
+        # source, never by casting the rounded result back to integers.
+        if labels.ndim == 1 and all(isinstance(v, Integral) for v in y):
+            labels = np.asarray(y, dtype=object if labels.min() < 0 else np.uint64)
+        elif np.fmax.reduce(labels, axis=None) >= 2**53 or np.fmin.reduce(labels, axis=None) <= -(2**53):
+            raw = np.asarray(y, dtype=object)
+            if any(map(_wide_id, raw.flat)):
+                labels = raw
+    if labels.dtype.kind == "O":
+        # Boxing an existing object array leaves NumPy scalars in place.
+        # Their comparisons can still promote a Python integer to float.
+        numeric = (np.integer, np.floating)
+        if any(isinstance(v, numeric) for v in labels.flat):
+            labels = np.fromiter((v.item() if isinstance(v, numeric) else v for v in labels.flat),
+                                 dtype=object, count=labels.size).reshape(labels.shape)
+    return labels
+
+
+def _valid_label_numbers(labels: NDArray[Any], *, discrete: bool) -> bool:
+    """Check floating labels, including floats boxed alongside wide integer IDs."""
+    if labels.dtype.kind == "f":
+        return bool(np.isfinite(labels).all() and
+                    (not discrete or np.equal(labels, np.floor(labels)).all()))
+    if labels.dtype.kind == "O":
+        return all(v.is_integer() if discrete else np.isfinite(v)
+                   for v in labels.flat if isinstance(v, (float, np.floating)))
+    return True
+
+
+def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Keep comparisons and searches in a common, lossless label order."""
+    if a.dtype.kind == b.dtype.kind:
+        return a, b
+    # A common dtype for signed and unsigned integers can be float64.
+    # Boxing separately preserves the original integers even above 2**53.
+    return a.astype(object, copy=False), b.astype(object, copy=False)
 
 
 def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
@@ -168,12 +222,12 @@ def _stack_names(blocks: list[tuple[str, NDArray[np.object_]]], verbose: Any) ->
     return np.asarray(output, dtype=object)
 
 
-def _fit_transform(step: Any, x: Any, y: Any) -> Any:
+def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     """Keep cross-fitted training values; frozen steps omit the combined call."""
     combined = getattr(step, "fit_transform", None)
     if combined is not None:
-        return combined(x, y)
-    return step.fit(x, y).transform(x)
+        return combined(x, y, **fit_params)
+    return step.fit(x, y, **fit_params).transform(x)
 
 
 def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
@@ -280,6 +334,24 @@ class _Estimator:
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """A new constructor defines the cloneable parameters, unless declared explicitly."""
+        super().__init_subclass__(**kwargs)
+        if "_params" in vars(cls) or "__init__" not in vars(cls):
+            return
+        from inspect import Parameter, signature
+        args = list(signature(vars(cls)["__init__"]).parameters.values())[1:]
+        if any(p.kind in (Parameter.POSITIONAL_ONLY, Parameter.VAR_POSITIONAL) for p in args):
+            return  # Positional forwarding needs an explicit parameter layout.
+        names = tuple(p.name for p in args if p.kind != Parameter.VAR_KEYWORD)
+        if any(p.kind == Parameter.VAR_KEYWORD for p in args):
+            # A forwarding subclass can add a parameter without restating the
+            # parent's entire signature. Never infer keys from fitted state.
+            names += tuple(key for key in cls._params if key not in names)
+        # Keep the published order when the signature merely reorders keys.
+        if set(names) != set(cls._params):
+            cls._params = names
+
     if TYPE_CHECKING:
         # Type-only: a runtime `fit` would make hasattr(est, "fit") true on incomplete subclasses.
         def fit(self: _E, X: Any, y: Any = None, **kwargs: Any) -> _E: ...
@@ -367,13 +439,16 @@ class _Estimator:
     def set_params(self: _E, **params: Any) -> _E:
         if not params:
             return self
+        # Install a replacement list before looking up any named member,
+        # regardless of the order of keys in a search candidate.
+        for key in self._params:
+            if key in params:
+                setattr(self, key, params.pop(key))
         nested: dict[str, dict[str, Any]] = {}
         for key, value in params.items():
             if "__" in key:
                 head, _, rest = key.partition("__")
                 nested.setdefault(head, {})[rest] = value
-            elif key in self._params:
-                setattr(self, key, value)
             elif not self._replace_named(key, value):
                 raise ValueError(f"Unknown parameter: {key}")
         for head, sub_params in nested.items():
@@ -388,10 +463,20 @@ class _Estimator:
             raise _not_fitted()
         return self._model
 
+    @staticmethod
+    def _response_name(name: str) -> Callable[[_Response], _Response]:
+        """Scorers look up a delegated method again by name to select the class column."""
+        def expose(method: _Response) -> _Response:
+            method.__name__ = name
+            return method
+
+        return expose
+
     def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
         """Validate shape and dtype before conversion, retaining sparse storage."""
         x = X if hasattr(X, "tocsr") else np.asarray(X)
-        if np.iscomplexobj(x):
+        if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
+                                  any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
             raise ValueError("Complex data not supported")
         if x.ndim != 2:
             raise ValueError("Reshape your data into a matrix of samples by features")
@@ -418,8 +503,8 @@ class _Estimator:
 
 
 class _Transformer(_Estimator):
-    def fit_transform(self, X: Any, y: Any = None) -> Any:
-        return self.fit(X, y).transform(X)
+    def fit_transform(self, X: Any, y: Any = None, **fit_params: Any) -> Any:
+        return self.fit(X, y, **fit_params).transform(X)
 
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().transform(_array(X))
@@ -440,14 +525,12 @@ class _Classifier(_Estimator):
 
     @staticmethod
     def _labels(y: ArrayLike) -> tuple[NDArray[Any], NDArray[np.uintp]]:
-        labels = np.asarray(y)
+        labels = _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
         if labels.dtype.kind == "c":
             raise ValueError("Complex data not supported")
-        if labels.dtype.kind == "f" and (
-            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
-        ):
+        if not _valid_label_numbers(labels, discrete=True):
             raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)
         return classes, encoded.astype(np.uintp, copy=False)
@@ -465,5 +548,5 @@ class _Classifier(_Estimator):
         classes: NDArray[Any] = getattr(self, "classes_")
         return classes[codes]
 
-    def score(self, X: ArrayLike, y: ArrayLike) -> float:
-        return metrics.accuracy_score(y, self.predict(X))
+    def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        return metrics.accuracy_score(y, self.predict(X), sample_weight=sample_weight)

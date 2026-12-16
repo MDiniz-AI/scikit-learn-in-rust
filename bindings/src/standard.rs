@@ -20,6 +20,15 @@ enum Moments {
     Observed(ObservedStandardScaler),
 }
 
+// Diagnose only a rejected finite-path call. NaNs can be handled by the
+// observed scaler, which also checks the remaining values for infinity.
+fn needs_observed(x: &Matrix) -> Result<bool> {
+    match x.iter().find(|v| !v.is_finite()) {
+        Some(v) if v.is_infinite() => Err("X must not contain infinity"),
+        first => Ok(first.is_some()),
+    }
+}
+
 impl Moments {
     fn mean(&self) -> &Vector {
         match self {
@@ -39,9 +48,7 @@ impl Moments {
         match batch {
             Storage::Sparse(x) => ObservedStandardScaler::fit_sparse(x).map(Self::Observed),
             Storage::Dense(x) => match StandardScaler::fit(x) {
-                Err(_) if x.iter().any(|v| v.is_nan()) => {
-                    ObservedStandardScaler::fit(x).map(Self::Observed)
-                }
+                Err(_) if needs_observed(x)? => ObservedStandardScaler::fit(x).map(Self::Observed),
                 result => result.map(Self::Complete),
             },
         }
@@ -52,7 +59,7 @@ impl Moments {
         // Only scan for missing readings if that path declined the input.
         if let (Self::Complete(fit), Storage::Dense(x)) = (&mut *self, batch) {
             let result = fit.partial_fit(x);
-            if result.is_ok() || !x.iter().any(|v| v.is_nan()) {
+            if result.is_ok() || !needs_observed(x)? {
                 return result;
             }
         }
@@ -78,7 +85,7 @@ impl Moments {
             } else {
                 fit.transform_inplace_with(&mut x, center, scale)
             };
-            if result.is_ok() || !x.iter().any(|v| v.is_nan()) {
+            if result.is_ok() || !needs_observed(&x)? {
                 return result.map(|()| x);
             }
         }
