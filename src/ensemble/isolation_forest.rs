@@ -1,11 +1,13 @@
 //! Isolation by random axis-aligned partitions.
-use super::random_partition::Tree;
-use crate::{Array1, Matrix, Result, Vector, check};
+use super::random_partition::{Tree, check_missing};
+use crate::{Array1, Matrix, Result, Vector};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use statrs::consts::EULER_MASCHERONI;
 
 /// Random isolation trees. `max_samples = None` uses min(256, n).
 /// Scores are negative anomaly scores; smaller values are more anomalous.
+/// A split sends all missing readings together, with direction drawn at fit.
+/// If none were missing, a new NaN follows the larger child (right on a tie).
 #[derive(Clone, Copy, Debug)]
 pub struct IsolationForest {
     pub n_estimators: usize,
@@ -65,7 +67,7 @@ impl IsolationForest {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<FittedIsolationForest> {
-        check(x, x.ncols())?;
+        check_missing(x, x.ncols())?;
         if self.n_estimators == 0 {
             return Err("n_estimators must be positive");
         }
@@ -85,7 +87,10 @@ impl IsolationForest {
             (usize::BITS - (n - 1).leading_zeros()) as usize
         };
         let mut rng = StdRng::seed_from_u64(self.random_state);
-        let mut trees = Vec::with_capacity(self.n_estimators);
+        let mut trees = Vec::new();
+        trees
+            .try_reserve_exact(self.n_estimators)
+            .map_err(|_| "too many trees")?;
         for _ in 0..self.n_estimators {
             let mut rows: Vec<_> = (0..x.nrows()).collect();
             rows.shuffle(&mut rng);
@@ -113,7 +118,7 @@ impl IsolationForest {
 impl FittedIsolationForest {
     /// Negative of 2^(-mean(path length)/c(max_samples)).
     pub fn score_samples(&self, x: &Matrix) -> Result<Vector> {
-        check(x, self.width)?;
+        check_missing(x, self.width)?;
         let normalizer = average_path(self.max_samples);
         Ok(Array1::from_iter((0..x.nrows()).map(|i| {
             let path: f64 = self

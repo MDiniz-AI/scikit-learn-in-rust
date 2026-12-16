@@ -1,5 +1,29 @@
-use crate::Matrix;
+use crate::{Matrix, Result, array_all, check_shape};
 use rand::{Rng, RngCore, rngs::StdRng, seq::SliceRandom};
+
+pub(super) fn check_missing(x: &Matrix, width: usize) -> Result<()> {
+    check_shape(x, width)?;
+    if !array_all(x.view(), |v| !v.is_infinite()) {
+        return Err("X must not contain infinity");
+    }
+    Ok(())
+}
+
+// None means there was no missing reading at this node. In that case
+// only the completed partition tells us which child has more rows.
+struct Cut {
+    feature: usize,
+    threshold: f64,
+    missing_left: Option<bool>,
+}
+
+fn goes_left(v: f64, threshold: f64, missing_left: bool) -> bool {
+    if v.is_nan() {
+        missing_left
+    } else {
+        v <= threshold
+    }
+}
 
 pub(super) enum Node {
     Leaf {
@@ -9,6 +33,7 @@ pub(super) enum Node {
     Split {
         feature: usize,
         threshold: f64,
+        missing_left: bool,
         right: usize,
     },
 }
@@ -37,12 +62,23 @@ impl Tree {
                 return None;
             }
             for &feature in &features {
-                let (min, max) = rows
-                    .iter()
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &i| {
-                        (a.min(x[[i, feature]]), b.max(x[[i, feature]]))
-                    });
-                if min >= max {
+                let mut min = f64::INFINITY;
+                let mut max = f64::NEG_INFINITY;
+                let mut missing = false;
+                for &i in rows {
+                    let value = x[[i, feature]];
+                    min = min.min(value);
+                    max = max.max(value);
+                    missing |= value.is_nan();
+                }
+                // All missing, or constant with no missing observations.
+                if min > max || (min == max && !missing) {
+                    continue;
+                }
+                let missing_left = missing.then(|| rng.random());
+                // With one observed value, only a right-going NaN can
+                // create two nonempty children at this threshold.
+                if min == max && missing_left == Some(true) {
                     continue;
                 }
                 let u: f64 = rng.random();
@@ -51,7 +87,11 @@ impl Tree {
                 if threshold >= max || threshold < min || !threshold.is_finite() {
                     threshold = min;
                 }
-                return Some((feature, threshold));
+                return Some(Cut {
+                    feature,
+                    threshold,
+                    missing_left,
+                });
             }
             None
         })
@@ -93,7 +133,11 @@ impl Tree {
                 // NaNs always route right. Without one we need a value
                 // strictly above the cut, even after rounding.
                 if min <= threshold && (threshold < max || missing) {
-                    return Some((feature, threshold.min(f64::MAX)));
+                    return Some(Cut {
+                        feature,
+                        threshold: threshold.min(f64::MAX),
+                        missing_left: Some(false),
+                    });
                 }
             }
             None
@@ -106,7 +150,7 @@ impl Tree {
     fn build(
         x: &Matrix,
         mut rows: Vec<usize>,
-        mut choose: impl FnMut(&[usize], usize) -> Option<(usize, f64)>,
+        mut choose: impl FnMut(&[usize], usize) -> Option<Cut>,
     ) -> Self {
         let mut nodes = Vec::new();
         let mut leaves = 0;
@@ -120,12 +164,17 @@ impl Tree {
                 };
                 *right = index;
             }
-            if let Some((feature, threshold)) = choose(rows, depth) {
+            if let Some(Cut {
+                feature,
+                threshold,
+                missing_left,
+            }) = choose(rows, depth)
+            {
                 scratch.clear();
                 let mut mid = 0;
                 for i in 0..rows.len() {
                     let row = rows[i];
-                    if x[[row, feature]] <= threshold {
+                    if goes_left(x[[row, feature]], threshold, missing_left.unwrap_or(false)) {
                         rows[mid] = row;
                         mid += 1;
                     } else {
@@ -138,6 +187,7 @@ impl Tree {
                 nodes.push(Node::Split {
                     feature,
                     threshold,
+                    missing_left: missing_left.unwrap_or(left.len() > right.len()),
                     right: 0,
                 });
                 pending.push((right, depth + 1, Some(index)));
@@ -175,9 +225,10 @@ impl Tree {
                 Node::Split {
                     feature,
                     threshold,
+                    missing_left,
                     right,
                 } => {
-                    index = if x[[row, feature]] <= threshold {
+                    index = if goes_left(x[[row, feature]], threshold, missing_left) {
                         index + 1
                     } else {
                         right

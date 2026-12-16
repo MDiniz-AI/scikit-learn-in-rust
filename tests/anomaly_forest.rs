@@ -21,6 +21,63 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
 }
 
 #[test]
+fn a_new_missing_reading_follows_the_larger_isolation_child() -> Result<()> {
+    let config = IsolationForest::new().with_n_estimators(1);
+    let na = f64::NAN;
+    // The all-missing feature must never win a split, even if a query
+    // supplies a measurement for it.
+    let q = array![[0., na], [1., na], [na, 12.]];
+    for (minority, majority) in [(0, 1), (1, 0)] {
+        let x = array![
+            [minority as f64, na],
+            [majority as f64, na],
+            [majority as f64, na],
+            [majority as f64, na]
+        ];
+        let scores = config.fit(&x)?.score_samples(&q)?;
+        assert!(scores[minority] < scores[majority]);
+        assert_eq!(scores[2], scores[majority]);
+    }
+    let constant = config.fit(&Matrix::from_elem((4, 2), na))?;
+    assert_eq!(constant.score_samples(&q)?, array![-0.5, -0.5, -0.5]);
+    assert!(config.fit(&array![[na], [f64::INFINITY]]).is_err());
+    assert!(
+        constant
+            .score_samples(&array![[na, f64::NEG_INFINITY]])
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_missing_reading_can_be_isolated_from_identical_observations() -> Result<()> {
+    let na = f64::NAN;
+    let x = array![[na], [0.], [0.], [0.]];
+    let q = array![[na], [0.], [na]];
+    let mut split = false;
+    let mut unsplit = false;
+    for seed in 0..32 {
+        let config = IsolationForest::new()
+            .with_n_estimators(1)
+            .with_random_state(seed);
+        let scores = config.fit(&x)?.score_samples(&q)?;
+        assert_eq!(scores, config.fit(&x)?.score_samples(&q)?);
+        assert_eq!(scores[0], scores[2]);
+        if scores[0] == scores[1] {
+            assert_eq!(scores[0], -0.5);
+            unsplit = true;
+        } else {
+            assert!(scores[0] < scores[1]);
+            split = true;
+        }
+    }
+    // A right-going missing value isolates itself; the other choice
+    // would leave a child empty, so that tree keeps one leaf.
+    assert!(split && unsplit);
+    Ok(())
+}
+
+#[test]
 fn ranking_seeded_subsampling_and_thresholds() -> Result<()> {
     let x = Matrix::from_shape_fn((101, 2), |(i, j)| {
         if i == 100 {
