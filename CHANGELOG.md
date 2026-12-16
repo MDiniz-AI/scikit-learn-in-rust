@@ -54,6 +54,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
   [fitted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#how-many-coordinates-should-a-worker-return)
   and feature names through `deepcopy`, pickle and joblib.
+- `RBFSampler`, `SkewedChi2Sampler`, `PolynomialCountSketch` and
+  `KernelCenterer` now preserve sampled features and
+  [training means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#where-is-zero-for-a-new-query)
+  across Python copies and worker restarts ([#400](https://github.com/dmoliveira/scikit-learn-in-rust/issues/400)).
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.

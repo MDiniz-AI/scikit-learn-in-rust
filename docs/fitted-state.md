@@ -91,6 +91,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
 - `KernelPCA`, `Nystroem` and `SparsePCA` keep their
   [fitted coordinates and names](#how-many-coordinates-should-a-worker-return).
+- `RBFSampler`, `SkewedChi2Sampler` and `PolynomialCountSketch` keep
+  their sampled columns. `KernelCenterer` keeps the
+  [training center](#where-is-zero-for-a-new-query).
 - `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
   can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
   `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
@@ -298,6 +301,40 @@ eigenvalues can give different bases for the same subspace on a fresh fit.
 On a larger holdout, `cargo xtask reference projection_restart_reference`
 checks all 97 sampled row IDs and projects 521 new rows. The centered RBF
 case checks the learned inverse too.
+
+## Where is zero for a new query?
+
+Train on `1` and `3`. Their mean is `2`. A query at `4` is two units
+above that center, even if it arrives alone. Its centered dot products
+with the training points are `2 × (−1)` and `2 × 1`.
+
+```python
+import pickle
+from sklearn_rust import KernelCenterer
+
+model = KernelCenterer().fit([[1., 3.], [3., 9.]])
+worker = pickle.loads(pickle.dumps(model))
+print(worker.transform([[4., 12.]]))  # [[-2.  2.]]
+```
+
+The worker receives the two training column means `[2, 6]`. Subtract
+them from `[4, 12]`, then subtract the query row mean `8` and add the
+training grand mean `4`. The [Lean proof](../proofs/Baselines.lean)
+`centered_cross_kernel` shows why this gives the centered dot product
+for each coordinate, without storing the training rows.
+
+For random features, the worker needs the sampled weights and offsets
+or the sketch's bucket and sign for each coordinate. A zero in a sparse
+row still contributes `log(skewedness)` to a skewed chi-square map.
+The [worker test](../tests/test_kernel_map_state.py) includes a completely
+empty row and checks that changing the seed affects only the next fit.
+
+Run `cargo xtask reference kernel_restart_reference` for a larger check.
+Three maps project 521 sparse queries into 97 columns each. The centerer
+returns one column for each of the 257 training points. The
+[comparison](../benchmarks/tests/kernel_restart_reference.rs) requires
+identical output after reloading and checks all 285,508 entries against
+independent dense scikit-learn transforms within `1e-10`.
 
 ## Can identical dictionaries learn differently?
 
