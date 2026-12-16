@@ -9,6 +9,22 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
+        from hashlib import sha256
+        from forest_gap import housing
+        raw = np.arange(108_000, dtype="<f8")
+        report = dict(split_sha256=sha256(raw).hexdigest())
+        x, y, q, truth = housing(raw.tobytes(), report)
+        self.assertEqual((x[-1, -1], y[0], q[0, 0], truth[0]), (79999, 80000, 90000, 106000))
+        raw[90000] = np.nextafter(raw[90000], np.inf)
+        with self.assertRaisesRegex(ValueError, "recorded split"):
+            housing(raw.tobytes(), report)
+        with self.assertRaisesRegex(ValueError, "length"):
+            housing(raw[:-1].tobytes())
+        raw[0] = np.nan
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            housing(raw.tobytes())
+
     def test_linux_query_tail_reproduces_the_failed_buffer_before_correction(self):
         draws = np.random.default_rng(42).standard_normal(NORMAL_COUNT)
         match_normal_tail(draws)  # start at the archived values on either host

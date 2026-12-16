@@ -64,7 +64,8 @@ jobs:
         run: |
           benchmarks/.venv/bin/python benchmarks/workload_curve.py linear --rounds 10 --balanced \
             --match docs/research/linear-curve-aa2865e.jsonl --output target/curves/linear.jsonl
-          benchmarks/.venv/bin/python benchmarks/forest_gap.py > target/curves/forest.json
+          benchmarks/.venv/bin/python benchmarks/forest_gap.py \
+            --save-split target/curves/forest.f64le > target/curves/forest.json
       - name: Check neighbors against a full sort
         run: |
           target/release/sklearn-bench profile-neighbors > target/curves/probes.txt

@@ -317,6 +317,30 @@ votes differ; using the same Rust counts leaves one, using the same
 Python counts leaves five. The effect of matching draws depends on
 which draws are shared.
 
+### Did the two machines grow trees on the same houses?
+
+Check `split_sha256` **before** comparing the forest reports. The Rust
+[housing generator](../../benchmarks/src/data.rs) uses logarithms, cosines
+and sines. The same seeds on Ubuntu and macOS in [the two-host run](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49919930612)
+gave different hashes (`03a6691f…` and `4605477e…`). The 31 timed inputs
+matched; this separate, untimed control did not. Interpret its eight seeds
+and shared-bootstrap comparison within each split.
+
+New workflow artifacts include `forest.f64le` beside `forest.json`.
+These 108,000 little-endian doubles are the training matrix, targets, test
+matrix and test targets, in that order. To hold the data fixed, copy both
+files from one host to the other and rerun the comparison there:
+
+```sh
+python benchmarks/forest_gap.py --save-split target/forest.f64le > target/forest.json
+# On the second host, using the copied pair:
+python benchmarks/forest_gap.py --replay-split target/forest.f64le --match target/forest.json
+```
+
+To check a new host's generator against the original M5 run, use
+`--match docs/research/forest-gap-aa2865e.json` alone. A different split
+stops the comparison before fitting. `--match` checks inputs, not scores.
+
 ## Reproduce
 
 Use a Python 3.12 environment at `benchmarks/.venv` and the dataset
