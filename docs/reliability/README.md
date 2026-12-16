@@ -2,7 +2,14 @@
 
 ## Can I rely on this operation?
 
-Open [RidgeClassifier](./?model=linear_model.RidgeClassifier). The earlier
+[Options and formats](../coverage.md) ·
+[Sample weights](../sample-weights.md) ·
+[Performance and quality controls](../benchmarks/README.md) ·
+[Forecast replication](../streams/replication.md)
+
+Open [RidgeClassifier](./?model=linear_model.RidgeClassifier) or the
+[weighted comparison](./?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d).
+The earlier
 [pipeline result](runs/classifier-pipeline-2026-12-16.txt) checked final class
 spaces and labels after variance filtering, separately for each output.
 It did not check the individual estimator's scores. In the new
@@ -33,7 +40,23 @@ they are not counted again as direct evidence. A link, a Python export,
 a theorem, a timed benchmark and a successful numerical comparison measure
 different things. Every result here is historical, including after a rebuild.
 
-Run from that checkout with CPython 3.12 and a Rust compiler:
+The [second archive](runs/operations-d5a4ec1.json), revision
+`d5a4ec1ab57f975635ae519a71b9c8d58b39be4a`, repeats those 33 comparisons
+and adds eight RidgeClassifier fits as one weight experiment. It labels
+all 447 outputs and checks CSR row boundaries, stored column indices and
+feature names for TF-IDF and one-hot encoding. A blank
+document and a document containing only unseen words give repeated offsets
+`[0, 2, 2, 2]`. MiniBatchKMeans is now reloaded before its weighted
+second step. The probability discrepancy remains. Repeating a fixture
+at a second revision does not double the number of covered estimators.
+
+**Why keep the revision?** At `6f041fc` the two valid encoder fixtures
+stopped at `get_feature_names_out`: the method did not yet exist. The
+other 32 comparisons ran. With [fitted names](https://github.com/dmoliveira/scikit-learn-in-rust/pull/394)
+at `d5a4ec1`, all 50 numeric encoder entries matched exactly, including
+offsets when a row has no known categories.
+
+Run from that second checkout with CPython 3.12 and a Rust compiler:
 
 ```sh
 cargo test --locked --test ridge
@@ -41,6 +64,7 @@ cargo xtask reference ridge_classifier_reference
 cargo xtask reference multi_reference
 # In a virtual environment with the benchmark pins installed:
 python -m pip install -r benchmarks/requirements.txt
+python benchmarks/operations.py --fixture 55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d
 RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/operations.py
 ```
 
@@ -55,14 +79,17 @@ are integer-valued and all tolerances are below one. For invalid input,
 `1` means the expected `ValueError`; the reference must reject. The validator
 recomputes both the digest and maximum absolute error. An unexplained
 excess is a failure. An explained excess is a **known difference**, not a pass.
+Format 2 requires distinct output labels and supports the single-fixture
+command. The viewer verifies the archived file's SHA-256 against the index
+before showing values. A missing or changed revision cannot satisfy a link.
 
 Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
 uses word unigrams and compares vocabulary before weights. SVD compares
 Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
 tolerance allows different L-BFGS stopping paths; ridge and projection
 tolerances allow small floating-point roundoff. Target means cross-fit three
-ordered folds. Mini-batch centers start fixed, with reassignment disabled;
-the second weighted batch tests continuation in memory only. With all rows
+ordered folds. Mini-batch centers start fixed, with reassignment disabled.
+See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
