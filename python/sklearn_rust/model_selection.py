@@ -48,20 +48,12 @@ def _kfold_splits(n, cv, y=None, stratified=False):
         raise ValueError(
             f"Cannot have number of splits n_splits={k} greater than the number of samples: n_samples={n}."
         )
-    all_idx = np.arange(n)
     if stratified and y is not None and _class_target(y):
+        all_idx = np.arange(n)
         folds = _stratified_test_folds(np.asarray(y).ravel(), k)
         return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
-    fold_sizes = np.full(k, n // k, dtype=np.intp)
-    fold_sizes[:n % k] += 1
-    current = 0
-    splits = []
-    for size in fold_sizes:
-        test = all_idx[current:current + size]
-        train = np.concatenate([all_idx[:current], all_idx[current + size:]])
-        splits.append((train, test))
-        current += size
-    return splits
+    # Each candidate gets a new traversal; no training arrays live in the plan.
+    return _native.PlainFolds(n, k)
 
 
 def _split_source(cv, x, y, groups):

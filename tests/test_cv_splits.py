@@ -98,6 +98,40 @@ def test_plain_splits_match_kfold(n, k):
     _assert_same_splits(_kfold_splits(n, k, y=continuous, stratified=True), expected)
 
 
+def test_integer_plan_can_replay_without_sharing_mutable_indices():
+    plan = _kfold_splits(11, np.int64(3))
+    expected = list(ref.KFold(3).split(np.zeros(11)))
+    first = iter(plan)
+    train, test = next(first)
+    assert train.dtype == test.dtype == np.intp
+    train.fill(0)
+    test.fill(0)
+    _assert_same_splits(plan, expected)
+    _assert_same_splits(list(first), expected[1:])
+    _assert_same_splits([plan[-1]], expected[-1:])
+    with pytest.raises(IndexError):
+        plan[len(plan)]
+    with pytest.raises(IndexError):
+        plan[-len(plan) - 1]
+
+
+@pytest.mark.parametrize("gapped", [False, True])
+def test_ridge_search_unequal_folds_and_gaps_against_independent_grid(gapped):
+    rng = np.random.default_rng(227)
+    x = rng.normal(size=(53, 4))
+    y = 2. + 3. * x[:, 0] - x[:, 2] + rng.normal(size=len(x))
+    query = rng.normal(size=(11, 4))
+    split = ref.TimeSeriesSplit(5, gap=3) if gapped else ref.KFold(5)
+    grid = {"alpha": [.1, 1., 100.]}
+    reference = ref.GridSearchCV(Ridge(), grid, cv=split).fit(x, y)
+    for cv in [split.split(x), list(split.split(x)), split if gapped else 5]:
+        actual = rust.GridSearchCV(rust.Ridge(), grid, cv=cv).fit(x, y)
+        assert actual.best_params_ == reference.best_params_
+        assert_allclose(actual.cv_results_["mean_test_score"], reference.cv_results_["mean_test_score"],
+                        atol=1e-12, rtol=0)
+        assert_allclose(actual.predict(query), reference.predict(query), atol=1e-12, rtol=0)
+
+
 def test_grid_search_scores_match_stratified_folds():
     rng = np.random.RandomState(0)
     x = rng.normal(size=(30, 2))

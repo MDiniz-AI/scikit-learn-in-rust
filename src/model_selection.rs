@@ -37,6 +37,83 @@ pub struct Split {
     pub test: Vec<usize>,
 }
 
+/// Iterate over unshuffled K-fold splits in input order.
+///
+/// The first `rows % count` validation blocks get one extra row. The
+/// iterator itself uses constant space. Each yielded [`Split`] owns
+/// `rows` indices; consume it before requesting the next to bound memory.
+/// Cloning the iterator replays the remaining folds without copying rows.
+///
+/// ```
+/// use sklearn_rust::model_selection::k_fold;
+/// let mut folds = k_fold(7, 3).unwrap();
+/// assert_eq!(folds.next().unwrap().test, [0, 1, 2]);
+/// let middle = folds.next().unwrap();
+/// assert_eq!(middle.test, [3, 4]);
+/// assert_eq!(middle.train, [0, 1, 2, 5, 6]);
+/// ```
+pub fn k_fold(
+    rows: usize,
+    count: usize,
+) -> Result<impl ExactSizeIterator<Item = Split> + DoubleEndedIterator + Clone> {
+    crate::check_folds(rows, count)?;
+    if rows > isize::MAX as usize / size_of::<usize>() {
+        return Err("fold index storage would overflow");
+    }
+    Ok(BlockSplits {
+        rows,
+        count,
+        remaining: 0..count,
+    })
+}
+
+// Skip fold numbers before constructing arrays. A mapped range's default
+// nth() would still allocate and discard every preceding split.
+#[derive(Clone)]
+struct BlockSplits {
+    rows: usize,
+    count: usize,
+    remaining: Range<usize>,
+}
+
+impl BlockSplits {
+    fn split(&self, fold: usize) -> Split {
+        let test = crate::validation_range(self.rows, self.count, fold);
+        Split {
+            train: (0..test.start).chain(test.end..self.rows).collect(),
+            test: test.collect(),
+        }
+    }
+}
+
+impl Iterator for BlockSplits {
+    type Item = Split;
+
+    fn next(&mut self) -> Option<Split> {
+        self.nth(0)
+    }
+
+    fn nth(&mut self, n: usize) -> Option<Split> {
+        self.remaining.nth(n).map(|f| self.split(f))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.remaining.size_hint()
+    }
+}
+
+impl ExactSizeIterator for BlockSplits {}
+
+impl DoubleEndedIterator for BlockSplits {
+    fn next_back(&mut self) -> Option<Split> {
+        self.nth_back(0)
+    }
+
+    fn nth_back(&mut self, n: usize) -> Option<Split> {
+        self.remaining.nth_back(n).map(|f| self.split(f))
+    }
+}
+
 fn from_test_folds(n: usize, folds: Vec<Vec<usize>>) -> Vec<Split> {
     folds
         .into_iter()
