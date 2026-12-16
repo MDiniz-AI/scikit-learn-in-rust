@@ -1,5 +1,7 @@
 """Feature-wise transforms with Rust fitting and inference."""
 import numbers
+from collections.abc import Iterable, Mapping, Set
+
 import numpy as np
 
 from . import _native
@@ -345,8 +347,19 @@ class PolynomialFeatures(_Transformer):
 
 def _to_seq_list(y):
     arr = np.asarray(y)
+    # NumPy wraps a generator in a scalar object array. Consume only such
+    # sources, leaving arrays and objects with an array protocol intact.
+    if (arr.ndim == 0 and arr.dtype.kind == "O" and arr.item() is y
+            and isinstance(y, Iterable) and not isinstance(y, (Mapping, Set))):
+        y = list(y)
+        arr = np.asarray(y)
     if arr.ndim != 1:
         raise ValueError("Expected 1D array")
+    # NumPy may promote a sequence of signed and unsigned integers to f64.
+    # Recover from the original values before adjacent large IDs can alias.
+    if (arr.dtype.kind == "f" and isinstance(y, (list, tuple)) and len(y)
+            and all(isinstance(v, numbers.Integral) for v in y)):
+        arr = np.asarray(y, dtype=object if arr.min() < 0 else np.uint64)
     return arr.tolist(), arr.dtype
 
 
@@ -362,21 +375,26 @@ def _to_table_list(X):
 
 
 class LabelEncoder(_Transformer):
-    """Encode target labels with value between 0 and n_classes-1."""
-    def fit(self, y):
+    """Encode one-dimensional targets, including single-pass iterators."""
+
+    def _fit(self, y, transform):
         seq, dtype = _to_seq_list(y)
-        model = _native.LabelEnc(seq)
-        self._dtype = dtype
+        model, codes = _native.LabelEnc.fit(seq, transform)
         self.classes_ = np.asarray(model.classes(), dtype=dtype)
+        self._dtype = dtype
         self._model = model
+        return None if codes is None else codes.view(np.intp)
+
+    def fit(self, y):
+        self._fit(y, False)
         return self
 
     def transform(self, y):
         seq, _ = _to_seq_list(y)
-        return self._fitted().transform(seq).astype(np.intp)
+        return self._fitted().transform(seq).view(np.intp)
 
     def fit_transform(self, y):
-        return self.fit(y).transform(y)
+        return self._fit(y, True)
 
     def inverse_transform(self, y):
         codes = np.asarray(y, dtype=np.uintp)
@@ -385,7 +403,7 @@ class LabelEncoder(_Transformer):
 
 
 class LabelBinarizer(_Transformer):
-    """Binarize labels in a one-vs-all fashion."""
+    """Binarize one-dimensional targets, including single-pass iterators."""
     _params = ("neg_label", "pos_label", "sparse_output")
 
     def __init__(self, *, neg_label=0, pos_label=1, sparse_output=False):
@@ -393,13 +411,18 @@ class LabelBinarizer(_Transformer):
         self.pos_label = pos_label
         self.sparse_output = sparse_output
 
-    def fit(self, y):
+    def _fit(self, y, sparse):
         seq, dtype = _to_seq_list(y)
-        model = _native.LabelBin(seq, float(self.neg_label), float(self.pos_label))
-        self.classes_ = np.asarray(model.classes(), dtype=dtype if dtype.kind in "iuSU" else None)
+        model, output = _native.LabelBin.fit(seq, float(self.neg_label), float(self.pos_label), sparse)
+        z = _unpack(output)
+        self.classes_ = np.asarray(model.classes(), dtype=dtype)
         self.y_type_ = "binary" if len(self.classes_) <= 2 else "multiclass"
         self.sparse_input_ = False
         self._model = model
+        return z
+
+    def fit(self, y):
+        self._fit(y, None)
         return self
 
     def transform(self, y):
@@ -407,7 +430,7 @@ class LabelBinarizer(_Transformer):
         return _unpack(self._fitted().transform(seq, bool(self.sparse_output)))
 
     def fit_transform(self, y):
-        return self.fit(y).transform(y)
+        return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, Y, threshold=None):
         """Decode dense or sparse scores, counting absent entries as zero."""

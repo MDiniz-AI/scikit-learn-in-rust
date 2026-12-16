@@ -71,6 +71,18 @@ fn wide_sparse_label_inverse_needs_only_the_stored_columns() -> Result<()> {
 }
 
 #[test]
+fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
+    let enc = LabelEncoder::<usize>::fit(&[])?;
+    assert!(enc.classes().is_empty());
+    assert!(enc.inverse_transform(&enc.transform(&[])?)?.is_empty());
+    assert!(enc.transform(&[0]).is_err());
+    assert!(enc.inverse_transform(&array![0]).is_err());
+    assert!(LabelBinarizer::<usize>::fit(&[]).is_err());
+    assert!(MultiLabelBinarizer::<usize>::fit(&[vec![]]).is_err());
+    Ok(())
+}
+
+#[test]
 fn multilabel_sparse_roundtrip_preserves_empty_rows_and_set_semantics() -> Result<()> {
     let train = vec![vec!["sun", "wind"], vec!["rain"], vec![]];
     let model = MultiLabelBinarizer::fit(&train)?;
