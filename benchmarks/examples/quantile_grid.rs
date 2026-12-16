@@ -87,11 +87,39 @@ fn worker(job: Job) -> Result<Trial> {
     let levels = model.quantiles();
     ensure!(levels.dim() == (job.landmarks, COLUMNS));
     ensure!(back.dim() == q.dim() && z.dim() == q.dim());
+    // Normal tails clip in two units: 1e-7 of a reading on the way in
+    // and 1e-7 of a rank on the way back. Convert that rank distance to
+    // reading units using the first and last fitted intervals separately.
+    let last = job.landmarks - 1;
+    let edges = levels
+        .columns()
+        .into_iter()
+        .map(|col| {
+            let width = |gap: f64| {
+                if job.normal {
+                    1e-7 * (gap * last as f64).max(1.)
+                } else {
+                    0.
+                }
+            };
+            (
+                col[0],
+                col[last],
+                width(col[1] - col[0]),
+                width(col[last] - col[last - 1]),
+            )
+        })
+        .collect::<Vec<_>>();
     for ((i, j), &v) in q.indexed_iter() {
-        // The inverse can recover only the observed range. The normal
-        // mapping clips tails within 1e-7 of each endpoint.
-        let expected = v.clamp(levels[[0, j]], levels[[job.landmarks - 1, j]]);
-        let tolerance = if job.normal { 2e-7 } else { 1e-12 };
+        let (lo, hi, lower, upper) = edges[j];
+        let expected = if v - lo < lower {
+            lo
+        } else if hi - v < upper {
+            hi
+        } else {
+            v
+        };
+        let tolerance = if job.normal { 1e-9 } else { 1e-12 };
         ensure!(
             (back[[i, j]] - expected).abs() <= tolerance,
             "query {i}, feature {j}: {} vs {expected}",
@@ -130,7 +158,8 @@ fn main() -> Result<()> {
     let mut controls = BTreeMap::new();
     args.pairs.run(
         &jobs,
-        serde_json::json!({"seeds":[TRAIN, TEST], "training_rows":SAMPLES, "columns":COLUMNS, "system":system()?}),
+        serde_json::json!({"seeds":[TRAIN, TEST], "training_rows":SAMPLES, "holdout":args.rows,
+                           "columns":COLUMNS, "system":system()?}),
         |build, round, job, trial: &Trial| {
             let hashes = (trial.inputs_sha256.clone(), trial.results_sha256.clone());
             let case = (job.landmarks, job.normal);
