@@ -81,6 +81,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `RidgeClassifier` and `RidgeClassifierCV` now reject complex
   inputs before casting, warn on single-column targets and accept
   [scalar sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_ridge.py).
+- The evidence guide on GitHub now opens the
+  [interactive results](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier)
+  with the example's settings selected
+  ([#408](https://github.com/dmoliveira/scikit-learn-in-rust/issues/408)).
 - Python `QuantileTransformer` and `PowerTransformer` now keep their
   [fitted mappings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-rank-does-a-tie-get)
   through `deepcopy`, pickle and joblib, including inverse transforms.
