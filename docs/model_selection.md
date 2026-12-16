@@ -115,6 +115,41 @@ Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does
 Which grows with the number of folds: bytes held by the plan, bytes
 generated in one traversal, or both?
 
+## Which row won the search?
+
+Python's `GridSearchCV` sorts parameter **names** within each dictionary
+but keeps the supplied order of the **values**. For example, write
+`fit_intercept` first and `alpha` second. With `[True, False]` and
+`[0.1, 1]`, respectively, the grid still visits the following rows.
+Give one point to a model that uses an intercept at `alpha=1` or omits
+it at `alpha=0.1`. This artificial score makes the tie easy to see.
+
+| Row | `alpha` | `fit_intercept` | Mean score | Rank |
+|---:|---:|---|---:|---:|
+| 0 | 0.1 | True | 0 | 3 |
+| 1 | 0.1 | False | 1 | 1 |
+| 2 | 1 | True | 1 | 1 |
+| 3 | 1 | False | 0 | 3 |
+
+Row **1** wins, because it's the first row with rank 1. Enumerating
+the keys in insertion order would swap rows 1 and 2 and refit a
+different model. `RandomizedSearchCV` instead reports rows in draw
+order. For either search, check `cv_results_["params"][best_index_]`
+against `best_params_`.
+
+Read across `split0_test_score` through `split{n_splits_ - 1}_test_score`
+at that index. Every fold gets one vote in `mean_test_score` and the
+population deviation `std_test_score`. A missing setting in one grid
+is masked in its `param_*` column. NaN scores tie for last. If **all**
+means are NaN, row zero wins by order with a warning; there's no
+numerical evidence that it's better.
+
+Fold fit times include selecting training and test rows. Score times
+cover the estimator's `score` call. Both are reported in seconds, as
+means and population deviations. `refit_time_` covers the final full-data
+fit. With `refit=False` the table is available without a prediction
+model or refit time. [Compare the two searches with scikit-learn](../tests/test_search_results.py).
+
 ## What does a draw buy?
 
 With three penalties `[0.1, 1, 10]` and two intercept choices, a finite

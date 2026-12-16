@@ -5,6 +5,7 @@ import numbers
 import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
+from time import perf_counter
 import numpy as np
 
 from . import _native, metrics
@@ -137,6 +138,52 @@ def _native_cv(cv, x, y, groups, *, default=5):
     return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
 
 
+def _parameter_columns(candidates):
+    """A missing key in one grid is a mask, not that estimator's default."""
+    columns = {}
+    for i, params in enumerate(candidates):
+        for key, value in params.items():
+            columns.setdefault(key, []).append((i, value))
+    for key, entries in columns.items():
+        # Strings can have different lengths. A sequence or estimator is
+        # one setting, not another axis or a model to clone for reporting.
+        dtype = object
+        try:
+            values = np.asarray([value for _, value in entries])
+        except ValueError:
+            pass  # ragged sequences
+        else:
+            if values.ndim == 1 and values.dtype.kind != "U":
+                dtype = values.dtype
+        column = np.ma.masked_all(len(candidates), dtype=dtype)
+        for i, value in entries:
+            column[i] = value
+        yield f"param_{key}", column
+
+
+def _search_ranks(scores):
+    # Equal scores share the first position of the tie. NaNs sort last
+    # and form one group even when every candidate has undefined scores.
+    order = np.argsort(-scores, kind="stable")
+    ranked = scores[order]
+    first = np.r_[True, (ranked[1:] != ranked[:-1])
+                  & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
+    ranks = np.empty(len(scores), dtype=np.int32)
+    ranks[order] = np.maximum.accumulate(np.where(first, np.arange(1, len(scores) + 1), 0))
+    return ranks
+
+
+def _fit_score(est, x, y, train, test):
+    start = perf_counter()
+    est.fit(x[train], y[train])
+    # Count both row selections in fit time, but gather validation rows
+    # after fit so the two feature copies do not have to coexist.
+    x_test, y_test = x[test], y[test]
+    fitted = perf_counter()
+    score = float(est.score(x_test, y_test))
+    return score, fitted - start, perf_counter() - fitted
+
+
 class _BaseSearchCV(_Estimator):
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
     _params = ("estimator", "cv", "refit")
@@ -146,51 +193,59 @@ class _BaseSearchCV(_Estimator):
         # objects in the results, but fit fresh steps in every fold and refit.
         return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
 
-    def _run_search(self, X, y, candidates, groups):
-        x = np.asarray(X)
-        y_arr = np.asarray(y)
-        splits = _cv_splits(self.cv, x, y_arr, classifier=_estimator_type_of(self.estimator) == "classifier",
+    def _evaluate(self, x, y, candidates, groups):
+        splits = _cv_splits(self.cv, x, y, classifier=_estimator_type_of(self.estimator) == "classifier",
                             groups=groups)
-        results = {"params": [], "mean_test_score": [], "rank_test_score": []}
-        best_score = -np.inf
-        best_params = None
-        for params in candidates:
-            scores = []
-            for train, test in splits:
-                est = self._candidate(params)
-                est.fit(x[train], y_arr[train])
-                scores.append(float(est.score(x[test], y_arr[test])))
-            mean_score = float(np.mean(scores))
-            results["params"].append(params)
-            results["mean_test_score"].append(mean_score)
-            if mean_score > best_score:
-                best_score = mean_score
-                best_params = params
-        scores = np.asarray(results["mean_test_score"])
-        order = np.argsort(-scores, kind="stable")
-        ranks = np.empty(len(order), dtype=np.intp)
-        if len(order):
-            # Tied scores share the best rank they span, like rankdata's
-            # "min" method: a rank is one plus the number of strictly
-            # better scores. The stable sort keeps tied candidates in
-            # their original order, so the first best set still wins.
-            # NaN scores sort last and tie with each other (NaN != NaN),
-            # so they share the worst rank instead of taking one each.
-            ranked = scores[order]
-            first = np.r_[True, (ranked[1:] != ranked[:-1])
-                          & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
-            ranks[order] = np.maximum.accumulate(
-                np.where(first, np.arange(1, len(order) + 1), 0))
-        results["rank_test_score"] = ranks
+        scores = np.empty((len(candidates), len(splits)))
+        # Only scores need a column per fold. Reuse timing storage per row.
+        times = np.empty((2, len(splits)))
+        means = np.empty((2, len(candidates)))
+        stds = np.empty_like(means)
+        for i, params in enumerate(candidates):
+            for j, (train, test) in enumerate(splits):
+                scores[i, j], times[0, j], times[1, j] = _fit_score(
+                    self._candidate(params), x, y, train, test)
+            means[:, i] = times.mean(axis=1)
+            stds[:, i] = times.std(axis=1)
+        results = dict(_parameter_columns(candidates))
+        results["params"] = candidates
+        for i, key in enumerate(("fit_time", "score_time")):
+            results[f"mean_{key}"] = means[i]
+            results[f"std_{key}"] = stds[i]
+        for j, values in enumerate(scores.T):
+            results[f"split{j}_test_score"] = values
+        average = scores.mean(axis=1)
+        if not np.isfinite(average).all():
+            warnings.warn(f"One or more of the test scores are non-finite: {average}",
+                          UserWarning, stacklevel=4)
+        results["mean_test_score"] = average
+        results["std_test_score"] = scores.std(axis=1)
+        results["rank_test_score"] = _search_ranks(average)
+        return results, len(splits)
+
+    def _run_search(self, X, y, candidates, groups):
+        x, y = np.asarray(X), np.asarray(y)
+        params = list(candidates)
+        if not params:
+            raise ValueError("Expected at least one candidate")
+        results, count = self._evaluate(x, y, params, groups)
+        # Select from the reported ranks, including the all-undefined tie.
+        best = int(results["rank_test_score"].argmin())
         # Publish results only once the requested full-data fit succeeds.
-        # A search without refitting has scores, but no prediction model.
         if self.refit:
-            self.best_estimator_ = self._candidate(best_params).fit(x, y_arr)
+            model = self._candidate(params[best])
+            start = perf_counter()
+            model.fit(x, y)
+            self.refit_time_ = perf_counter() - start
+            self.best_estimator_ = model
         else:
             self.__dict__.pop("best_estimator_", None)
+            self.__dict__.pop("refit_time_", None)
+        self.n_splits_ = count
         self.cv_results_ = results
-        self.best_params_ = best_params
-        self.best_score_ = best_score
+        self.best_index_ = best
+        self.best_params_ = params[best]
+        self.best_score_ = results["mean_test_score"][best]
         return self
 
     def _refitted(self):
@@ -220,6 +275,34 @@ class _BaseSearchCV(_Estimator):
         return self._refitted().score(X, y)
 
 
+def _parameter_space(space, *, distributions=False):
+    """Check all blocks before starting any fits or consuming random draws."""
+    grids = [space] if isinstance(space, Mapping) else list(space)
+    if not grids:
+        raise ValueError("Expected a nonempty parameter space")
+    finite = True
+    for grid in grids:
+        if not isinstance(grid, Mapping):
+            raise TypeError("Expected a parameter dictionary or list of dictionaries")
+        for key, values in grid.items():
+            if distributions and hasattr(values, "rvs"):
+                finite = False
+            elif isinstance(values, (str, bytes)) or not isinstance(values, (Sequence, np.ndarray)):
+                expected = "a sequence or distribution" if distributions else "a sequence"
+                raise TypeError(f"Expected {expected} for {key}")
+            elif getattr(values, "ndim", 1) != 1 or not len(values):
+                raise ValueError(f"Expected a nonempty one-dimensional sequence for {key}")
+    return grids, finite
+
+
+def _grid_candidates(space):
+    grids, _ = _parameter_space(space)
+    for grid in grids:
+        keys = sorted(grid)
+        for values in itertools.product(*(grid[key] for key in keys)):
+            yield dict(zip(keys, values))
+
+
 class GridSearchCV(_BaseSearchCV):
     """Exhaustive search over specified parameter values for an estimator."""
     _params = ("estimator", "param_grid", "cv", "refit")
@@ -231,31 +314,12 @@ class GridSearchCV(_BaseSearchCV):
         self.refit = refit
 
     def fit(self, X, y, *, groups=None):
-        grids = self.param_grid if isinstance(self.param_grid, list) else [self.param_grid]
-        candidates = []
-        for g in grids:
-            keys = list(g.keys())
-            for vals in itertools.product(*(g[k] for k in keys)):
-                candidates.append(dict(zip(keys, vals)))
-        return self._run_search(X, y, candidates, groups)
+        return self._run_search(X, y, _grid_candidates(self.param_grid), groups)
 
 
 def _parameter_samples(space, n_iter, random_state):
     """Decode just the sampled grid positions, or draw distributions with replacement."""
-    grids = [space] if isinstance(space, Mapping) else list(space)
-    if not grids:
-        raise ValueError("Expected a nonempty parameter space")
-    finite = True
-    for grid in grids:
-        if not isinstance(grid, Mapping):
-            raise TypeError("Expected a parameter dictionary or list of dictionaries")
-        for key, values in grid.items():
-            if hasattr(values, "rvs"):
-                finite = False
-            elif isinstance(values, (str, bytes)) or not isinstance(values, (Sequence, np.ndarray)):
-                raise TypeError(f"Expected a sequence or distribution for {key}")
-            elif getattr(values, "ndim", 1) != 1 or not len(values):
-                raise ValueError(f"Expected a nonempty one-dimensional sequence for {key}")
+    grids, finite = _parameter_space(space, distributions=True)
 
     seed = _seed(random_state)
     if not finite:

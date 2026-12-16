@@ -144,6 +144,26 @@ pub fn scores(py: Python<'_>, scores: Vec<f64>, folds: usize) -> Result<(Vec<f64
     ))
 }
 
+// GridSearchCV returns one column per fold. Read across each candidate's
+// row to match the order of independent fits in the other process.
+pub fn reported_scores(model: &Bound<'_, PyAny>, folds: usize, alpha: f64) -> Result<String> {
+    ensure!(model.getattr("n_splits_")?.extract::<usize>()? == folds);
+    let best = model.getattr("best_index_")?.extract::<usize>()?;
+    ensure!(ALPHAS.get(best) == Some(&alpha), "wrong winning row");
+    let results = model.getattr("cv_results_")?;
+    let mut scores = vec![0.; folds * ALPHAS.len()];
+    for fold in 0..folds {
+        let column: Vec<f64> = results
+            .get_item(format!("split{fold}_test_score"))?
+            .extract()?;
+        ensure!(column.len() == ALPHAS.len());
+        for (i, value) in column.into_iter().enumerate() {
+            scores[i * folds + fold] = value;
+        }
+    }
+    Ok(builds::hash_values(scores))
+}
+
 pub fn held_out(
     y: &Bound<'_, PyAny>,
     search: &Bound<'_, PyAny>,
@@ -186,6 +206,7 @@ pub struct Controls {
     wrappers: BTreeMap<String, String>,
     outcomes: BTreeMap<bool, Outcome>,
     details: BTreeMap<(bool, bool), Detail>,
+    fold_hashes: BTreeMap<bool, String>,
 }
 
 impl Controls {
@@ -208,6 +229,22 @@ impl Controls {
             ensure!(a != b, "identical model selection wrappers");
         }
         let gap = job.plan == Plan::Gap;
+        let hash = match &trial.detail {
+            Detail::Splits { scores_sha256 } => Some(scores_sha256),
+            Detail::Search { .. } => {
+                ensure!(
+                    build == "baseline" || trial.reported_scores_sha256.is_some(),
+                    "search did not report fold scores"
+                );
+                trial.reported_scores_sha256.as_ref()
+            }
+        };
+        if let Some(hash) = hash {
+            ensure!(
+                self.fold_hashes.entry(gap).or_insert_with(|| hash.clone()) == hash,
+                "reported fold scores disagree with independent fits"
+            );
+        }
         let control = self
             .outcomes
             .entry(gap)
