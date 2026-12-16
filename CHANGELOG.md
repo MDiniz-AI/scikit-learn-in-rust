@@ -34,6 +34,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   against a full sort on Apple Silicon and Linux x86-64. For
   [pixels divided by 255](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/pixel-neighbors.md),
   a rounded distance can still break an integer tie.
+- Choose [Manhattan or Euclidean distance](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
+  for dense `NearestNeighbors`. Saved searches keep their fitted distance.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
