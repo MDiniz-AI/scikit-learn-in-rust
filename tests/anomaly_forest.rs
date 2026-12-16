@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Matrix, Result, array,
+    csr::CsrMatrix,
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
 
@@ -17,6 +18,32 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
     let one = IsolationForest::new().fit(&array![[4.]])?;
     assert_eq!(one.score_samples(&array![[4.], [9.]])?, array![-0.5, -0.5]);
     assert_eq!(one.predict(&array![[4.]])?, array![1]);
+    Ok(())
+}
+
+#[test]
+fn isolation_draws_distinguish_stored_nan_from_both_kinds_of_zero() -> Result<()> {
+    // The first observation is missing. The next one explicitly stores
+    // zero, the last two are empty. Neither sort of zero is missing.
+    let x = CsrMatrix::with_missing((4, 1), vec![0, 1, 2, 2, 2], vec![0, 0], vec![f64::NAN, 0.])?;
+    let q = CsrMatrix::new((3, 1), vec![0, 0, 1, 2], vec![0, 0], vec![0., 1.])?;
+    let config = IsolationForest::new().with_n_estimators(1);
+    let model = config.fit_sparse_with_replacement(&x)?;
+    assert_eq!(model.predict_sparse(&x)?, array![-1, 1, 1, 1]);
+    assert_eq!(model.predict_sparse(&q)?, array![1, 1, -1]);
+    assert_eq!(
+        model.score_samples_sparse(&q)?,
+        model.score_samples(&q.to_dense())?
+    );
+    let finite = config.fit_sparse(&q)?;
+    assert_eq!(finite.predict_sparse(&x)?, finite.predict(&x.to_dense())?);
+    assert!(model.score_samples_sparse(&q.transpose()).is_err());
+
+    // A CSR shape need not fit in a dense allocation. Reject overflow in
+    // the feature shuffle or the retry budget before attempting either.
+    let wide = CsrMatrix::new((2, usize::MAX), vec![0, 0, 0], vec![], vec![])?;
+    assert!(config.fit_sparse(&wide).is_err());
+    assert!(config.fit_sparse_with_replacement(&wide).is_err());
     Ok(())
 }
 

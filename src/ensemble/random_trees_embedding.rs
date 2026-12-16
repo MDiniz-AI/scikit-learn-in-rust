@@ -53,8 +53,15 @@ impl RandomTreesEmbedding {
         self
     }
     pub fn fit(&self, x: &Matrix) -> Result<FittedRandomTreesEmbedding> {
+        let mut features = Vec::new();
         self.fit_trees(x, false, |rng| {
-            Tree::fit(x, (0..x.nrows()).collect(), self.max_depth, rng)
+            Tree::fit(
+                x,
+                (0..x.nrows()).collect(),
+                self.max_depth,
+                rng,
+                &mut features,
+            )
         })
     }
 
@@ -78,7 +85,7 @@ impl RandomTreesEmbedding {
         &self,
         x: &Matrix,
         allow_nan: bool,
-        build: impl Fn(&mut StdRng) -> Tree,
+        mut build: impl FnMut(&mut StdRng) -> Tree,
     ) -> Result<FittedRandomTreesEmbedding> {
         check_input(x, x.ncols(), allow_nan)?;
         if self.n_estimators == 0 {

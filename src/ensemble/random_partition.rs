@@ -1,4 +1,4 @@
-use crate::{Matrix, Result, array_all, check_shape};
+use crate::{Matrix, Result, array_all, check_shape, csr::CsrMatrix};
 use rand::{Rng, RngCore, rngs::StdRng, seq::SliceRandom};
 
 #[cfg(feature = "serde")]
@@ -10,6 +10,43 @@ pub(super) fn check_missing(x: &Matrix, width: usize) -> Result<()> {
         return Err("X must not contain infinity");
     }
     Ok(())
+}
+
+// A split needs a single coordinate, including implicit zeros. In particular
+// do not filter the feature draws down to stored columns: doing so changes
+// the random stream, even when the dropped columns never produce a split.
+pub(super) trait Table {
+    fn dimensions(&self) -> (usize, usize);
+    fn at(&self, i: usize, j: usize) -> f64;
+    fn validate(&self, width: usize) -> Result<()>;
+}
+
+impl Table for Matrix {
+    fn dimensions(&self) -> (usize, usize) {
+        self.dim()
+    }
+    fn at(&self, i: usize, j: usize) -> f64 {
+        self[[i, j]]
+    }
+    fn validate(&self, width: usize) -> Result<()> {
+        check_missing(self, width)
+    }
+}
+
+impl<const ALLOW_NAN: bool> Table for CsrMatrix<ALLOW_NAN> {
+    fn dimensions(&self) -> (usize, usize) {
+        self.shape()
+    }
+    fn at(&self, i: usize, j: usize) -> f64 {
+        self.value(i, j)
+    }
+    fn validate(&self, width: usize) -> Result<()> {
+        // Construction checked nonempty shape, row indices and infinities.
+        if self.shape().1 != width {
+            return Err("expected matching feature count");
+        }
+        Ok(())
+    }
 }
 
 // None means there was no missing reading at this node. In that case
@@ -29,7 +66,7 @@ enum Draw {
 }
 
 fn isolation_cut(
-    x: &Matrix,
+    x: &impl Table,
     rows: &[usize],
     feature: usize,
     rng: &mut StdRng,
@@ -39,7 +76,7 @@ fn isolation_cut(
     let mut max = f64::NEG_INFINITY;
     let mut missing = false;
     for &i in rows {
-        let value = x[[i, feature]];
+        let value = x.at(i, feature);
         min = min.min(value);
         max = max.max(value);
         missing |= value.is_nan();
@@ -121,12 +158,18 @@ pub(super) struct Hit {
 }
 
 impl Tree {
-    pub fn fit(x: &Matrix, rows: Vec<usize>, max_depth: usize, rng: &mut StdRng) -> Self {
-        let mut features = Vec::with_capacity(x.ncols());
+    pub fn fit(
+        x: &impl Table,
+        rows: Vec<usize>,
+        max_depth: usize,
+        rng: &mut StdRng,
+        features: &mut Vec<usize>,
+    ) -> Self {
+        let width = x.dimensions().1;
         Self::build(x, rows, |rows, depth| {
             // The original seeded stream includes a shuffle even at a leaf.
             features.clear();
-            features.extend(0..x.ncols());
+            features.extend(0..width);
             features.shuffle(rng);
             if depth >= max_depth || rows.len() < 2 {
                 return None;
@@ -137,16 +180,15 @@ impl Tree {
         })
     }
 
-    pub fn bootstrap(x: &Matrix, size: usize, max_depth: usize, rng: &mut StdRng) -> Self {
-        let rows = (0..size)
-            .map(|_| rng.next_u64() as usize % x.nrows())
-            .collect();
+    pub fn bootstrap(x: &impl Table, size: usize, max_depth: usize, rng: &mut StdRng) -> Self {
+        let (n, width) = x.dimensions();
+        let rows = (0..size).map(|_| rng.next_u64() as usize % n).collect();
         Self::build(x, rows, |rows, depth| {
             if depth >= max_depth || rows.len() < 2 {
                 return None;
             }
-            (0..2 * x.ncols()).find_map(|_| {
-                let j = rng.next_u64() as usize % x.ncols();
+            (0..2 * width).find_map(|_| {
+                let j = rng.next_u64() as usize % width;
                 isolation_cut(x, rows, j, rng, Draw::WithReplacement)
             })
         })
@@ -203,7 +245,7 @@ impl Tree {
     // unbounded depth. A split's left child is next in preorder; fill its
     // right index when the entire left subtree has been emitted.
     fn build(
-        x: &Matrix,
+        x: &impl Table,
         mut rows: Vec<usize>,
         mut choose: impl FnMut(&[usize], usize) -> Option<Cut>,
     ) -> Self {
@@ -229,7 +271,7 @@ impl Tree {
                 let mut mid = 0;
                 for i in 0..rows.len() {
                     let row = rows[i];
-                    if goes_left(x[[row, feature]], threshold, missing_left.unwrap_or(false)) {
+                    if goes_left(x.at(row, feature), threshold, missing_left.unwrap_or(false)) {
                         rows[mid] = row;
                         mid += 1;
                     } else {
@@ -265,7 +307,7 @@ impl Tree {
             .filter_map(|(i, node)| matches!(node, Node::Leaf { .. }).then_some(i))
     }
 
-    pub fn apply(&self, x: &Matrix, row: usize) -> Hit {
+    pub fn apply(&self, x: &impl Table, row: usize) -> Hit {
         let (mut index, mut depth) = (0, 0);
         loop {
             match self.nodes[index] {
@@ -283,7 +325,7 @@ impl Tree {
                     missing_left,
                     right,
                 } => {
-                    index = if goes_left(x[[row, feature]], threshold, missing_left) {
+                    index = if goes_left(x.at(row, feature), threshold, missing_left) {
                         index + 1
                     } else {
                         right

@@ -3,6 +3,7 @@
 use serde_json::{Value, from_value, json, to_value};
 use sklearn_rust::{
     Matrix, array,
+    csr::CsrMatrix,
     ensemble::{FittedIsolationForest, IsolationForest},
 };
 
@@ -40,6 +41,38 @@ fn reload_keeps_the_fitted_missing_direction_and_path_lengths() -> Result {
             );
             assert_eq!(restored.predict(data)?, fitted.predict(data)?);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn compressed_rows_reproduce_the_same_serialized_trees_and_missing_routes() -> Result {
+    let x = CsrMatrix::with_missing(
+        (8, 7),
+        vec![0, 2, 2, 3, 5, 6, 7, 8, 9],
+        vec![0, 6, 0, 1, 6, 3, 6, 0, 6],
+        vec![f64::NAN, 2., -1., 0., 2., f64::NAN, f64::NAN, 1., 3.],
+    )?;
+    let dense = x.to_dense();
+    let config = IsolationForest::new()
+        .with_n_estimators(19)
+        .with_random_state(231)
+        .with_max_samples(Some(6))
+        .with_contamination(Some(0.15));
+    for (a, b) in [
+        (config.fit(&dense)?, config.fit_sparse(&x)?),
+        (
+            config.fit_with_replacement(&dense)?,
+            config.fit_sparse_with_replacement(&x)?,
+        ),
+    ] {
+        let bytes = serde_json::to_vec(&b)?;
+        assert_eq!(bytes, serde_json::to_vec(&a)?);
+        let restored: FittedIsolationForest = serde_json::from_slice(&bytes)?;
+        assert_eq!(
+            restored.decision_function_sparse(&x)?,
+            a.decision_function(&dense)?
+        );
     }
     Ok(())
 }
