@@ -61,6 +61,22 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     return factors
 
 
+def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
+                       weight: str | dict[Any, float] | None) -> NDArray[np.float64]:
+    """Resolve one multiplier per sorted class before any pairwise or OvR splits."""
+    if weight is None:
+        return np.ones(len(classes))
+    if isinstance(weight, dict):
+        factors = _array(_class_factors(classes, weight))
+        if factors.shape != classes.shape or not np.isfinite(factors).all():
+            raise ValueError("Expected one finite class_weight per class")
+        return factors
+    if isinstance(weight, str) and weight == "balanced":
+        counts = np.bincount(codes.view(np.intp))
+        return len(codes) / (len(classes) * counts)
+    raise ValueError("class_weight must be None, 'balanced' or a dictionary")
+
+
 def _require_full(name: str) -> None:
     if not hasattr(_native, "FerroSvc"):
         raise RuntimeError(
@@ -372,6 +388,22 @@ class _Estimator:
             raise _not_fitted()
         return self._model
 
+    def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
+        """Validate shape and dtype before conversion, retaining sparse storage."""
+        x = X if hasattr(X, "tocsr") else np.asarray(X)
+        if np.iscomplexobj(x):
+            raise ValueError("Complex data not supported")
+        if x.ndim != 2:
+            raise ValueError("Reshape your data into a matrix of samples by features")
+        if not x.shape[0]:
+            raise ValueError(f"{type(self).__name__} needs at least one sample")
+        if not x.shape[1]:
+            raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
+        if width is not None and x.shape[1] != width:
+            raise ValueError(f"X has {x.shape[1]} features, but {type(self).__name__} "
+                             f"is expecting {width} features as input")
+        return x
+
     def _store(self: _E, model: Any, x: Any) -> _E:
         self._model = model
         self.n_features_in_: int = x.shape[1]
@@ -411,10 +443,12 @@ class _Classifier(_Estimator):
         labels = np.asarray(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
+        if labels.dtype.kind == "c":
+            raise ValueError("Complex data not supported")
         if labels.dtype.kind == "f" and (
             not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
         ):
-            raise ValueError("Expected finite, discrete class labels")
+            raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)
         return classes, encoded.astype(np.uintp, copy=False)
 
