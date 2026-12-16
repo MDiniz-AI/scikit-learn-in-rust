@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
+  `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` can also resume training. Try [two identical
+  dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
+
 ## 0.4.0 — 2026-12-16
 
 You can now save or copy **24 more fitted Python estimators** with
