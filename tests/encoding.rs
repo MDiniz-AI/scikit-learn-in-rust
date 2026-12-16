@@ -1,4 +1,4 @@
-use sklearn_rust::{Result, array, preprocessing::*};
+use sklearn_rust::{Result, array, csr::CsrMatrix, preprocessing::*};
 
 #[test]
 fn target_codes_and_binary_decision_thresholds() -> Result<()> {
@@ -23,6 +23,50 @@ fn target_codes_and_binary_decision_thresholds() -> Result<()> {
     );
     assert_eq!(multi.inverse_transform(&array![[0., 0.5, 0.5]])?, ["new"]);
     assert!(LabelEncoder::fit(&[1., f64::NAN]).is_err());
+    Ok(())
+}
+
+#[test]
+fn sparse_label_scores_match_dense_for_every_four_column_pattern() -> Result<()> {
+    // Distinguish implicit zeros from stored ones, including signed zero.
+    let alphabet = [None, Some(-2.), Some(-1.), Some(-0.), Some(1.)];
+    let rows = alphabet.len().pow(4);
+    let mut offsets = vec![0];
+    let mut columns = Vec::new();
+    let mut values = Vec::new();
+    for mut index in 0..rows {
+        for j in 0..4 {
+            if let Some(v) = alphabet[index % alphabet.len()] {
+                columns.push(j);
+                values.push(v);
+            }
+            index /= alphabet.len();
+        }
+        offsets.push(columns.len());
+    }
+    let x = CsrMatrix::new((rows, 4), offsets, columns, values)?;
+    let model = LabelBinarizer::fit(&[7, 2, 9, 5])?;
+    assert_eq!(
+        model.inverse_transform(&x)?,
+        model.inverse_transform(&x.to_dense())?
+    );
+    let binary = LabelBinarizer::fit(&[2, 9])?;
+    assert!(binary.inverse_transform(&x).is_err());
+    let scores = CsrMatrix::new((3, 1), vec![0, 1, 1, 2], vec![0, 0], vec![-0.5, 0.5])?;
+    assert_eq!(binary.inverse_at(&scores, -0.5)?, [2, 9, 9]);
+    assert_eq!(binary.inverse_at(&scores, 0.)?, [2, 2, 9]);
+    assert!(binary.inverse_at(&scores, f64::NAN).is_err());
+    Ok(())
+}
+
+#[test]
+fn wide_sparse_label_inverse_needs_only_the_stored_columns() -> Result<()> {
+    let labels = (0..65_537).collect::<Vec<_>>();
+    let model = LabelBinarizer::fit(&labels)?;
+    let query = labels.iter().rev().step_by(17).copied().collect::<Vec<_>>();
+    let scores = model.transform_sparse(&query)?;
+    assert_eq!(scores.nnz(), query.len());
+    assert_eq!(model.inverse_transform(&scores)?, query);
     Ok(())
 }
 

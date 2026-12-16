@@ -1,4 +1,7 @@
-use crate::{Axis, Labels, Matrix, Result, argmax, check, csr::CsrMatrix};
+use crate::{
+    Labels, Matrix, Result, argmax, check,
+    csr::{CsrMatrix, Features},
+};
 use std::cmp::Ordering;
 
 // Ordinal columns may have no ordinary keys when every entry is missing.
@@ -146,22 +149,61 @@ impl<T: PartialOrd + Clone> LabelBinarizer<T> {
             Ok(())
         })
     }
-    pub fn inverse_transform(&self, scores: &Matrix) -> Result<Vec<T>> {
+    /// Decode dense or compressed scores without expanding the indicator matrix.
+    pub fn inverse_transform<'a>(&self, scores: impl Into<Features<'a>>) -> Result<Vec<T>> {
         self.inverse_at(scores, self.neg / 2. + self.pos / 2.)
     }
     /// Binary scores strictly above the threshold select the larger class.
-    /// For multiclass scores choose the first maximum.
-    pub fn inverse_at(&self, scores: &Matrix, threshold: f64) -> Result<Vec<T>> {
-        check(scores, self.width())?;
+    /// For multiclass scores choose the first maximum, including implicit zeros.
+    pub fn inverse_at<'a>(
+        &self,
+        scores: impl Into<Features<'a>>,
+        threshold: f64,
+    ) -> Result<Vec<T>> {
+        let scores = scores.into();
+        match scores {
+            Features::Dense(x) => check(x, self.width())?,
+            Features::Sparse(x) if x.shape().1 != self.width() => {
+                return Err("label score width mismatch");
+            }
+            Features::Sparse(_) => {}
+        }
         if !threshold.is_finite() {
             return Err("invalid threshold");
         }
-        let codes = scores.map_axis(Axis(1), |row| match self.classes().len() {
-            1 => 0,
-            2 => usize::from(row[0] > threshold),
-            _ => argmax(row),
-        });
-        self.encoder.inverse_transform(&codes)
+        let classes = self.classes();
+        Ok((0..scores.shape().0)
+            .map(|i| {
+                let code = match (classes.len(), scores) {
+                    (1, _) => 0,
+                    (2, Features::Dense(x)) => usize::from(x[[i, 0]] > threshold),
+                    (2, Features::Sparse(x)) => usize::from(x.value(i, 0) > threshold),
+                    (_, Features::Dense(x)) => argmax(x.row(i)),
+                    (_, Features::Sparse(x)) => sparse_argmax(x, i),
+                };
+                classes[code].clone()
+            })
+            .collect())
+    }
+}
+
+// Sorted, distinct columns mean the first missing index is the length
+// of the contiguous prefix. No later implicit zero can beat that one.
+fn sparse_argmax(scores: &CsrMatrix, i: usize) -> usize {
+    let mut gap = 0;
+    let (mut best, mut maximum) = (0, f64::NEG_INFINITY);
+    for (j, value) in scores.row(i) {
+        if j == gap {
+            gap += 1;
+        }
+        if value > maximum {
+            (best, maximum) = (j, value);
+        }
+    }
+    if gap < scores.shape().1 && (maximum < 0. || (maximum == 0. && gap < best)) {
+        gap
+    } else {
+        best
     }
 }
 

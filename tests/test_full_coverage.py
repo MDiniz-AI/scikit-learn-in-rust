@@ -65,6 +65,80 @@ def test_multilabel_reads_each_row_before_requesting_the_next():
     assert model.inverse_transform(z) == [(3,), (1,), (2,)]
 
 
+@pytest.mark.parametrize("labels", [["dog", "cat", "dog"], ["dog", "cat", "pig"], [42, 42]])
+def test_sparse_label_binarizer_round_trip_and_new_labels(labels):
+    from sklearn.preprocessing import LabelBinarizer
+
+    model = sr.LabelBinarizer(sparse_output=True)
+    z = model.fit_transform(labels)
+    assert z.format == "csr"
+    np.testing.assert_array_equal(model.inverse_transform(z), labels)
+    ref = LabelBinarizer(sparse_output=True).fit(labels)
+    query = [labels[-1], "unknown" if isinstance(labels[0], str) else 17, labels[0]]
+    expected = ref.inverse_transform(ref.transform(query))
+    new = model.transform(query)
+    for scores in (new, new.tocsc(), new.toarray()):
+        np.testing.assert_array_equal(model.inverse_transform(scores), expected)
+
+
+@pytest.mark.parametrize("threshold", [-.5, 0., .5, None])
+def test_sparse_label_binarizer_strict_binary_threshold(threshold):
+    from scipy import sparse
+    from sklearn.preprocessing import LabelBinarizer
+
+    labels = [13, 7]
+    model = sr.LabelBinarizer().fit(labels)
+    ref = LabelBinarizer().fit(labels)
+    values = np.array([-.5, 0., .5, .75])
+    expected = ref.inverse_transform(values[:, None], threshold=threshold)
+    for scores in (values, sparse.csr_array(values[:, None]), sparse.csc_matrix(values[:, None])):
+        np.testing.assert_array_equal(model.inverse_transform(scores, threshold), expected)
+
+
+def test_sparse_label_binarizer_considers_first_implicit_and_stored_zero():
+    from scipy import sparse
+    from sklearn.preprocessing import LabelBinarizer
+
+    labels = ["red", "gold", "blue", "mint"]
+    model = sr.LabelBinarizer().fit(labels)
+    # All missing, negative prefix, stored zero before and after a gap,
+    # fully stored negatives, two equal positive maxima.
+    scores = sparse.csr_matrix((
+        [-2., -1., 0., -2., 0., -5., -2., -2., -3., 7., 7.],
+        [0, 1, 0, 0, 2, 0, 1, 2, 3, 1, 3],
+        [0, 0, 2, 3, 5, 9, 11],
+    ), shape=(6, 4))
+    expected = LabelBinarizer().fit(labels).inverse_transform(scores.toarray())
+    np.testing.assert_array_equal(expected, ["blue", "mint", "blue", "gold", "gold", "gold"])
+    np.testing.assert_array_equal(model.inverse_transform(scores), expected)
+    assert scores.nnz == 11
+    with pytest.raises(ValueError):
+        model.inverse_transform(scores[:, :3])
+
+
+def test_wide_label_binarizer_inverse_does_not_expand_scores(monkeypatch):
+    from scipy import sparse
+
+    def forbid_dense(*args, **kwargs):
+        raise AssertionError("expanded the sparse score matrix")
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", forbid_dense)
+    labels = np.arange(8192)[::-1]
+    model = sr.LabelBinarizer(sparse_output=True)
+    scores = model.fit_transform(labels)
+    assert scores.nnz == len(labels)
+    np.testing.assert_array_equal(model.inverse_transform(scores), labels)
+
+
+def test_dense_label_binarizer_inverse_needs_no_scipy(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "scipy", None)
+    monkeypatch.setitem(sys.modules, "scipy.sparse", None)
+    model = sr.LabelBinarizer().fit(["b", "a"])
+    np.testing.assert_array_equal(model.inverse_transform([.5, .6]), ["a", "b"])
+
+
 def test_label_and_categorical_encoders():
     le = sr.LabelEncoder().fit(["cat", "dog", "cat", "bird"])
     codes = le.transform(["dog", "bird"])
