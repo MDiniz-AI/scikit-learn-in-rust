@@ -454,6 +454,12 @@ class _Coordinate(_Linear):
             y = y[:, 0]
         if y.ndim != (2 if self._joint else 1):
             raise ValueError("Expected a target matrix" if self._joint else "Expected a target vector")
+        # Coordinate descent ignores a scalar (even 0); a vector must
+        # normalize to mean one, so a vector of zeros is still invalid.
+        if isinstance(sample_weight, Real):
+            if not np.isfinite(float(sample_weight)):
+                raise ValueError("Expected a finite sample weight")
+            sample_weight = None
         w = None if sample_weight is None else _array(sample_weight)
         if w is not None and w.ndim != 1:
             raise ValueError("Expected one sample weight per row")
