@@ -4,6 +4,7 @@ use anyhow::{Error, Result, ensure};
 use clap::Parser;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sklearn_bench::{
     Phase,
     builds::{hash_values, system},
@@ -60,7 +61,10 @@ fn worker(job: Job) -> Result<Trial> {
     let mut q = readings(job.rows, TEST);
     q.row_mut(0).fill(-9.);
     q.row_mut(1).fill(9.);
-    let inputs_sha256 = hash_values(x.iter().chain(&q).copied());
+    let mut inputs = Sha256::new();
+    for rows in [&x, &q] {
+        inputs.update(bytemuck::cast_slice::<f64, u8>(rows.as_slice().unwrap()));
+    }
     let model = QuantileTransformer {
         output_distribution: if job.normal {
             QuantileOutput::Normal
@@ -105,7 +109,7 @@ fn worker(job: Job) -> Result<Trial> {
     Ok(Trial {
         forward,
         inverse,
-        inputs_sha256,
+        inputs_sha256: paired::hex(inputs),
         results_sha256,
     })
 }
@@ -129,10 +133,15 @@ fn main() -> Result<()> {
         serde_json::json!({"seeds":[TRAIN, TEST], "training_rows":SAMPLES, "columns":COLUMNS, "system":system()?}),
         |build, round, job, trial: &Trial| {
             let hashes = (trial.inputs_sha256.clone(), trial.results_sha256.clone());
-            ensure!(*controls.entry((job.landmarks, job.normal)).or_insert_with(|| hashes.clone()) == hashes,
-                    "inputs or results changed in {build} round {round}");
-            println!("{build} round {round}, {} landmarks, normal={}: forward {:.3} ms, inverse {:.3} ms",
-                     job.landmarks, job.normal, trial.forward.median_ms, trial.inverse.median_ms);
+            let case = (job.landmarks, job.normal);
+            ensure!(
+                *controls.entry(case).or_insert_with(|| hashes.clone()) == hashes,
+                "inputs or results changed in {build} round {round}"
+            );
+            println!(
+                "{build} round {round}, {} landmarks, normal={}: forward {:.3} ms, inverse {:.3} ms",
+                job.landmarks, job.normal, trial.forward.median_ms, trial.inverse.median_ms
+            );
             Ok(())
         },
     )
