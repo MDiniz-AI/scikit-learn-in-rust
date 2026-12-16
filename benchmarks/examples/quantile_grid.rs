@@ -1,0 +1,139 @@
+//! Compare forward and inverse ranks on the same unseen measurements.
+//! Training, construction of the test set and agreement checks are untimed.
+use anyhow::{Error, Result, ensure};
+use clap::Parser;
+use rand::{Rng, SeedableRng, rngs::StdRng};
+use serde::{Deserialize, Serialize};
+use sklearn_bench::{
+    Phase,
+    builds::{hash_values, system},
+    measure,
+};
+use sklearn_rust::{
+    Matrix,
+    preprocessing::{QuantileOutput, QuantileTransformer},
+};
+use std::collections::BTreeMap;
+
+mod paired;
+
+const TRAIN: u64 = 392;
+const TEST: u64 = 393;
+const COLUMNS: usize = 17;
+const SAMPLES: usize = 16_385;
+
+#[derive(Parser)]
+struct Args {
+    /// Independent query rows.
+    #[arg(long, default_value_t = 32_769)]
+    rows: usize,
+    #[command(flatten)]
+    pairs: paired::Options,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Job {
+    rows: usize,
+    landmarks: usize,
+    normal: bool,
+    repeats: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Trial {
+    forward: Phase,
+    inverse: Phase,
+    inputs_sha256: String,
+    results_sha256: String,
+}
+
+fn readings(n: usize, seed: u64) -> Matrix {
+    let mut rng = StdRng::seed_from_u64(seed);
+    Matrix::from_shape_fn((n, COLUMNS), |(_, j)| {
+        let v: f64 = rng.random_range(-2.0..2.0);
+        if j % 3 == 0 { v.round() } else { v }
+    })
+}
+
+fn worker(job: Job) -> Result<Trial> {
+    let x = readings(SAMPLES, TRAIN);
+    let mut q = readings(job.rows, TEST);
+    q.row_mut(0).fill(-9.);
+    q.row_mut(1).fill(9.);
+    let inputs_sha256 = hash_values(x.iter().chain(&q).copied());
+    let model = QuantileTransformer {
+        output_distribution: if job.normal {
+            QuantileOutput::Normal
+        } else {
+            QuantileOutput::Uniform
+        },
+        subsample: None,
+        ..QuantileTransformer::new(job.landmarks)
+    }
+    .fit(&x)
+    .map_err(Error::msg)?;
+    drop(x);
+    let (forward, z) = measure(job.rows, job.repeats, || {
+        model.transform(&q).map_err(Error::msg)
+    })?;
+    let (inverse, back) = measure(job.rows, job.repeats, || {
+        model.inverse_transform(&z).map_err(Error::msg)
+    })?;
+
+    let levels = model.quantiles();
+    ensure!(levels.dim() == (job.landmarks, COLUMNS));
+    ensure!(back.dim() == q.dim() && z.dim() == q.dim());
+    for ((i, j), &v) in q.indexed_iter() {
+        // The inverse can recover only the observed range. The normal
+        // mapping clips tails within 1e-7 of each endpoint.
+        let expected = v.clamp(levels[[0, j]], levels[[job.landmarks - 1, j]]);
+        let tolerance = if job.normal { 2e-7 } else { 1e-12 };
+        ensure!(
+            (back[[i, j]] - expected).abs() <= tolerance,
+            "query {i}, feature {j}: {} vs {expected}",
+            back[[i, j]]
+        );
+    }
+    let results_sha256 = hash_values(
+        levels
+            .iter()
+            .chain(model.references())
+            .chain(&z)
+            .chain(&back)
+            .copied(),
+    );
+    Ok(Trial {
+        forward,
+        inverse,
+        inputs_sha256,
+        results_sha256,
+    })
+}
+
+fn main() -> Result<()> {
+    if paired::worker(worker)? {
+        return Ok(());
+    }
+    let args = Args::parse();
+    ensure!((2..=1_000_000).contains(&args.rows));
+    let jobs =
+        [(17, false), (1000, false), (8193, false), (1000, true)].map(|(landmarks, normal)| Job {
+            rows: args.rows,
+            landmarks,
+            normal,
+            repeats: args.pairs.repeats.get(),
+        });
+    let mut controls = BTreeMap::new();
+    args.pairs.run(
+        &jobs,
+        serde_json::json!({"seeds":[TRAIN, TEST], "training_rows":SAMPLES, "columns":COLUMNS, "system":system()?}),
+        |build, round, job, trial: &Trial| {
+            let hashes = (trial.inputs_sha256.clone(), trial.results_sha256.clone());
+            ensure!(*controls.entry((job.landmarks, job.normal)).or_insert_with(|| hashes.clone()) == hashes,
+                    "inputs or results changed in {build} round {round}");
+            println!("{build} round {round}, {} landmarks, normal={}: forward {:.3} ms, inverse {:.3} ms",
+                     job.landmarks, job.normal, trial.forward.median_ms, trial.inverse.median_ms);
+            Ok(())
+        },
+    )
+}
