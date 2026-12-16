@@ -5,6 +5,7 @@ import numpy as np
 
 from . import _native
 from ._base import _features, _Transformer, _unpack
+from .preprocessing import _OneToOne
 
 
 def _documents(docs):
@@ -80,7 +81,7 @@ class TfidfVectorizer(_Tfidf, _Text):
     _weighted = True
 
 
-class TfidfTransformer(_Tfidf, _Transformer):
+class TfidfTransformer(_Tfidf, _OneToOne):
     """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
 

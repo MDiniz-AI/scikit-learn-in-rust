@@ -29,6 +29,16 @@ theorem swapped_word_gap (x y a b : Int) :
   have zero := Int.mul_eq_zero (a := a-b) (b := x-y)
   omega
 
+-- Select names and readings using the same fitted positions. Even if two
+-- labels coincide, zipping the outputs recovers the original column pairs.
+theorem selected_column_pairs {Label Value : Type} (positions : List Nat)
+    (name : Nat → Label) (reading : Nat → Value) :
+    (positions.map name).zip (positions.map reading) =
+      positions.map (fun j => (name j, reading j)) := by
+  induction positions with
+  | nil => rfl
+  | cons j rest ih => simp [ih]
+
 -- The one-based nearest rank for a nonempty P95 sample covers at least
 -- 19/20 of the data, and a rank one smaller would miss that threshold.
 theorem p95_rank (n : Nat) (positive : n > 0) :

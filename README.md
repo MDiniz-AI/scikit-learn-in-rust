@@ -645,6 +645,11 @@ Both support class priors, probabilities and regularized eigen solvers.
 [Compare the two decision rules](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda)
 on classes with the same center and opposite correlations.
 
+In Python, `LinearDiscriminantAnalysis.get_feature_names_out()` labels the
+fitted projection. If SVD finds only one discriminant direction for three
+classes, it returns one name, matching `transform`. Scikit-learn 1.10 can
+return two names in that case. [Projection checks →](tests/test_discriminant.py)
+
 ## 🌀 Kernel methods
 
 `KernelRidge` supports sample weights and a separate penalty per output.
@@ -848,6 +853,10 @@ print(model.predict(words.transform(["rose bloom", "goal kick"])))
 
 `CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
 by default. With `sparse_output=True` they return SciPy CSR matrices.
+Pass the fitted count vectorizer's `get_feature_names_out()` to
+`TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
+[Check the vocabulary order →](tests/test_text.py)
+
 `TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
 sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 `CategoricalNB` accepts dense nonnegative integer codes. A new smoothing
@@ -998,6 +1007,12 @@ independently, using one path buffer per worker. [Bent-path example](tests/manif
 neighbors. Choose standard or modified LLE, Hessian eigenmaps or local
 tangent space alignment (`LleMethod::Ltsa`). Each uses a dense global
 eigensolve. New rows reuse the training coordinates through local interpolation.
+
+In Python, `get_feature_names_out()` labels the fitted coordinates of `Isomap`,
+`LocallyLinearEmbedding` and `NeighborhoodComponentsAnalysis`. A neighbor
+graph has a different shape: `KNeighborsTransformer` and
+`RadiusNeighborsTransformer` return one name per **training row**, even
+when transforming a single query.
 
 `TSNE` fits a visualization rather than a reusable projection. Select
 `TsneMethod::Exact` for all pairs or `TsneMethod::BarnesHut { angle: 0.5 }`

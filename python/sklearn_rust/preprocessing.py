@@ -3,22 +3,24 @@ import numbers
 from collections.abc import Iterable, Mapping, Set
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _integer, _seed, _Transformer, _unpack
+from ._base import _array, _features, _input_names, _integer, _seed, _Transformer, _unpack
 
 
-def _names(model, input_features):
+def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
     model._fitted()
-    if input_features is None:
-        input_features = [f"x{i}" for i in range(model.n_features_in_)]
-    names = np.asarray(input_features, dtype=object)
-    if names.shape != (model.n_features_in_,):
-        raise ValueError("Expected one name per input feature")
-    return names
+    return _input_names(model.n_features_in_, input_features)
 
 
-class _Marginals(_Transformer):
+class _OneToOne(_Transformer):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Return one name per fitted column, using x0, x1, … by default."""
+        return _names(self, input_features)
+
+
+class _Marginals(_OneToOne):
     def _finish(self, x, model):
         self.__dict__.update(model.attributes())
         return self._store(model, x)
@@ -35,9 +37,6 @@ class _Marginals(_Transformer):
 
     def inverse_transform(self, X):
         return self._apply(X, True)
-
-    def get_feature_names_out(self, input_features=None):
-        return _names(self, input_features)
 
 
 class QuantileTransformer(_Marginals):
@@ -323,18 +322,21 @@ class TargetEncoder(_Transformer):
 class PolynomialFeatures(_Transformer):
     """Expand monomials into a NumPy array, or CSR for sparse inputs.
 
-    Fitting and transforming use a compact plan. Read ``powers_`` only if
-    the dense table of exponents fits in memory.
+    Fitting, transforming and naming use a compact plan. Read ``powers_``
+    only if the dense table of exponents fits in memory.
     """
     _sparse_input = True
-    _params = ("degree", "interaction_only", "include_bias")
+    _params = ("degree", "interaction_only", "include_bias", "order")
 
-    def __init__(self, degree=2, *, interaction_only=False, include_bias=True):
+    def __init__(self, degree=2, *, interaction_only=False, include_bias=True, order="C"):
         self.degree = degree
         self.interaction_only = interaction_only
         self.include_bias = include_bias
+        self.order = order
 
     def fit(self, X, y=None):
+        if self.order not in ("C", "F"):
+            raise ValueError("order must be 'C' or 'F'")
         x = _features(X)
         if isinstance(self.degree, tuple):
             min_deg, max_deg = int(self.degree[0]), int(self.degree[1])
@@ -350,8 +352,16 @@ class PolynomialFeatures(_Transformer):
         # Degrees fit in intp. Match NumPy's signed counts without a second copy.
         return self._fitted().powers().view(np.intp)
 
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Return one name per fitted term without building ``powers_``."""
+        names = None if input_features is None else _names(self, input_features).tolist()
+        return np.asarray(self._fitted().feature_names(names), dtype=object)
+
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X)))
+        result = _unpack(self._fitted().transform(_features(X)))
+        if self.order == "F" and isinstance(result, np.ndarray):
+            return np.asfortranarray(result)
+        return result
 
 
 def _wide_id(value):
@@ -512,7 +522,7 @@ def _category_dtype(X, values):
     return np.dtype(object)
 
 
-class OrdinalEncoder(_Transformer):
+class OrdinalEncoder(_OneToOne):
     """Encode each column separately, preserving observed NaNs by default.
 
     A NaN first seen at transform time follows the unknown-category policy.
@@ -571,9 +581,6 @@ class OrdinalEncoder(_Transformer):
     def inverse_transform(self, X):
         out = self._fitted().inverse(_array(X))
         return np.asarray(out, dtype=object if self.handle_unknown == "use_encoded_value" else self._dtype)
-
-    def get_feature_names_out(self, input_features=None):
-        return _names(self, input_features)
 
 
 class OneHotEncoder(_Transformer):

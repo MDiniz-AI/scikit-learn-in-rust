@@ -8,6 +8,7 @@ from scipy import sparse
 from sklearn import naive_bayes
 from sklearn.base import clone
 from sklearn.datasets import load_digits
+from sklearn.exceptions import NotFittedError
 from sklearn.feature_extraction import DictVectorizer, text
 
 import sklearn_rust as rust
@@ -144,6 +145,29 @@ def test_hashing_uses_the_same_indic_word_boundaries():
     expected /= np.linalg.norm(expected, axis=1, keepdims=True)
     actual = rust.HashingVectorizer(n_features=256).transform(docs)
     assert_allclose(actual.toarray(), expected, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("sparse_output", [False, True])
+def test_tfidf_names_keep_vocabulary_order_across_queries_and_refits(sparse_output):
+    docs = ["red green red", "blue green", "blue"]
+    counts = rust.CountVectorizer(sparse_output=sparse_output).fit(docs)
+    names = counts.get_feature_names_out()
+    model = rust.TfidfTransformer(sparse_output=sparse_output)
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    model.fit(counts.transform(docs))
+    ref = text.TfidfTransformer().fit(text.CountVectorizer().fit_transform(docs))
+    query = counts.transform(["green new", "unknown"])
+    for supplied in (None, names):
+        result = model.get_feature_names_out(supplied)
+        assert_array_equal(result, ref.get_feature_names_out(supplied), strict=True)
+        assert result.shape == (model.transform(query).shape[1],)
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(names[:-1])
+    with pytest.raises(ValueError):
+        model.fit([[-1.]])
+    assert_array_equal(model.get_feature_names_out(names), ["blue", "green", "red"])
+    assert_array_equal(model.fit([[2.]]).get_feature_names_out(), ["x0"])
 
 
 def test_transformer_canonicalizes_sparse_counts_without_mutating_input():

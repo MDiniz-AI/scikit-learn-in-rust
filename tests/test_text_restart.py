@@ -74,6 +74,8 @@ def test_reloaded_counts_then_weighting_match_the_combined_transform(restore):
     tfidf = rust.TfidfTransformer(sparse_output=True).fit(counts.transform(DOCS))
     copied, weighting = restore((counts, tfidf))
     assert_array_equal(copied.get_feature_names_out(), counts.get_feature_names_out())
+    names = copied.get_feature_names_out()
+    assert_array_equal(weighting.get_feature_names_out(names), names, strict=True)
     actual = weighting.transform(copied.transform(QUERY))
     expected = rust.TfidfVectorizer().fit(DOCS).transform(QUERY)
     assert_array_equal(actual.toarray(), expected)
@@ -120,6 +122,7 @@ def test_saved_monomials_keep_column_order_and_ignore_pending_settings(restore, 
     model.set_params(degree=1, interaction_only=not distinct, include_bias=not bias)
     saved = restore(model)
     assert saved.n_output_features_ == ref.n_output_features_
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out(), strict=True)
     assert_array_equal(saved.powers_, ref.powers_, strict=True)
     assert_array_equal(saved.transform(query), ref.transform(query))
     assert_array_equal(saved.transform(sparse.csr_matrix(query)).toarray(), ref.transform(query))

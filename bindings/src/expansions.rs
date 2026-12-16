@@ -206,6 +206,11 @@ impl Poly {
         self.0.n_features_out()
     }
 
+    fn feature_names(&self, py: Python<'_>, inputs: Option<Vec<String>>) -> PyResult<Vec<String>> {
+        py.detach(|| self.0.feature_names(inputs.as_deref()))
+            .map_err(invalid)
+    }
+
     fn powers<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<usize>>> {
         Ok(py
             .detach(|| self.0.powers())
