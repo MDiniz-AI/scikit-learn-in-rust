@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Labels, Matrix, Result, array,
+    ensemble::{VotingClassifier, classifier_trainer, probability_trainer},
     linear_model::{LogisticRegression, RidgeClassifier},
     multiclass::{Classifier, ClassifierModel, OneVsRestClassifier},
     multioutput::MultiOutputClassifier,
@@ -161,6 +162,48 @@ fn probability_only_closure_keeps_the_positive_column_for_each_class() -> Result
     assert_eq!(
         model.predict_proba(&query)?,
         array![[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_same_scaled_classifier_serves_one_vs_rest_and_both_kinds_of_vote() -> Result<()> {
+    let (x, y, query) = data();
+    let scaled = || WithResponses(Pipeline::new(Standardize, LogisticRegression::new()));
+    let scaler = StandardScaler::fit(&x)?;
+    let direct = LogisticRegression::new().fit(&scaler.transform(&x)?, &y)?;
+    let z = scaler.transform(&query)?;
+    let expected = direct.predict_proba(&z)?;
+    let ovr = OneVsRestClassifier::new(scaled()).fit(&x, &y)?;
+    let hard = VotingClassifier::new(vec![
+        classifier_trainer(scaled()),
+        classifier_trainer(OneVsRestClassifier::new(scaled())),
+    ])
+    .fit(&x, &y)?;
+    let soft = VotingClassifier::soft(vec![
+        probability_trainer(scaled()),
+        probability_trainer(OneVsRestClassifier::new(scaled())),
+    ])
+    .fit(&x, &y)?;
+    assert_eq!(soft.classes(), &[7, 42]);
+    assert_eq!(hard.predict(&query)?, direct.predict(&z)?);
+    assert_eq!(soft.predict(&query)?, direct.predict(&z)?);
+    assert_eq!(
+        ovr.decision_function(&query)?,
+        direct.decision_function(&z)?
+    );
+    // Binary OvR recovers P(0) by subtraction, so allow one rounding step.
+    for (a, b) in soft.predict_proba(&query)?.iter().zip(&expected) {
+        assert!((a - b).abs() <= f64::EPSILON);
+    }
+    let wrong = Matrix::zeros((2, 1));
+    assert!(hard.predict(&wrong).is_err());
+    assert!(soft.predict_proba(&wrong).is_err());
+    let margin = WithResponses(Pipeline::new(Standardize, RidgeClassifier::default()));
+    let unsupported = VotingClassifier::soft(vec![probability_trainer(margin)]).fit(&x, &y)?;
+    assert_eq!(
+        unsupported.predict_proba(&query),
+        Err("classifier does not provide probabilities")
     );
     Ok(())
 }
