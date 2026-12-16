@@ -4,6 +4,8 @@ use tempfile::tempdir;
 
 #[path = "workflow/blend.rs"]
 mod blend;
+#[path = "workflow/checkpoint_sizes.rs"]
+mod checkpoint_sizes;
 #[path = "workflow/gaussian.rs"]
 mod gaussian;
 #[path = "workflow/recent.rs"]
