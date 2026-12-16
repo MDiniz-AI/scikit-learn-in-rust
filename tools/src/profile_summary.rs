@@ -28,9 +28,17 @@ fn median(mut data: Vec<f64>) -> f64 {
     f64::midpoint(data[(n - 1) / 2], data[n / 2])
 }
 
-// Each worker contributes one median and one independently sampled RSS
-// peak. Pooling timed calls would give some rounds disproportionate weight.
-fn measurement(phase: &Value) -> Result<[f64; 3]> {
+const METRICS: [&str; 4] = [
+    "Time (ms)",
+    "RSS before the call (MiB)",
+    "Peak RSS (MiB)",
+    "Extra RSS (MiB)",
+];
+type Measurement = [f64; METRICS.len()];
+
+// Pooling timed calls would give some rounds disproportionate weight.
+// Keep the sampled start: median(peak) - median(extra) need not equal it.
+fn measurement(phase: &Value) -> Result<Measurement> {
     let number = |key: &str| {
         phase[key]
             .as_f64()
@@ -55,10 +63,10 @@ fn measurement(phase: &Value) -> Result<[f64; 3]> {
         start >= 0. && peak >= start && (peak - start - extra).abs() < 1e-9,
         "inconsistent RSS"
     );
-    Ok([time, peak, extra])
+    Ok([time, start, peak, extra])
 }
 
-type Pair = [Option<[f64; 3]>; 2];
+type Pair = [Option<Measurement>; 2];
 type Evidence<'a> = BTreeMap<&'a str, &'a Value>;
 
 // Stacking profiles share dataset settings across widths, but each width
@@ -272,12 +280,9 @@ fn summarize(report: &Value) -> Result<String> {
     }
     writeln!(
         text,
-        "\nMedians across rounds. Paired change = median(current − baseline). Lower is better."
+        "\nMedians across rounds. Paired change = median(current − baseline). Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
-    for (metric, title) in ["Time (ms)", "Peak RSS (MiB)", "Extra RSS (MiB)"]
-        .iter()
-        .enumerate()
-    {
+    for (metric, title) in METRICS.iter().enumerate() {
         writeln!(
             text,
             "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |\n|---:|---|---:|---:|---:|---:|"
@@ -395,9 +400,35 @@ mod tests {
             serde_json::from_str(include_str!("../../docs/profiles/stacking-kfold.json"))?;
         let text = summarize(&data)?;
         assert!(text.contains("32 workers · 4 rounds"));
-        assert_eq!(text.matches("| fit |").count(), 4 * 3);
+        assert_eq!(text.matches("| fit |").count(), 4 * METRICS.len());
         assert!(text.contains("\"parallel_fits\":null"));
         assert!(text.contains("\"parallel_fits\":4"));
+        Ok(())
+    }
+
+    #[test]
+    fn starting_rss_cannot_be_reconstructed_from_two_other_medians() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            if run["build"] == "current" {
+                let index = run["round"].as_u64().unwrap() as usize - 1;
+                let (start, peak) = [(1, 10), (3, 4), (7, 12)][index];
+                let fit = &mut run["result"]["fit"];
+                fit["baseline_mib"] = json!(start);
+                fit["peak_mib"] = json!(peak);
+                fit["extra_mib"] = json!(peak - start);
+            }
+        }
+        let text = summarize(&data)?;
+        // Median start is 3; subtracting medians would give 10 - 5 = 5.
+        let table = text.split_once("RSS before the call (MiB)").unwrap().1;
+        assert!(
+            table
+                .split_once("###")
+                .unwrap()
+                .0
+                .contains("2.0000 | 3.0000 | +1.0000 | 1 / 0 / 2")
+        );
         Ok(())
     }
 
