@@ -109,23 +109,69 @@ fn ranks(x: &Vector, ids: &[usize]) -> Vector {
 struct Block {
     start: usize,
     end: usize,
-    mean: f64,
+    value: f64,
     weight: f64,
 }
 
-impl Block {
-    fn merge(self, right: Self) -> Result<Self> {
-        let weight = self.weight + right.weight;
+struct Pool {
+    blocks: Vec<Block>,
+    increasing: bool,
+    binary: bool,
+}
+
+impl Pool {
+    fn new(y: &Vector, weights: Option<&Vector>, increasing: bool) -> Self {
+        Self {
+            blocks: Vec::new(),
+            increasing,
+            binary: y.iter().enumerate().all(|(i, &v)| {
+                let weight = weights.map_or(1., |w| w[i]);
+                weight == 0. || (weight == 1. && (v == 0. || v == 1.))
+            }),
+        }
+    }
+
+    // For unit-weight indicators, store the number of events instead of a
+    // rounded mean. A one-ULP shift can move a whole plateau to another bin.
+    fn height(&self, block: Block) -> f64 {
+        if self.binary {
+            block.value / block.weight
+        } else {
+            block.value
+        }
+    }
+
+    fn merge(&self, left: Block, right: Block) -> Result<Block> {
+        let weight = left.weight + right.weight;
         if !weight.is_finite() {
             return Err("sample weight overflow");
         }
-        let mean = blend(self.mean, right.mean, right.weight / weight);
-        Ok(Self {
-            start: self.start,
+        let value = if self.binary {
+            left.value + right.value
+        } else {
+            blend(left.value, right.value, right.weight / weight)
+        };
+        Ok(Block {
+            start: left.start,
             end: right.end,
-            mean,
+            value,
             weight,
         })
+    }
+
+    // A new observation can only violate the last ordering constraint.
+    // Each pop permanently removes a boundary, so at most n-1 merges occur.
+    fn push(&mut self, mut next: Block) -> Result<()> {
+        while let Some(&left) = self.blocks.last() {
+            let (a, b) = (self.height(left), self.height(next));
+            if (self.increasing && a < b) || (!self.increasing && a > b) {
+                break;
+            }
+            next = self.merge(left, next)?;
+            self.blocks.pop();
+        }
+        self.blocks.push(next);
+        Ok(())
     }
 }
 
@@ -135,19 +181,6 @@ fn blend(a: f64, b: f64, t: f64) -> f64 {
     } else {
         a * (1. - t) + b * t
     }
-}
-
-// A new observation can only violate the last ordering constraint.
-// Each pop permanently removes a boundary, so at most n-1 merges occur.
-fn pool(stack: &mut Vec<Block>, mut next: Block, increasing: bool) -> Result<()> {
-    while let Some(left) = stack.last() {
-        if (increasing && left.mean < next.mean) || (!increasing && left.mean > next.mean) {
-            break;
-        }
-        next = stack.pop().unwrap().merge(next)?;
-    }
-    stack.push(next);
-    Ok(())
 }
 
 fn validate(y: &Vector, weights: Option<&Vector>) -> Result<()> {
@@ -166,26 +199,23 @@ pub fn isotonic_regression(
     increasing: bool,
 ) -> Result<Vector> {
     validate(y, weights)?;
-    let mut stack = Vec::new();
-    for (i, &mean) in y.iter().enumerate() {
+    let mut pool = Pool::new(y, weights, increasing);
+    for (i, &value) in y.iter().enumerate() {
         let weight = weights.map_or(1., |w| w[i]);
         if weight == 0. {
             return Err("ordered projection needs strictly positive weights");
         }
-        pool(
-            &mut stack,
-            Block {
-                start: i,
-                end: i,
-                mean,
-                weight,
-            },
-            increasing,
-        )?;
+        pool.push(Block {
+            start: i,
+            end: i,
+            value,
+            weight,
+        })?;
     }
     let mut out = Vector::zeros(y.len());
-    for b in stack {
-        out.slice_mut(ndarray::s![b.start..=b.end]).fill(b.mean);
+    for &b in &pool.blocks {
+        out.slice_mut(ndarray::s![b.start..=b.end])
+            .fill(pool.height(b));
     }
     Ok(out)
 }
@@ -223,28 +253,28 @@ impl IsotonicRegression {
         if let Some(w) = w {
             ids.retain(|&i| w[i] > 0.);
         }
-        let mut stack = Vec::new();
+        let mut pool = Pool::new(y, w, increasing);
         let mut i = 0;
         while i < ids.len() {
             let point = |row| Block {
                 start: row,
                 end: row,
-                mean: y[row],
+                value: y[row],
                 weight: w.map_or(1., |w| w[row]),
             };
             let mut block = point(ids[i]);
             i += 1;
             // All observations at the same location share one fitted value.
             while i < ids.len() && x[ids[i]] == x[block.start] {
-                block = block.merge(point(ids[i]))?;
+                block = pool.merge(block, point(ids[i]))?;
                 i += 1;
             }
-            pool(&mut stack, block, increasing)?;
+            pool.push(block)?;
         }
         let mut xs = Vec::new();
         let mut ys = Vec::new();
-        for b in stack {
-            let height = b.mean.clamp(lo, hi);
+        for &b in &pool.blocks {
+            let height = pool.height(b).clamp(lo, hi);
             for v in [x[b.start], x[b.end]] {
                 if xs.last() == Some(&v) {
                     continue;

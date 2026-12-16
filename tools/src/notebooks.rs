@@ -6,8 +6,8 @@ use pulldown_cmark::{Parser, html};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Stdio};
 
-// Model ID and the frame shown before the visitor presses Play.
-pub const BOOKS: [(&str, usize); 14] = [
+// Notebook ID and the frame shown before the visitor presses Play.
+pub const BOOKS: [(&str, usize); 15] = [
     ("kde", 2),
     ("kmeans", 2),
     ("target-encoding", 5),
@@ -22,6 +22,7 @@ pub const BOOKS: [(&str, usize); 14] = [
     ("signed-votes", 0),
     ("fourth-row", 11),
     ("rain-rule", 20),
+    ("calibration-gap", 0),
 ];
 const SETUP: &str = r#":opt 0
 :dep sklearn_notebooks = { git = "https://github.com/dmoliveira/scikit-learn-in-rust" }"#;
@@ -114,7 +115,21 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
     html::push_html(&mut heading, Parser::new(&src));
     let mut body = String::new();
     let mut interactive = true;
+    let mut solution = false;
     for cell in cells {
+        // Keep consecutive explanation, code and output cells together.
+        // Downloads retain the original Jupyter cells and their saved values.
+        let tagged = cell["metadata"]["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|tag| tag == "solution"));
+        if tagged != solution {
+            body.push_str(if tagged {
+                "<details class=\"solution\"><summary>Reveal the calculation</summary>"
+            } else {
+                "</details>"
+            });
+            solution = tagged;
+        }
         let src = serde_json::from_value::<Vec<String>>(cell["source"].clone())?.concat();
         if cell["cell_type"] == "markdown" {
             let md = src.replace(
@@ -149,6 +164,9 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
                 BASE64_STANDARD.encode(svg),frames[idx].0
             ));
         }
+    }
+    if solution {
+        body.push_str("</details>");
     }
     Ok(include_str!("reader.html")
         .replace("{id}", id)
