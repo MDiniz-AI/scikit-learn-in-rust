@@ -122,6 +122,15 @@ def test_scores(power, sign):
                         getattr(metrics, name)(y, pred, sample_weight=w))
 
 
+@pytest.mark.parametrize("name", [
+    "mean_tweedie_deviance", "mean_poisson_deviance", "mean_gamma_deviance", "d2_tweedie_score",
+])
+def test_standalone_metrics_require_vectors_even_when_glm_score_accepts_a_scalar(name):
+    for module in (metrics, rust.metrics):
+        with pytest.raises(ValueError):
+            getattr(module, name)([1., 2., 4.], [1., 3., 2.], sample_weight=2.)
+
+
 def test_invalid_domain_does_not_replace_previous_fit():
     x = [[0.], [1.], [2.]]
     fit = rust.GammaRegressor().fit(x, [1., 2., 4.])
