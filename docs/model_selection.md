@@ -24,6 +24,14 @@ The fitted `sparse_output_` decision applies to later queries, even if
 every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
 sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
 
+**What happens to unselected columns?** Python `ColumnTransformer` drops
+them by default. Set `remainder="passthrough"` to append their original
+values or `remainder=StandardScaler()` to append scaled values. If the
+explicit branches select column 3 and drop column 1, the scaler learns
+columns 0 and 2, in that order. The fitted branch lives in `transformers_`;
+changing `remainder` takes effect on the next successful fit.
+[Check sparse and supervised remainders](../tests/test_column_transformer.py).
+
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
 subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
 learns **102.5**, but a Python `FrozenEstimator` must keep subtracting

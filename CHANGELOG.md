@@ -24,6 +24,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `cargo xtask` now checks the active worktree when multiple checkouts
   share a build directory. A reused executable could previously read the
   other checkout's proofs and evidence or write release notes there.
+- Python `ColumnTransformer` now fits an estimator passed as `remainder`
+  instead of silently dropping unselected columns. Empty selections are skipped
+  ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
 
 ## 0.3.0 — 2026-12-16
 
