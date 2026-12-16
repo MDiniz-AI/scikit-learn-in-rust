@@ -206,30 +206,32 @@ class StandardScaler(_Transformer):
 
 
 class _ScaleFeatures(_Transformer):
+    _allow_nan = True
+
     def fit(self, X, y=None):
-        x = _features(X)
+        x = _features(X, allow_nan=True)
         self._store(_native.Scaler(x, self._kind), x)
         self._stats()
         return self
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X), False))
+        return _unpack(self._fitted().transform(_features(X, allow_nan=True), False))
 
     def inverse_transform(self, X):
-        return _unpack(self._fitted().transform(_features(X), True))
+        return _unpack(self._fitted().transform(_features(X, allow_nan=True), True))
 
 
 class _Extrema(_ScaleFeatures):
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_features(X))
+        self._model.update(_features(X, allow_nan=True))
         self._stats()
         return self
 
 
 class MinMaxScaler(_Extrema):
-    """Scale to [0, 1] without clipping held-out rows."""
+    """Scale observed values to [0, 1] without clipping held-out rows."""
     _kind = "range"
 
     def _stats(self):
@@ -239,7 +241,7 @@ class MinMaxScaler(_Extrema):
 
 
 class MaxAbsScaler(_Extrema):
-    """Scale finite columns without shifting zero. Sparse input returns CSR."""
+    """Scale observed values without shifting zero. Sparse input returns CSR."""
     _kind = "max_abs"
     _sparse_input = True
 
@@ -248,7 +250,7 @@ class MaxAbsScaler(_Extrema):
 
 
 class RobustScaler(_ScaleFeatures):
-    """Center by the median and scale by the interquartile range."""
+    """Center and scale by the median and interquartile range of observed values."""
     _kind = "robust"
 
     def _stats(self):
