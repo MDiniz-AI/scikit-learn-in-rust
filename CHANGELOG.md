@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
+  in one-vs-rest and voting with `WithResponses`. Voting and stacking can
+  also fit dense regressors through `regressor_trainer`.
+
 ## 0.4.0 — 2026-12-16
 
 You can now save or copy **24 more fitted Python estimators** with
