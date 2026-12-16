@@ -16,39 +16,50 @@ def pairwise_kernels(X, Y=None, metric="linear", *, gamma=None, degree=3, coef0=
     return _native.pairwise(_features(X), None if Y is None else _features(Y), opts)
 
 
-def _vectors(y_true, y_pred, dtype=None):
-    a, b = np.asarray(y_true, dtype=dtype), np.asarray(y_pred, dtype=dtype)
+def _vectors(a, b):
     if a.ndim != 1 or a.shape != b.shape or not a.size:
         raise ValueError("Expected two nonempty vectors of equal length")
     return a, b
 
 
 def _classification(metric, y_true, y_pred, pos_label=None):
-    a, b = _vectors(y_true, y_pred)
+    from ._base import _label_array, _label_pair, _valid_label_numbers
+    a, b = _vectors(_label_array(y_true), _label_array(y_pred))
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
         raise ValueError("Incompatible label types")
-    labels = np.concatenate([a, b])
-    if labels.dtype.kind == "f" and not np.isfinite(labels).all():
+    if not all(_valid_label_numbers(v, discrete=False) for v in (a, b)):
         raise ValueError("Labels must be finite")
+    # Joining int64 and uint64 first can turn distinct labels into a hit.
+    labels = np.concatenate(_label_pair(a, b))
     if metric == "f1":
-        codes = (labels == pos_label).astype(np.uintp)
+        labels, positive = _label_pair(labels, _label_array(pos_label))
+        if positive.ndim:
+            raise ValueError("Expected a single positive label")
+        codes = (labels == positive).astype(np.uintp)
     else:
         _, codes = np.unique(labels, return_inverse=True)
         codes = codes.astype(np.uintp, copy=False)
-    return _native.classification_score(metric, codes[:len(a)], codes[len(a):])
+    return metric, codes[:len(a)], codes[len(a):]
 
 
-def accuracy_score(y_true, y_pred):
-    return _classification("accuracy", y_true, y_pred)
+def accuracy_score(y_true, y_pred, *, sample_weight=None):
+    """Correct fraction of the evaluation mass, using nonnegative row weights."""
+    args = _classification("accuracy", y_true, y_pred)
+    if sample_weight is None:
+        return _native.classification_score(*args)
+    weights = np.asarray(sample_weight)
+    if np.iscomplexobj(weights) or weights.shape != args[1].shape:
+        raise ValueError("Expected one real weight per observation")
+    return _native.classification_score(*args, weights.astype(np.float64, copy=False))
 
 
 def balanced_accuracy_score(y_true, y_pred):
-    return _classification("balanced_accuracy", y_true, y_pred)
+    return _native.classification_score(*_classification("balanced_accuracy", y_true, y_pred))
 
 
 def f1_score(y_true, y_pred, *, pos_label=1):
     """F1 for one label versus all remaining labels."""
-    return _classification("f1", y_true, y_pred, pos_label)
+    return _native.classification_score(*_classification("f1", y_true, y_pred, pos_label))
 
 
 def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):
@@ -111,7 +122,8 @@ def explained_variance_score(y_true, y_pred, *, sample_weight=None, multioutput=
 
 
 def _tweedie(y_true, y_pred, power, score, sample_weight):
-    a, b = _vectors(y_true, y_pred, np.float64)
+    from ._base import _array
+    a, b = _vectors(_array(y_true), _array(y_pred))
     w = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
     return _native.tweedie(a, b, power, score, w)
 

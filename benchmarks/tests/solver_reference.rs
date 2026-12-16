@@ -7,8 +7,8 @@ use sklearn_rust::{
     Axis, Matrix, Vector, array,
     csr::Features,
     linear_model::{
-        LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM, SGDRegressor, SgdLoss,
-        SgdOptions, SgdPenalty, SgdRate, SolverStop,
+        ElasticNet, LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM, SGDRegressor,
+        SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop,
     },
 };
 
@@ -195,6 +195,61 @@ fn weighted_lsqr_residuals_before_and_at_convergence() -> PyResult<()> {
             } else {
                 assert!(g.dot(&g) < 1e-24);
                 assert_eq!(report.stop_reason, SolverStop::Converged);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn common_sign_cancels_but_mixed_weights_can_reverse_curvature() -> PyResult<()> {
+    reference(|py| {
+        let x = array![[0.], [1.], [3.]];
+        let y = array![0., 2., 0.];
+        let q = array![[2.]];
+        let csr = Features::from(&x).to_csr().unwrap();
+        let dense = x.clone().into_pyarray(py).into_any();
+        let sparse = py
+            .import("scipy.sparse")?
+            .getattr("csr_matrix")?
+            .call1((&dense,))?;
+        let target = y.clone().into_pyarray(py);
+        let query = q.clone().into_pyarray(py);
+        let options = PyDict::new(py);
+        options.set_item("alpha", 0.25)?;
+        options.set_item("fit_intercept", false)?;
+        options.set_item("max_iter", 20)?;
+        for (name, ratio, slope) in [("Lasso", 1., 1.5), ("ElasticNet", 0.5, 1.4)] {
+            let cfg = ElasticNet::new()
+                .with_l1_ratio(ratio)
+                .with_alpha(0.25)
+                .with_fit_intercept(false)
+                .with_max_iter(20);
+            for (input, data) in [
+                (Features::from(&x), &dense),
+                (Features::from(&csr), &sparse),
+            ] {
+                for w in [array![1., 1., 0.], array![-1., -1., -0.]] {
+                    let (model, warned) = fit(name, &options, data, &target, Some(&w))?;
+                    let native = cfg.fit_with_sample_weight(input, &y, &w).unwrap();
+                    assert!(native.converged && !warned);
+                    near(values(&model.getattr("coef_")?)?[0], slope, 1e-13);
+                    near(native.coef[0], slope, 1e-13);
+                    let held_out = values(&model.call_method1("predict", (&query,))?)?;
+                    near(native.predict(&q).unwrap()[0], held_out[0], 1e-13);
+                }
+                // Same total as [1, 1, 0], but weighted curvature is -4
+                // before adding at most 1/8 from the L2 penalty.
+                let mixed = array![2., 1., -1.];
+                let (model, warned) = fit(name, &options, data, &target, Some(&mixed))?;
+                assert!(warned);
+                let gap = model.getattr("dual_gap_")?.extract::<f64>()?;
+                match input {
+                    Features::Dense(_) => assert!(gap.is_nan()),
+                    Features::Sparse(_) => assert!(gap.is_finite() && gap > 0.),
+                }
+                assert!(cfg.fit_with_sample_weight(input, &y, &mixed).is_err());
             }
         }
         Ok(())
