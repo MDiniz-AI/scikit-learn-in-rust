@@ -33,6 +33,20 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `FastICA` passes the full projection and `fun_args` to a callable
   `fun` in both parallel and deflation modes
   ([#341](https://github.com/dmoliveira/scikit-learn-in-rust/issues/341)).
+- Follow column names through a fitted [Python pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md)
+  with `get_feature_names_out()`. Names follow the fitted remainder,
+  dropped categories, retained imputer values and missing-value flags.
+  Use `feature_name_combiner` to name one-hot indicators and
+  `feature_names_out` to name the results of a `FunctionTransformer`.
+- Append missing-value flags in training column order with Python
+  `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
+  A column dropped because every training value was missing still gets a flag.
+
+### Fixed
+
+- The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
+  flags from `np.isnan(query)` instead of returning all false. A standalone
+  `MissingIndicator` still takes the raw `query`.
 
 ## 0.5.0 — 2026-12-16
 

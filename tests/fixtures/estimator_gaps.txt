@@ -12,7 +12,7 @@ cluster.OPTICS algorithm leaf_size memory metric_params n_jobs
 cluster.SpectralBiclustering n_svd_vecs svd_method
 cluster.SpectralClustering eigen_solver eigen_tol kernel_params n_jobs verbose
 cluster.SpectralCoclustering n_svd_vecs svd_method
-compose.ColumnTransformer n_jobs transformer_weights verbose verbose_feature_names_out get_feature_names_out()
+compose.ColumnTransformer n_jobs transformer_weights verbose
 compose.TransformedTargetRegressor check_inverse
 covariance.GraphicalLasso eps verbose
 covariance.GraphicalLassoCV eps n_jobs verbose
@@ -52,10 +52,10 @@ feature_selection.RFE importance_getter verbose
 feature_selection.RFECV importance_getter n_jobs scoring verbose
 feature_selection.SelectFromModel importance_getter norm_order prefit
 feature_selection.SequentialFeatureSelector n_jobs scoring tol
-impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose get_feature_names_out()
-impute.KNNImputer copy metric missing_values get_feature_names_out()
-impute.MissingIndicator missing_values sparse get_feature_names_out()
-impute.SimpleImputer add_indicator copy fill_value missing_values get_feature_names_out()
+impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose
+impute.KNNImputer copy metric missing_values
+impute.MissingIndicator missing_values sparse
+impute.SimpleImputer copy fill_value missing_values
 kernel_approximation.Nystroem kernel_params n_jobs
 kernel_ridge.KernelRidge kernel_params
 linear_model.ARDRegression copy_X verbose
@@ -127,15 +127,14 @@ neighbors.RadiusNeighborsTransformer algorithm leaf_size metric metric_params n_
 neural_network.BernoulliRBM verbose
 neural_network.MLPClassifier max_fun
 neural_network.MLPRegressor loss max_fun
-pipeline.FeatureUnion n_jobs verbose verbose_feature_names_out get_feature_names_out()
-pipeline.Pipeline memory transform_input verbose get_feature_names_out()
+pipeline.FeatureUnion n_jobs verbose
+pipeline.Pipeline memory transform_input verbose
 preprocessing.Binarizer copy
-preprocessing.FunctionTransformer accept_sparse check_inverse feature_names_out inv_kw_args kw_args
 preprocessing.MaxAbsScaler clip copy
 preprocessing.MinMaxScaler clip copy feature_range
 preprocessing.MultiLabelBinarizer classes
 preprocessing.Normalizer copy
-preprocessing.OneHotEncoder categories dtype feature_name_combiner max_categories min_frequency get_feature_names_out()
+preprocessing.OneHotEncoder categories max_categories min_frequency
 preprocessing.OrdinalEncoder categories max_categories min_frequency
 preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
 semi_supervised.LabelPropagation n_jobs
