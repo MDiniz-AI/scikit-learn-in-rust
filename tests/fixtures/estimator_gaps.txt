@@ -141,12 +141,12 @@ preprocessing.RobustScaler copy quantile_range unit_variance with_centering with
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
-svm.LinearSVC class_weight dual multi_class random_state verbose
+svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
-svm.NuSVC break_ties cache_size class_weight decision_function_shape random_state shrinking verbose
+svm.NuSVC cache_size random_state shrinking verbose
 svm.NuSVR cache_size shrinking verbose
 svm.OneClassSVM cache_size verbose
-svm.SVC cache_size class_weight random_state verbose
+svm.SVC cache_size random_state verbose
 svm.SVR cache_size verbose
 tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
