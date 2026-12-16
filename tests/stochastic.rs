@@ -8,6 +8,31 @@ use sklearn_rust::{
 };
 
 #[test]
+fn masked_rows_still_need_finite_features_and_targets() -> Result<()> {
+    let mut rows = Matrix::from_elem((513, 2), f64::NAN);
+    rows.column_mut(0).fill(0.25);
+    let column = rows.slice_move(ndarray::s![.., ..;2]);
+    let mut targets = Vector::from_elem(1026, f64::NAN);
+    targets.slice_mut(ndarray::s![..;2]).fill(1.);
+    let response = targets.slice_move(ndarray::s![..;2]);
+    let mut weights = Vector::zeros(513);
+    weights[0] = 1.;
+    let model = SGDRegressor::default();
+    let mut fit = model.partial_fit(&column, &response, Some(&weights))?;
+    let coef = fit.coef.clone();
+    for (mut x, mut y) in [(column.to_owned(), response.to_owned()), (column, response)] {
+        x[[512, 0]] = f64::INFINITY;
+        assert!(fit.partial_fit(&x, &y, Some(&weights)).is_err());
+        x[[512, 0]] = 0.25;
+        y[512] = f64::NAN;
+        assert!(fit.partial_fit(&x, &y, Some(&weights)).is_err());
+        assert_eq!(fit.samples_seen(), 513);
+        assert_eq!(fit.coef, coef);
+    }
+    Ok(())
+}
+
+#[test]
 fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> {
     for width in [1, 2, 17, 1025] {
         // Each observation is a non-contiguous column in the original layout.
