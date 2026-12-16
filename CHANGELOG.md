@@ -57,15 +57,28 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   on the same answered questions in three recordings. Explore both horizons
   and transitions, replay delayed labels with River and verify the paired
   errors offline with `cargo xtask streams verify`.
+- Start a [daily recorder](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#how-do-i-record-a-utc-day)
+  before midnight with `streams capture --utc-day YYYY-MM-DD`. It keeps
+  polls in their UTC slots and reports counts during collection.
 - Append missing-value flags in training column order with Python
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.
+
+### Changed
+
+- Dense quantile transforms reuse each feature's landmarks across a block
+  of rows. The inverse checks the fitted ranks before using a direct lookup.
+  See the [timings and rounding example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-quantile-grid-matter).
 
 ### Fixed
 
 - Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
   [fitted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#how-many-coordinates-should-a-worker-return)
   and feature names through `deepcopy`, pickle and joblib.
+- `RBFSampler`, `SkewedChi2Sampler`, `PolynomialCountSketch` and
+  `KernelCenterer` now preserve sampled features and
+  [training means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#where-is-zero-for-a-new-query)
+  across Python copies and worker restarts ([#400](https://github.com/dmoliveira/scikit-learn-in-rust/issues/400)).
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.

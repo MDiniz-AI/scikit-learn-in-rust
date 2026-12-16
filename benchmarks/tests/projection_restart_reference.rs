@@ -79,6 +79,43 @@ fn restored_ranks_follow_clipping_ties_and_the_inverse_grid() -> Result<()> {
 
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]
+fn normal_tails_clip_in_both_reading_and_rank_units() -> Result<()> {
+    // For the wide interval, 1e-6 of a reading is only 5e-8 of a rank.
+    // For the narrow one, 5e-8 of a reading is 5e-7 of a rank.
+    let x = sklearn_rust::array![[0., 0.], [20., 0.1]];
+    let q = sklearn_rust::array![[1e-6, 5e-8], [20. - 1e-6, 0.1 - 5e-8], [2., 0.01]];
+    let fit = QuantileTransformer {
+        output_distribution: QuantileOutput::Normal,
+        ..QuantileTransformer::new(2)
+    }
+    .fit(&x)
+    .map_err(Error::msg)?;
+    let z = fit.transform(&q).map_err(Error::msg)?;
+    let back = fit.inverse_transform(&z).map_err(Error::msg)?;
+    assert_eq!(back.row(0), x.row(0));
+    assert_eq!(back.row(1), x.row(1));
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let settings = PyDict::new(py);
+        settings.set_item("n_quantiles", 2)?;
+        settings.set_item("output_distribution", "normal")?;
+        let reference = py
+            .import("sklearn.preprocessing")?
+            .getattr("QuantileTransformer")?
+            .call((), Some(&settings))?;
+        reference.call_method1("fit", (x.to_pyarray(py),))?;
+        let expected = reference.call_method1("transform", (q.to_pyarray(py),))?;
+        compare(&z, &expected, 1e-9)?;
+        compare(
+            &back,
+            &reference.call_method1("inverse_transform", (&expected,))?,
+            1e-9,
+        )
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
 fn resumed_rbf_maps_keep_their_sampled_or_centered_basis() -> Result<()> {
     let x = readings(4097, 394);
     let q = readings(521, 395);

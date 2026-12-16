@@ -934,6 +934,87 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example dictionary_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 5 --rounds 6 --baseline target/dictionary-dense --output target/dictionary-direct.json
 ```
 
+### How much does the quantile grid matter?
+
+**At 1,000 uniform landmarks, mapping 32,769 new rows took 11.62 → 9.08 ms.
+Mapping them back took 11.93 → 5.77 ms.** These are native transforms
+on one thread, with fitting outside the clock. Every measured build
+returned bit-identical landmarks, ranks, transformed values and inverses
+for the same case.
+
+The inverse starts from a regularly spaced grid. Multiplying the rank
+by the number of gaps usually gives the right interval, but `0.3 × 10`
+rounds to `3` while the stored knot `3 × 0.1` lies just above `0.3`.
+The [implementation](src/preprocessing/quantiles.rs) checks the two
+neighbors before interpolating. It searches ambiguous edges, including
+exact knots. The [edge test](tests/quantile_map.rs) magnifies the effect
+of getting that interval wrong.
+
+The [first trial](docs/profiles/quantile-bracket.json) (`c152484b`)
+won all 40 inverse pairs but **lost 28 of 30 uniform forward pairs**.
+The [selected change](docs/profiles/quantile-blocks.json) (`908daf9a`)
+also separates the two directions at compile time and reuses one feature's
+landmarks across 128 rows. It won all 80 pairs below.
+
+| Grid | Direction | Before → selected (ms) | Paired time ratio [interval] |
+|---|---|---:|---:|
+| 17 uniform | Forward | 6.2756 → 5.1063 | 1.2343 [1.2169, 1.2458] |
+| | Inverse | 7.4827 → 4.9866 | 1.4932 [1.4879, 1.5469] |
+| 1,000 uniform | Forward | 11.6230 → 9.0790 | 1.2330 [1.2100, 1.3269] |
+| | Inverse | 11.9323 → 5.7665 | 2.1048 [2.0435, 2.1444] |
+| 8,193 uniform | Forward | 22.0953 → 15.5575 | 1.4294 [1.3971, 1.6177] |
+| | Inverse | 17.7729 → 6.7375 | 2.6999 [2.5969, 2.8077] |
+| 1,000 normal | Forward | 40.0591 → 36.5341 | 1.1105 [1.1031, 1.1105] |
+| | Inverse | 25.7728 → 18.6139 | 1.3846 [1.3506, 1.3915] |
+
+For the 1,000-point uniform inverse, starting RSS was 17.55 → 17.50 MiB
+and peak RSS 21.83 → 21.78 MiB. Median extra RSS was 4.28 MiB for both
+builds in every row. Starting and peak medians are independent; see
+[how to read paired results](#comparing-two-native-builds).
+
+**Controls.** With [four threads](docs/profiles/quantile-four-threads.json)
+the selected build won 78/80 pairs. Both losses were on the smallest grid.
+With [17 query rows](docs/profiles/quantile-short.json) and one thread,
+it won 74/80. The short normal forward interval included 1.
+
+**One million rows.** The first check failed on row 644,860, column 7.
+It assumed normal scores clip only within `1e-7` of a measured endpoint.
+The inverse also clips within `1e-7` of an endpoint **in rank units**.
+On a range from 0 to 20 with two landmarks, a reading of `1e-6` is only
+`5e-8` of a rank above zero. Both implementations return zero on inversion.
+The [pinned comparison](benchmarks/tests/projection_restart_reference.rs)
+checks both units. The [revised driver](benchmarks/examples/quantile_grid.rs)
+uses each end's fitted slope and tightens the normal interior tolerance
+from `2e-7` to `1e-9`.
+
+With that check on both workers, the [million-row run](docs/profiles/quantile-million.json)
+won 75/80 pairs on four threads. The 1,000-point uniform inverse went from
+119.4770 to 63.6448 ms, ratio **1.8012 [1.6629, 1.9398]**, winning 10/10.
+Its median extra RSS was 129.72 MiB on both builds. The normal forward
+transform won 7/10, ratio 1.0872 [1.0380, 1.1040].
+
+**Reproduce.** Native release workers on Apple M5 Pro, macOS arm64,
+Rust 1.100.1. Training used 16,385 rows (seed 392), queries a separate
+draw (393), with six rounded and eleven continuous columns and two
+out-of-range queries. Each report has ten rounds, 80 fresh workers,
+separate RSS passes and seven timed calls per direction (101 for short
+queries, three for one million). Intervals resample the five reversed-order
+blocks [as described above](#comparing-two-native-builds).
+
+Use `229a9037` at `../before` and `908daf9a` here for the first table.
+For one million rows, use `8980b980` here, copy only
+`benchmarks/examples/quantile_grid.rs` into the same path at `../before`,
+choose fresh build and output paths, and replace the run settings with
+`--rows 1000000 --threads 4 --repeats 3` keeping the rounds and seed.
+
+```sh
+CARGO_TARGET_DIR="$PWD/target/grid-before" CARGO_BUILD_BUILD_DIR="$PWD/target/grid-before/build" cargo run --manifest-path ../before/Cargo.toml --locked --release -p sklearn-bench --example quantile_grid -- --save-worker "$PWD/target/grid-baseline"
+CARGO_TARGET_DIR="$PWD/target/grid-after" CARGO_BUILD_BUILD_DIR="$PWD/target/grid-after/build" cargo run --locked --release -p sklearn-bench --example quantile_grid -- --baseline target/grid-baseline --threads 1 --rounds 10 --order-seed 392 --repeats 7 --output target/grid.json
+cargo xtask profile-summary target/grid.json
+cargo xtask profile-summary docs/profiles/quantile-*.json
+cargo xtask reference projection_restart_reference
+```
+
 ### What does configurable TF-IDF cost on sparse counts?
 
 **Fitting got faster in all 20 pairs. Transform time was mixed.** The
