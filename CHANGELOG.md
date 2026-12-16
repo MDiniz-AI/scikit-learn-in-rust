@@ -47,8 +47,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   in both training and prediction. It prefers decision scores over hard
   predictions when probabilities are unavailable
   ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
-- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search)
-  when a pipeline starts with `KernelCenterer`.
+- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+  `KernelRidge(kernel="precomputed")` also works in scikit-learn
+  cross-validation, including after `set_params`.
 - Python threshold classifiers can now [use the refitted winner of a grid or randomized search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
 - Python `TunedThresholdClassifierCV` can tune a classifier on [sparse data](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
 - Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features

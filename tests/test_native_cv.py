@@ -277,17 +277,29 @@ def test_pairwise_search_keeps_only_training_columns_in_each_fold(name, data):
     assert_allclose(actual.predict(query), expected.predict(query), rtol=0, atol=1e-12)
 
 
-def test_search_slices_by_candidate_even_when_the_input_is_square(data):
+@pytest.mark.parametrize("estimator", [KernelRidge, rust.KernelRidge], ids=["sklearn", "rust"])
+def test_search_slices_by_candidate_even_when_the_input_is_square(data, estimator):
     x, y, _ = data
     gram, y = x[:24] @ x[:24].T, y[:24]
     rows = np.arange(24)
     folds = [(rows[::2][::-1], rows[1::2]), (rows % 3 != 0, rows % 3 == 0)]
     grid = {"kernel": ["linear", "precomputed"]}
     expected = GridSearchCV(KernelRidge(), grid, cv=folds).fit(gram, y)
-    actual = rust.GridSearchCV(KernelRidge(), grid, cv=iter(folds)).fit(gram, y)
+    actual = rust.GridSearchCV(estimator(), grid, cv=iter(folds)).fit(gram, y)
     for i in range(2):
         key = f"split{i}_test_score"
         assert_allclose(actual.cv_results_[key], expected.cv_results_[key], rtol=0, atol=1e-12)
+
+
+def test_sklearn_folds_use_the_current_kernel_ridge_setting(data):
+    x, y, _ = data
+    x, y = x[:24], y[:24]
+    model = rust.KernelRidge()
+    expected = ms.cross_val_predict(KernelRidge(), x, y, cv=3)
+    for kernel, inputs in [("precomputed", x @ x.T), ("linear", x)]:
+        model.set_params(kernel=kernel)
+        predictions = ms.cross_val_predict(model, inputs, y, cv=3)
+        assert_allclose(predictions, expected, rtol=0, atol=1e-12)
 
 
 def test_threshold_uses_test_by_train_kernel_for_the_holdout(data):

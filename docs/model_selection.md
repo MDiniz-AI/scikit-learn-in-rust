@@ -170,7 +170,8 @@ target. The [sparse and grouped examples](../tests/test_native_cv.py)
 check the individual fold scores against a dense reference.
 
 For a precomputed kernel, pass the square training matrix to `fit`.
-When a pipeline starts with `KernelCenterer`, each fold trains on
+For `KernelRidge(kernel="precomputed")` or a pipeline starting with
+`KernelCenterer`, each fold trains on
 `K[train][:, train]` and scores on `K[test][:, train]`. Both blocks
 use the same training columns in the same order. After refitting,
 predict with a rectangular matrix that compares each new row to all
