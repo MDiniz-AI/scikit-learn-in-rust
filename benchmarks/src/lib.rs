@@ -70,6 +70,11 @@ fn rss() -> Result<usize> {
         .physical_mem)
 }
 
+/// Current process residency at a specific point in an untimed pass.
+pub fn rss_mib() -> Result<f64> {
+    Ok(rss()? as f64 / 1048576.)
+}
+
 // Read current RSS, not the process high-water mark: the latter would include
 // training allocations in the inference measurement even after they were freed.
 pub fn profile<T>(run: impl FnOnce() -> Result<T>) -> Result<(T, usize, usize)> {
