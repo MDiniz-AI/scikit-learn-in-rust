@@ -61,16 +61,17 @@ def test_duplicate_coordinates_and_empty_documents_keep_original_row_ids(restore
     assert not x.has_canonical_format and x.nnz == 4
 
 
-def test_fitted_vocabulary_can_send_a_new_document_to_an_empty_training_row():
+def test_fitted_vocabulary_can_send_a_new_document_to_an_empty_training_row(restore):
     counts = CountVectorizer(sparse_output=True)
     x = counts.fit_transform(["red red red", "red red blue blue", ""])
-    q = counts.transform(["green"])
-    assert sparse.issparse(x) and sparse.issparse(q) and q.nnz == 0
     for p, order in [(1, [2, 0, 1]), (2, [2, 1, 0])]:
-        model = NearestNeighbors(n_neighbors=3, p=p).fit(x)
+        encoder, model = restore((counts, NearestNeighbors(n_neighbors=3, p=p).fit(x)))
+        q = encoder.transform(["green"])
+        assert sparse.issparse(x) and sparse.issparse(q) and q.nnz == 0
         graph = model.kneighbors_graph(q, mode="distance")
         assert_array_equal(graph.indices, order)
         assert graph.nnz == 3 and graph.data[0] == 0.
+        assert_array_equal(model.kneighbors(encoder.transform(["red red red"]))[1][0, 0], 0)
 
 
 def test_sparse_storage_cost_does_not_depend_on_the_width():
@@ -84,3 +85,24 @@ def test_sparse_storage_cost_does_not_depend_on_the_width():
     for bad in (sparse.csr_array((1, 2)), sparse.csr_array([[np.inf]])):
         with pytest.raises(ValueError):
             model.radius_neighbors(bad)
+
+
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array])
+def test_shared_coordinate_can_hide_nonzero_distances_in_the_pinned_brute_force(make):
+    # The geometry does not change. As the common squared coordinate
+    # grows, the spacing above it is 1, 4, then 16. The norm identity can
+    # lose first 1² and then 2² before the common term is subtracted.
+    for power, rounded, inside in [(26, [0., 1., 2.], [2]),
+                                   (27, [0., 0., 2.], [1, 2]),
+                                   (28, [0., 0., 0.], [0, 1, 2])]:
+        a = 2. ** power
+        x, q = make([[a, 2.], [a, 1.], [a, 0.]]), make([[a, 0.]])
+        args = dict(n_neighbors=3, radius=0.)
+        ours = NearestNeighbors(**args).fit(x)
+        reference = Reference(algorithm="brute", **args).fit(x)
+        assert_array_equal(ours.kneighbors(q)[0][0], [0., 1., 2.])
+        assert_array_equal(ours.radius_neighbors_graph(q).indices, [2])
+        assert_array_equal(reference.kneighbors(q)[0][0], rounded)
+        assert_array_equal(np.sort(reference.radius_neighbors_graph(q).indices), inside)
+        control = Reference(algorithm="brute", metric="manhattan", **args).fit(x)
+        assert_array_equal(control.kneighbors(q)[0][0], [0., 1., 2.])
