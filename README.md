@@ -563,8 +563,10 @@ or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 ## 🔎 Neighbors and outliers
 
-`NearestNeighbors` uses exact Euclidean distance. For low-dimensional data
-it builds a KD-tree over row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
+`NearestNeighbors` defaults to Euclidean distance. Try [changing the closest
+row](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
+with `metric="manhattan"`. For low-dimensional data it builds a KD-tree over
+row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
 to exclude each training row from its own neighborhood. The graph methods
 and both neighbor transformers return SciPy CSR matrices, including explicit
 zero distances for duplicates. [Reference checks](tests/test_neighbors.py)
