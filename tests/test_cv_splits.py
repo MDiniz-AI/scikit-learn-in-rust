@@ -407,6 +407,31 @@ class RecordInputs(rust.LogisticRegression):
         return super().fit(X, y)
 
 
+def test_one_binary_member_does_not_halve_the_final_penalty():
+    x = np.arange(12.)[:, None]
+    y = (x[:, 0] > 5).astype(int)
+    base = LogisticRegression()
+    stack = rust.StackingClassifier([("a", base)], RecordInputs(), cv=3).fit(x, y)
+    # Independently compute held-out probabilities. The second column
+    # alone must reach the final fit, not the full-data member's predictions.
+    held = ref.cross_val_predict(base, x, y, cv=3, method="predict_proba")
+    assert_allclose(stack.final_estimator_.inputs_, held[:, 1:])
+    assert stack.transform(x).shape == (12, 1)
+    query = np.array([[-1.], [3.5], [6.25], [12.]])
+    both = base.fit(x, y).predict_proba(query)
+    assert_allclose(stack.transform(query), both[:, 1:])
+
+    # With a free intercept, fitting [1-p, p] at C=1 has the same effective
+    # penalty as fitting p at C=2. Compare predictions, not just widths.
+    def predict(train, test, c):
+        return LogisticRegression(C=c, tol=1e-11).fit(train, y).predict_proba(test)
+
+    redundant = predict(held, both, 1.)
+    single = predict(held[:, 1:], both[:, 1:], 1.)
+    assert_allclose(redundant, predict(held[:, 1:], both[:, 1:], 2.), atol=1e-7)
+    assert np.max(np.abs(redundant - single)) > .01
+
+
 @pytest.mark.parametrize("n_classes", [2, 3])
 def test_stacking_uses_the_same_response_layout_at_fit_and_after_reload(n_classes):
     x = np.random.default_rng(323).normal(size=(48, 3))

@@ -315,6 +315,30 @@ Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../t
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
 
+## Can a redundant probability change a prediction?
+
+Suppose one binary classifier reports `[0.25, 0.75]`. Call the second
+probability `p`. With a free intercept, both rows below give the same
+score for **every** `p`, including `1.5` at `p = 0.75`.
+
+| Inputs to the final model | Intercept | Coefficients | Score | Sum of squared coefficients |
+|---|---:|---|---|---:|
+| `p` | 0 | `2` | `2p` | 4 |
+| `1−p, p` | 1 | `−1, 1` | `1 − (1−p) + p` | 2 |
+
+The second representation costs half as much under an L2 penalty.
+For coefficients `a, b`, the slope is `b−a`. The identity
+`2(a²+b²) = (b−a)² + (a+b)²` shows why `a = −b` gives the lowest
+cost at a fixed slope. The [Lean proof](../proofs/Baselines.lean)
+`binary_stack_penalty` checks the score and the penalty together.
+
+Python `StackingClassifier` takes just the second probability in both
+the held-out training rows and future queries. The [12-row example](../tests/test_cv_splits.py)
+compares those columns against independently fitted folds. With two columns,
+logistic regression at `C=1` predicts like the single-column fit at `C=2`.
+Multiclass members keep all their probabilities, in fitted class order.
+See [how each member gets its training rows](bounded-folds.md#python-job-limits).
+
 ## Can reversing a threshold list change the winner?
 
 Suppose the validation probabilities are 0.2 and 0.8, and only the

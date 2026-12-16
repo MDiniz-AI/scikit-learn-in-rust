@@ -44,8 +44,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)
   check the unbagged result; individual bootstrap draws can differ
   ([#322](https://github.com/dmoliveira/scikit-learn-in-rust/issues/322)).
-- `StackingClassifier` now uses one probability column per binary member
-  in both training and prediction. It prefers decision scores over hard
+- `StackingClassifier` now uses [one probability column per binary member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-redundant-probability-change-a-prediction)
+  in training and prediction. It prefers decision scores over hard
   predictions when probabilities are unavailable
   ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
 - Python stacking now [selects training columns for each member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
