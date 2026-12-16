@@ -17,6 +17,12 @@ impl Rules {
         finite_total: true,
         ..Self::POSITIVE
     };
+    /// Each weight must be finite and at least one must be nonzero.
+    /// The algorithm uses individual entries, never their global sum.
+    pub const SIGNED: Self = Self {
+        negative: true,
+        ..Self::POSITIVE
+    };
 }
 
 // Specialize at each call site. A caller that ignores the total and does
@@ -63,10 +69,7 @@ mod tests {
 
     #[test]
     fn signed_cancellation_differs_from_all_zero_even_in_strided_inputs() {
-        let signed = Rules {
-            negative: true,
-            ..Rules::POSITIVE
-        };
+        let signed = Rules::SIGNED;
         let mut w = Vector::from_elem(1031, f64::NAN);
         w.slice_mut(ndarray::s![..;2]).fill(-0.);
         w[0] = 2.;
@@ -87,10 +90,7 @@ mod tests {
 
     #[test]
     fn rules_select_which_weights_are_rejected() {
-        let signed = Rules {
-            negative: true,
-            ..Rules::POSITIVE
-        };
+        let signed = Rules::SIGNED;
         let streaming = Rules {
             zero_mass: true,
             ..Rules::POSITIVE
