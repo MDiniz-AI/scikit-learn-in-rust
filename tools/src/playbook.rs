@@ -221,6 +221,10 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                 }
                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if (id==='calibration-gap') {
+                    if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
+                    return [id,card.querySelector('a').getAttribute('href')];
+                }
                 card.querySelector('[data-lab]').click();await frame();
                 const selected=el('modelSelect').value;
                 if(el('modelBook').hidden || el('modelBook').href!==card.querySelector('a').href)
@@ -1782,9 +1786,59 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
+    browser.resize(320, 850, 1.)?;
+    browser.eval(
+        "const chart=el('chart');
+         chart.scrollIntoView({block:'center'});
+         const end=performance.now()+5000;
+         while(!chart.querySelector('input') && performance.now()<end) await frame();
+         const slider=chart.querySelector('input');
+         if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
+             chart.querySelector('.playing') || document.querySelector('.solution').open ||
+             !slider.getAttribute('aria-valuetext').includes('1 bin, ECE 0.00, Brier loss 0.81'))
+             throw Error('calibration should start paused with the calculation hidden');
+         slider.focus()",
+    )?;
+    for (key, code) in [("ArrowRight", 39), ("Tab", 9), ("Enter", 13)] {
+        if key == "Enter" {
+            ensure!(
+                browser.eval("return document.activeElement.matches('.solution summary')")? == true,
+                "Tab did not reach the calibration solution"
+            );
+        }
+        for action in ["keyDown", "keyUp"] {
+            let text = if key == "Enter" && action == "keyDown" {
+                "\r"
+            } else {
+                ""
+            };
+            browser.call(
+                "Input.dispatchKeyEvent",
+                json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
+            )?;
+        }
+    }
+    browser.eval(
+        "await frame();
+         const slider=el('chart').querySelector('input');
+         const label=slider.getAttribute('aria-valuetext');
+         const answer=document.querySelector('.solution');
+         if (!label.includes('2 bins, ECE 0.90, Brier loss 0.81') ||
+             el('chart').querySelector('img').alt!==label || !answer.open ||
+             !answer.innerText.includes('Bins: 2   ECE: 0.90   Brier: 0.81') ||
+             document.documentElement.scrollWidth>innerWidth)
+             throw Error('keyboard calibration check failed: '+label+' '+answer.open)",
+    )?;
+    Ok(())
+}
+
 fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        if id == "calibration-gap" {
+            check_calibration_reader(browser)?;
+        }
         let downloaded = browser.download("document.querySelector('a[download]').click()")?;
         ensure!(
             downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,

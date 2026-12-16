@@ -64,8 +64,11 @@ Move a faulty sensor reading in the [histogram boosting notebook](notebooks/four
 [Does a new cutoff rewrite yesterday?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/rain-rule.html)
 Compare a running count with a full replay in the [rain sensor notebook](notebooks/rain-rule.ipynb).
 
+[Can two bad forecasts cancel out?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
+Change the number of bins, then [compare three forecasts on unseen digits](docs/research/calibration.md).
+
 [Run in Jupyter →](notebooks/README.md#run-in-jupyter) ·
-[Play all fourteen charts →](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
+[Play all fifteen charts →](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
 
 ## 🔭 Explore models in 3D
 

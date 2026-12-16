@@ -322,6 +322,18 @@ theorem huber_clipped (s r z u : Int) (scale : 0 ≤ s)
 theorem huber_scale_excess (a b s t : Int) (stationary : b = a*s^2) :
     a*t^2 + b - 2*a*s*t = a*(t-s)^2 := by grind
 
+-- At scale 1 and epsilon 2 the first two rows contribute a constant
+-- together with the scale term. The last row has weight -1 and residual
+-- b ≥ 0. Even on integer slopes it beats any proposed lower bound.
+theorem signed_huber_unbounded (bound : Int) :
+    ∃ b : Int, 2 ≤ b ∧ 4 - (2 * min b 2 * b - (min b 2)^2) < bound := by
+  let b := max 2 (3 - bound)
+  have large : 2 ≤ b := by unfold b; omega
+  refine ⟨b, large, ?_⟩
+  rw [show min b 2 = 2 by omega]
+  unfold b
+  omega
+
 -- In a sparse centered design the two matrix-vector products must be
 -- adjoints. For one feature, push the common offset outside the dot
 -- product and through the row scaling (the square root of the weight).

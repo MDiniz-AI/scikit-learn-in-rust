@@ -16,6 +16,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Measure binary `expected_calibration_error` in Rust using uniform or
+  equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
+  to see why two bad forecasts can score zero.
 
 ### Fixed
 
@@ -26,11 +29,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `RidgeClassifier`, `LogisticRegression` and `accuracy_score`
   preserve distinct integer labels beyond `2**53`, including comparisons
   between signed and unsigned arrays.
+- Binary isotonic fits with unit weights pool event counts before taking
+  the mean. This keeps an [exact 25% forecast on the bin boundary](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/calibration.md#when-does-the-last-digit-change-the-score).
 - `Lasso` and `ElasticNet`, including joint fits and cross-validation,
   now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
   Reversing every weight leaves predictions unchanged. Python treats a
   finite scalar as unweighted. A vector of zeros or mixed signs still
   raises an error ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
+- Python `HuberRegressor` accepts a [positive scalar weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-a-uniform-weight-change-a-huber-fit)
+  like a constant vector. If a convergence warning stops a refit, the
+  previous scale, outlier flags and diagnostics stay with the fitted
+  model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
 
 ## 0.6.0 — 2026-12-17
 
