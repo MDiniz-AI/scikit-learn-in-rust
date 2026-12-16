@@ -1,0 +1,55 @@
+name: Reproduce the digits scan
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/digits-scan.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      # Same full-sort oracle and batch generator, before the byte scan.
+      PANEL: 011c6ad8d01d7cb7fa30378f3afbd7a1f8d1d96b
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PANEL }}
+          path: target/panel
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          save-cache: false
+      - name: Freeze the original worker and prepare the pinned digits data
+        run: |
+          cargo run --locked --release --manifest-path target/panel/Cargo.toml --target-dir target \
+            -p sklearn-bench --example digits_scan -- --save-worker target/original
+          cargo xtask benchmark digits --output target/digits/reference
+      - name: Check row IDs, distances and votes in shuffled fresh processes
+        run: |
+          cargo run --locked --release -p sklearn-bench --example digits_scan -- \
+            --baseline target/original --threads 1 --order-seed 729 --rounds 10 \
+            --repeats 7 --output target/digits/paired.json
+          git rev-parse HEAD > target/digits/current.txt
+          git -C target/panel rev-parse HEAD > target/digits/baseline.txt
+          benchmarks/.venv/bin/python -m threadpoolctl -i numpy scipy.linalg sklearn > target/digits/libraries.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digits-${{ github.sha }}
+          path: target/digits
+          if-no-files-found: error
+          retention-days: 30
