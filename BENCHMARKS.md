@@ -1331,6 +1331,41 @@ state for `p` features. Large, narrow batches are split into at most 64 shards.
 Training costs O(np² + p³); streaming helps with row count, not extremely wide
 data. Consider sparse operations or SGD for high-dimensional features.
 
+### CLI checkpoint sizes
+
+How much state does a streaming fit save? The [offline sizing experiment](cli/tests/workflow/checkpoint_sizes.rs)
+generates 128 rows once per width and sends the same feature values to all
+three estimators. The supervised target cycles through 0 to 7. Each model
+trains in one batch; a separate `inspect` process checks its row count and
+feature width. Run from the repository root:
+
+```sh
+RAYON_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 cargo test --release --locked -p sklearn-cli --test workflow checkpoint_sizes -- --ignored --nocapture
+```
+
+Serialized JSON bytes on macOS arm64, including headers and restart state:
+
+| Features | Ridge | GaussianNB (8 classes) | MiniBatchKMeans (8 centers) |
+|---:|---:|---:|---:|
+| 32 | 21,678 | 11,992 | 12,146 |
+| 512 | 5,175,873 | 178,978 | 88,895 |
+| 1,024 | 20,659,111 | 357,117 | 170,973 |
+
+Doubling the last width nearly quadrupled the Ridge file because it
+stores all pairwise feature products. Even the 512-feature model exceeds
+the 4 MiB forecast limit. The [ordinary CLI](README.md#train-from-csv)
+defaults to 64 MiB per file, over three times the largest measured save.
+The limit counts bytes, including UTF-8 names and trailing whitespace;
+it does not bound working memory. Change it with `--max-checkpoint-bytes`
+on each invocation. The writer stops at the limit and the reader checks
+for one extra byte before accepting a complete document. Only a model
+that passes read-back validation can replace an earlier fit.
+
+The command prints SHA-256 digests for matched comparisons. All nine
+sizes and digests agreed before and after adding the budget, using the
+same inputs and build settings. Float formatting and learned state can
+affect file sizes on other inputs or builds.
+
 ## A million rows of sparse preprocessing
 
 ```sh
