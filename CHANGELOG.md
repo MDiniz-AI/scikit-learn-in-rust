@@ -30,6 +30,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   exposes `class_weight_` without changing its fixed-mass fit. It also accepts
   `decision_function_shape` and `break_ties`. `LinearSVC` adds `dual` and
   `multi_class` ([#340](https://github.com/dmoliveira/scikit-learn-in-rust/issues/340)).
+- Python `FastICA` passes the full projection and `fun_args` to a callable
+  `fun` in both parallel and deflation modes
+  ([#341](https://github.com/dmoliveira/scikit-learn-in-rust/issues/341)).
 
 ## 0.5.0 — 2026-12-16
 
