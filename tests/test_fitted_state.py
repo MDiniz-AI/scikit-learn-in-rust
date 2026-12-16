@@ -311,6 +311,25 @@ def test_malformed_native_state_cannot_replace_a_fitted_model():
     assert_array_equal(model.predict(QUERY), before)
 
 
+def test_v1_record_keeps_all_three_float_widths_and_signed_zero():
+    # A version-1 CBOR record, independent of the installed writer.
+    # Each coefficient needs a different number of mantissa bits.
+    record = (b"\xa2dcoef\xa3av\x01cdim\x81\x03ddata\x83"
+              b"\xf9\x3e\x00\xfa\x3f\x80\x00\x02\xfb\x3f\xf0\x00\x00\x00\x00\x00\x01"
+              b"iintercept\xf9\x80\x00")
+    native = rust._native
+    line = native._restore_fitted(1, native.Linear, record)
+    coef, intercept = line.parameters()
+    assert_array_equal(coef, [1.5, 1. + 2.**-22, 1. + 2.**-52])
+    assert intercept == 0. and np.signbit(intercept)
+    assert line.__reduce__()[1][2] == record
+    for end in range(len(record)):
+        with pytest.raises(ValueError):
+            native._restore_fitted(1, native.Linear, record[:end])
+    with pytest.raises(ValueError):
+        native._restore_fitted(1, native.Linear, record[:-2] + b"\x7c\x00")  # infinity
+
+
 def test_process_workers_can_send_fitted_models_back_to_the_caller():
     def train(alpha):
         return os.getpid(), rust.Ridge(alpha=alpha).fit(X[:49], Y[:49])
