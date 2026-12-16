@@ -40,6 +40,7 @@ Usage: cargo xtask <command>
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
+  curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
@@ -191,6 +192,7 @@ fn main() -> Result<()> {
         ["figures", ids @ ..] => playbook::figures(ids, false),
         ["site"] => site::stage(),
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
+        ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
         ["serve"] | ["serve", _] => {
             let port = args.get(1).map_or(Ok(8000), |s| s.parse::<u16>())?;
             println!("Preview: {}", site::serve(port)?);

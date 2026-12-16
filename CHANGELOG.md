@@ -9,9 +9,22 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Explore [fit and prediction costs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md)
+  across image and linear workloads. Change batch size or reuse one fit
+  for more predictions. Repeat the comparisons on matched input bytes
+  with balanced process order and independent checks of the answers.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Replay matched benchmarks offline with `cargo xtask curve-summary`.
+  See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
+  and use `--rss` to compare memory by phase.
+- Measure binary `expected_calibration_error` in Rust using uniform or
+  equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
+  to see why two bad forecasts can score zero.
+- Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
+  after a label delay. Trace each forecast to its fold and row, check
+  group balance and score one-vs-rest `ClassificationStats::specificity`.
 
 ### Fixed
 
@@ -22,6 +35,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `RidgeClassifier`, `LogisticRegression` and `accuracy_score`
   preserve distinct integer labels beyond `2**53`, including comparisons
   between signed and unsigned arrays.
+- Binary isotonic fits with unit weights pool event counts before taking
+  the mean. This keeps an [exact 25% forecast on the bin boundary](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/calibration.md#when-does-the-last-digit-change-the-score).
 - `Lasso` and `ElasticNet`, including joint fits and cross-validation,
   now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
   Reversing every weight leaves predictions unchanged. Python treats a

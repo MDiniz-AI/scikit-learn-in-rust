@@ -40,7 +40,9 @@
 .reader code{white-space:pre-wrap;overflow-wrap:anywhere}
 .reader .chart{max-width:560px;margin:28px auto}
 .reader .chart img{border:1px solid var(--line)}
-.reader p:last-of-type{padding-top:20px;margin-top:24px;border-top:1px solid var(--line)}
+.reader>p:last-of-type{padding-top:20px;margin-top:24px;border-top:1px solid var(--line)}
+.reader .solution summary{color:var(--mint);padding-block:12px;width:fit-content}
+.reader .solution h2{margin-top:10px;padding-top:0;border:0}
 @media(min-width:941px){
   .bookshelf article:last-child:nth-child(odd){
     grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;

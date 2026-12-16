@@ -221,6 +221,10 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                 }
                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if (id==='calibration-gap') {
+                    if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
+                    return [id,card.querySelector('a').getAttribute('href')];
+                }
                 card.querySelector('[data-lab]').click();await frame();
                 const selected=el('modelSelect').value;
                 if(el('modelBook').hidden || el('modelBook').href!==card.querySelector('a').href)
@@ -290,6 +294,104 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
             "wrong benchmark download: {file}"
         );
     }
+    check_curves(browser, url)
+}
+
+#[test]
+#[ignore = "requires Chrome; reads the two archived JSONL workload curves"]
+fn workload_curves() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    check_curves(&mut Browser::launch()?, &url)
+}
+
+fn check_curves(browser: &mut Browser, url: &str) -> Result<()> {
+    browser.open(&format!("{url}benchmarks/#digits"))?;
+    let link = browser.eval(
+        "const end=performance.now()+5000;
+         while(el('curves').hidden && performance.now()<end) await frame();
+         return el('curves').querySelector('a').href",
+    )?;
+    ensure!(
+        link == format!("{url}benchmarks/curves.html?model=digits"),
+        "missing link to the measured digits workloads"
+    );
+    browser.open(link.as_str().unwrap())?;
+    let mut share = Value::Null;
+    for width in [1280, 320] {
+        browser.resize(width, 850, 1.)?;
+        share = browser.eval(r#"
+            const end=performance.now()+5000;
+            while(el('lab').hidden && performance.now()<end) await frame();
+            if(el('lab').hidden) throw Error(el('status').textContent);
+            const choose=(id,value)=>{
+                el(id).value=value;
+                el(id).dispatchEvent(new Event(id==='count' ? 'input' : 'change'));
+            };
+            const answer=()=>el('projection').value;
+            choose('model','digits');choose('engine','default');choose('count',1);
+            const one=n=>el('curve').querySelector(`input[value="${n}"]`).click();
+            one(1);
+            if(!answer().endsWith(' less.')) throw Error('single query: '+answer());
+            one(32);
+            if(!answer().endsWith(' more.')) throw Error('query batch: '+answer());
+            choose('count',0);
+            if(!answer().endsWith(' less.')) throw Error('fit only: '+answer());
+            document.querySelector('#lab details').open=true;
+            const seen=new Set();
+            for(const model of el('model').options) {
+                choose('model',model.value);
+                for(const matrix of el('matrix').options) {
+                    choose('matrix',matrix.value);
+                    for(const engine of el('engine').options) {
+                        choose('engine',engine.value);
+                        for(const batch of el('curve').querySelectorAll('input')) {
+                            batch.click();
+                            const params=new URL(el('share').href).searchParams;
+                            if(params.get('fixture')!==el('digest').textContent ||
+                               params.get('engine')!==engine.value || params.get('model')!==model.value ||
+                               el('values').rows.length<7 || document.documentElement.scrollWidth>innerWidth ||
+                               /undefined|NaN/.test(el('lab').textContent))
+                                throw Error(`wrong comparison or overflow: ${model.value} ${matrix.value} ${batch.value} at ${innerWidth}`);
+                            seen.add(params.get('fixture')+engine.value);
+                        }
+                    }
+                }
+            }
+            if(seen.size!==62) throw Error('missing comparisons: '+seen.size);
+            choose('model','logistic');choose('matrix','8,192 × 64');choose('engine','sklearn');
+            one(4096);
+            if(!el('crossing').textContent.includes('no break-even')) throw Error('unexpected crossover');
+            one(32);choose('count',73);
+            if(!answer().endsWith(' more.')) throw Error('early crossover');
+            choose('count',1.5);
+            if(el('share').hasAttribute('href')) throw Error('shared a fractional batch');
+            choose('count',74);
+            if(!answer().endsWith(' less.')) throw Error('missed crossover');
+            return el('share').href;
+        "#)?;
+    }
+    let link = share.as_str().context("missing workload permalink")?;
+    browser.open(link)?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('lab').hidden && performance.now()<end) await frame();
+             return el('share').href===location.href && el('projection').value.endsWith(' less.')"
+        )? == true,
+        "workload permalink lost a parameter"
+    );
+    browser.open(&link.replace("aa2865e", "0000000"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('status').textContent.startsWith('Checking') && performance.now()<end) await frame();
+             return el('lab').hidden && el('status').textContent.includes('unavailable')"
+        )? == true,
+        "unknown revision was silently substituted"
+    );
+    println!(
+        "Verified 62 paired workload settings and the 73/74 batch crossover at 1280 and 320 px"
+    );
     Ok(())
 }
 
@@ -1684,9 +1786,59 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
+    browser.resize(320, 850, 1.)?;
+    browser.eval(
+        "const chart=el('chart');
+         chart.scrollIntoView({block:'center'});
+         const end=performance.now()+5000;
+         while(!chart.querySelector('input') && performance.now()<end) await frame();
+         const slider=chart.querySelector('input');
+         if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
+             chart.querySelector('.playing') || document.querySelector('.solution').open ||
+             !slider.getAttribute('aria-valuetext').includes('1 bin, ECE 0.00, Brier loss 0.81'))
+             throw Error('calibration should start paused with the calculation hidden');
+         slider.focus()",
+    )?;
+    for (key, code) in [("ArrowRight", 39), ("Tab", 9), ("Enter", 13)] {
+        if key == "Enter" {
+            ensure!(
+                browser.eval("return document.activeElement.matches('.solution summary')")? == true,
+                "Tab did not reach the calibration solution"
+            );
+        }
+        for action in ["keyDown", "keyUp"] {
+            let text = if key == "Enter" && action == "keyDown" {
+                "\r"
+            } else {
+                ""
+            };
+            browser.call(
+                "Input.dispatchKeyEvent",
+                json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
+            )?;
+        }
+    }
+    browser.eval(
+        "await frame();
+         const slider=el('chart').querySelector('input');
+         const label=slider.getAttribute('aria-valuetext');
+         const answer=document.querySelector('.solution');
+         if (!label.includes('2 bins, ECE 0.90, Brier loss 0.81') ||
+             el('chart').querySelector('img').alt!==label || !answer.open ||
+             !answer.innerText.includes('Bins: 2   ECE: 0.90   Brier: 0.81') ||
+             document.documentElement.scrollWidth>innerWidth)
+             throw Error('keyboard calibration check failed: '+label+' '+answer.open)",
+    )?;
+    Ok(())
+}
+
 fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        if id == "calibration-gap" {
+            check_calibration_reader(browser)?;
+        }
         let downloaded = browser.download("document.querySelector('a[download]').click()")?;
         ensure!(
             downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,
