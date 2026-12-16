@@ -367,6 +367,28 @@ docs/research/images-curve-aa2865e.jsonl` to the `images` command above
 and use `linear-curve-aa2865e.jsonl` for `linear`. `--match` checks the
 model, case order, matrix dimensions and SHA-256 of the actual training,
 label and query bytes before timing each case. It does not require a speedup.
+The workflow also runs `--check-only` with `--match` for **both** suites
+before starting any timers. Each `*-inputs.json` contains the ordered
+hashes; choose a fresh `--output` path for each invocation.
+
+**Why keep 222 Gaussian draws?** The [first Ubuntu attempt](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49915254016/job/153839100280)
+stopped at the sixth linear case. With 8,192 rows and 12 columns, Ridge
+matched at 32 queries but not 4,096. Changing query element 15,678
+(zero-based, row-major) from `-0x1.e804779c422aap+1` to the adjacent
+`-0x1.e804779c422abp+1` reproduces the entire failed buffer hash.
+The first five timings are excluded. Seed 42 alone did not specify
+identical input bytes.
+
+For matched linear runs the [tail file](../../benchmarks/fixtures/linear-normal-tail.json)
+records every value with magnitude above 3.65 in the longest M5 stream:
+`numpy.random.default_rng(42).standard_normal((8192 + 4096) * 64 + 8192)`
+with NumPy 2.3.5. Shorter shapes restart the same stream. Each host logs
+the local and canonical hashes and any corrected offsets and hex values.
+Only one-step differences at these positions qualify. A changed position,
+a larger difference, or a different SHA-256 over all 794,624 corrected
+little-endian doubles stops the run. The final 16 training/label/query
+hashes must still match the original archive, including the sampled
+binary labels. Omit `--match` to study uncorrected local draws.
 
 **Why reverse the order?** With ten independent seed-42 shuffles, native
 Rust would run before scikit-learn just once on one linear workload but
