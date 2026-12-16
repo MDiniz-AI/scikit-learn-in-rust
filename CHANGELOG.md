@@ -23,6 +23,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.
+- Python `RidgeClassifier` and `RidgeClassifierCV` now reject complex
+  inputs before casting, warn on single-column targets and accept
+  [scalar sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_ridge.py).
 
 ## 0.5.0 — 2026-12-16
 
