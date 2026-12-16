@@ -45,6 +45,12 @@ class MissingIndicator(_ImputationNames):
         self.features = features
         self.error_on_new = error_on_new
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        # Both the native and the precomputed paths emit Boolean flags.
+        tags.transformer_tags.preserves_dtype = []
+        return tags
+
     def fit(self, X, y=None):
         if self.features not in ("all", "missing-only"):
             raise ValueError("features must be 'all' or 'missing-only'")
