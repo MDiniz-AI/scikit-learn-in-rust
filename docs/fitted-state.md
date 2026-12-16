@@ -67,6 +67,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and graph transformers keep [training row identities](#which-neighbor-is-me).
   `LocalOutlierFactor`, `KernelDensity`, `NearestCentroid` and
   `NeighborhoodComponentsAnalysis` retain scores, centers or coordinates.
+- `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
+  transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
@@ -91,6 +94,53 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## Can identical dictionaries learn differently?
+
+Give two `MiniBatchNMF` models the same starting dictionary `[1, 1]`.
+Use one component, squared error and no forgetting. One model sees a
+row `[1, 1]`, the other `[2, 2]`. Both still have the dictionary `[1, 1]`.
+Save them and give each the same new row `[2, 0]`. Which moves further?
+
+| First row | First loading before saving | After `[2, 0]` | New dictionary |
+|---|---:|---:|---|
+| `[1, 1]` | 2/2 | (2 + 2)/(2 + 1) | `[4/3, 2/3]` |
+| `[2, 2]` | 5/5 | (5 + 2)/(5 + 1) | `[7/6, 5/6]` |
+
+The best weight for `[s, s]` is `s`. Starting at `1/1`, each loading
+adds `s²` to both totals. The new row has weight 1: add `[2, 0]` to the
+numerators and 1 to both denominators. The smaller totals move further.
+The [Lean proof](../proofs/Coordinate.lean) `nmf_resume_gap` compares the
+two first loadings by clearing denominators. The [restart tests](../tests/test_decomposition_state.py)
+check the fractions with all three ways to save or copy.
+
+In a longer stream, `MiniBatchNMF` also needs its original discount.
+`IncrementalPCA` needs the old feature counts and scatter to combine
+batches with different means. For `LatentDirichletAllocation`, the next
+random draw and batch number determine the starting document weights
+and how strongly the next batch changes the topics.
+
+Two checks to try:
+
+- `cargo test --locked --features serde --test decomposition_state` starts
+  with zero variance and adds a row. It also checks that a rejected topic
+  update leaves the posterior and sampler untouched.
+- `cargo xtask reference continuation_reference` reloads each of the
+  three Rust models before two updates, then compares against uninterrupted
+  scikit-learn on 1,025 held-out rows. Try [changing the settings](streams/online.md#what-survives-a-change-of-settings).
+
+### Which parts can be rebuilt?
+
+`PCA` centers incoming rows. `TruncatedSVD` does not. The record keeps
+that choice and the order of the learned axes. A sparse PCA query can
+rebuild its centering plan from those axes and the training mean.
+`cargo xtask reference pca_reference` compares both dense and sparse
+queries after a restart, including 397 held-out handwritten digits.
+
+`FastICA(whiten=False)` expects already whitened data and keeps no
+whitening map. `FactorAnalysis` rebuilds the posterior map from the
+loadings and noise variances. With zero factors the posterior has no
+columns, but each feature still has a mean and a noise variance.
 
 ## Which neighbor is me?
 

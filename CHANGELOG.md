@@ -12,6 +12,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
+- [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
+  after matching the bootstrap draws. On the published split, closer
+  agreement with scikit-learn came with a higher test error.
+- Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
+  `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` can also resume training. Try [two identical
+  dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
 
 ## 0.4.0 — 2026-12-16
 
