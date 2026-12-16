@@ -109,6 +109,24 @@ pub struct TfidfTransformer {
 
 type SparseParts = (Vec<usize>, Vec<usize>, Vec<f64>);
 
+// Independent maxima break the long dependency chain on wide rows.
+// Only the maximum is regrouped, never the floating-point sum of squares.
+fn count_max(row: &[f64]) -> Result<f64> {
+    let (blocks, tail) = row.as_chunks::<4>();
+    let mut high = [0_f64; 4];
+    let mut low = [0_f64; 4];
+    for block in blocks {
+        for j in 0..4 {
+            high[j] = high[j].max(block[j]);
+            low[j] = low[j].min(block[j]);
+        }
+    }
+    if low.iter().chain(tail).any(|&v| v < 0.) {
+        return Err("negative term frequency");
+    }
+    Ok(high.iter().chain(tail).copied().fold(0., f64::max))
+}
+
 impl TfidfTransformer {
     fn from_df(rows: usize, width: usize, df: Vector, options: TfidfOptions) -> Self {
         let smooth = f64::from(options.smooth_idf);
@@ -130,12 +148,26 @@ impl TfidfTransformer {
 
     pub fn fit_with_options<'a>(x: impl Into<Features<'a>>, options: TfidfOptions) -> Result<Self> {
         let x = x.into();
-        x.validate(|v| *v >= 0.)?;
         let (n, p) = x.shape();
         let mut df = Vector::zeros(if options.use_idf { p } else { 0 });
-        if options.use_idf {
-            for i in 0..n {
-                x.visit(i, |j, v| df[j] += f64::from(v != 0.));
+        match x {
+            Features::Sparse(counts) if options.use_idf => {
+                // CSR already guarantees finite values and unique columns per
+                // row. Walk stored entries once, including the sign check.
+                for (j, v) in counts.entries() {
+                    if v < 0. {
+                        return Err("negative term frequency");
+                    }
+                    df[j] += f64::from(v != 0.);
+                }
+            }
+            _ => {
+                x.validate(|v| *v >= 0.)?;
+                if options.use_idf {
+                    for i in 0..n {
+                        x.visit(i, |j, v| df[j] += f64::from(v != 0.));
+                    }
+                }
             }
         }
         Ok(Self::from_df(n, p, df, options))
@@ -147,66 +179,123 @@ impl TfidfTransformer {
         &self.idf
     }
 
-    fn weighted_parts(&self, x: CsrMatrix) -> Result<SparseParts> {
-        if x.shape().1 != self.width {
-            return Err("feature count mismatch");
-        }
-        let (offsets, indices, mut values) = x.into_parts();
-        for bounds in offsets.windows(2) {
-            let range = bounds[0]..bounds[1];
-            let row = &mut values[range.clone()];
-            if self.options.sublinear_tf {
-                for v in row.iter_mut().filter(|v| **v != 0.) {
-                    *v = 1. + v.ln();
-                }
+    // Keep the common case branch-free inside the weighting loop. CSR
+    // guarantees finite inputs and smoothing guarantees finite IDF, so
+    // the only remaining input check belongs in the row maximum pass.
+    fn smoothed_l2(&self, mut x: CsrMatrix) -> Result<CsrMatrix> {
+        for i in 0..x.shape().0 {
+            let (columns, row) = x.row_mut(i);
+            let max = count_max(row)?;
+            if max == 0. {
+                continue;
             }
-            // A common scale cancels during normalization. Apply it before
-            // multiplying by IDF so even very large finite counts are safe.
-            let scale = if self.options.norm.is_some() {
-                let max = row.iter().fold(0_f64, |m, v| m.max(v.abs()));
-                if max == 0. {
-                    continue;
-                }
-                max
-            } else {
-                1.
-            };
-            for (&j, v) in indices[range].iter().zip(row.iter_mut()) {
-                if *v != 0. {
-                    *v /= scale;
-                    if self.options.use_idf {
-                        *v *= self.idf[j];
-                    }
-                }
+            let mut sum = 0.;
+            for (&j, v) in columns.iter().zip(row.iter_mut()) {
+                *v = (*v / max) * self.idf[j];
+                sum += *v * *v;
             }
-            let norm = match self.options.norm {
-                None => continue,
-                Some(Norm::L1) => row.iter().map(|v| v.abs()).sum(),
-                Some(Norm::L2) => row.iter().map(|v| v * v).sum::<f64>().sqrt(),
-                Some(Norm::Max) => row.iter().fold(0_f64, |m, v| m.max(v.abs())),
-            };
-            if !norm.is_finite() {
-                return Err("cannot normalize infinite term weights");
-            }
+            let norm = sum.sqrt();
             for v in row {
                 *v /= norm;
             }
         }
-        Ok((offsets, indices, values))
+        Ok(x)
+    }
+
+    // Normalized rows stay finite. With no normalization, defer IDF to
+    // raw_parts so an infinite weight never enters a finite CSR matrix.
+    fn prepare(&self, mut x: CsrMatrix) -> Result<CsrMatrix> {
+        if x.shape().1 != self.width {
+            return Err("feature count mismatch");
+        }
+        let opts = self.options;
+        if matches!(opts.norm, Some(Norm::L2))
+            && opts.use_idf
+            && opts.smooth_idf
+            && !opts.sublinear_tf
+        {
+            return self.smoothed_l2(x);
+        }
+        for i in 0..x.shape().0 {
+            let (columns, row) = x.row_mut(i);
+            if row.iter().any(|&v| v < 0.) {
+                return Err("negative term frequency");
+            }
+            if opts.sublinear_tf {
+                for v in row.iter_mut().filter(|v| **v != 0.) {
+                    *v = 1. + v.ln();
+                }
+            }
+            let Some(norm) = opts.norm else { continue };
+            // A common scale cancels during normalization. Apply it before
+            // multiplying by IDF so even very large finite counts are safe.
+            let max = row.iter().fold(0_f64, |m, v| m.max(v.abs()));
+            if max == 0. {
+                continue;
+            }
+            self.apply_idf(columns, row, max);
+            let divisor = match norm {
+                Norm::L1 => row.iter().map(|v| v.abs()).sum(),
+                Norm::L2 => row.iter().map(|v| v * v).sum::<f64>().sqrt(),
+                Norm::Max => row.iter().fold(0_f64, |m, v| m.max(v.abs())),
+            };
+            if !divisor.is_finite() {
+                return Err("cannot normalize infinite term weights");
+            }
+            for v in row {
+                *v /= divisor;
+            }
+        }
+        Ok(x)
+    }
+
+    fn apply_idf(&self, columns: &[usize], row: &mut [f64], scale: f64) {
+        for (&j, v) in columns.iter().zip(row) {
+            // Test before scaling: even a positive subnormal count can
+            // activate an unseen term, whereas a stored zero cannot.
+            if *v != 0. && self.options.use_idf {
+                let idf = self.idf[j];
+                *v = if idf.is_infinite() {
+                    *v * idf
+                } else {
+                    (*v / scale) * idf
+                };
+            } else {
+                *v /= scale;
+            }
+        }
+    }
+
+    fn raw_parts(&self, x: CsrMatrix) -> SparseParts {
+        let (offsets, indices, mut values) = x.into_parts();
+        if self.options.use_idf {
+            self.apply_idf(&indices, &mut values, 1.);
+        }
+        (offsets, indices, values)
+    }
+
+    fn finite(&self, x: CsrMatrix) -> Result<CsrMatrix> {
+        let x = self.prepare(x)?;
+        if self.options.norm.is_some() || !self.options.use_idf {
+            return Ok(x);
+        }
+        let shape = x.shape();
+        let (offsets, indices, values) = self.raw_parts(x);
+        CsrMatrix::new(shape, offsets, indices, values)
     }
 
     /// CSR interchange also represents infinite unnormalized weights, unlike
     /// the finite features accepted by [`CsrMatrix::new`].
     pub fn sparse_parts<'a>(&self, x: impl Into<Features<'a>>) -> Result<SparseParts> {
-        let x = x.into();
-        x.validate(|v| *v >= 0.)?;
-        self.weighted_parts(x.to_csr()?)
+        let x = self.prepare(x.into().to_csr()?)?;
+        if self.options.norm.is_some() {
+            return Ok(x.into_parts());
+        }
+        Ok(self.raw_parts(x))
     }
 
     pub fn transform_sparse<'a>(&self, x: impl Into<Features<'a>>) -> Result<CsrMatrix> {
-        let x = x.into();
-        let (offsets, indices, values) = self.sparse_parts(x)?;
-        CsrMatrix::new(x.shape(), offsets, indices, values)
+        self.finite(x.into().to_csr()?)
     }
 
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
@@ -248,10 +337,7 @@ impl TfidfVectorizer {
     }
 
     pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
-        let x = counts(&self.dictionary, docs)?;
-        let shape = x.shape();
-        let (offsets, indices, values) = self.weighting.weighted_parts(x)?;
-        CsrMatrix::new(shape, offsets, indices, values)
+        self.weighting.finite(counts(&self.dictionary, docs)?)
     }
 
     pub fn transform(&self, docs: &[impl AsRef<str>]) -> Matrix {
