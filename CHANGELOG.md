@@ -7,31 +7,47 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-16
+
+If you're comparing models, you can now see which folds decided the
+winner. Try the [four-row tie](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.2.0/docs/model_selection.md#which-row-won-the-search)
+and look up `cv_results_["params"][best_index_]` on a fitted search.
+When repeating an older search, check the selected parameters again:
+ties and distribution draws can select a different model.
+
 ### Added
 
-- Rust's [`model_selection::k_fold`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-many-indices-does-a-fold-need)
+- Rust's [`model_selection::k_fold`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.2.0/docs/model_selection.md#how-many-indices-does-a-fold-need)
   yields one ordered pair at a time. Clone the iterator to replay the
   remaining folds or skip ahead with `nth`.
 - Python `GridSearchCV` and `RandomizedSearchCV` now show individual
-  fold scores, parameter columns, timings and the [winning row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search)
-  even when `refit=False`.
+  fold scores, masked parameter columns, timings and the winning row
+  even when `refit=False`. Read `mean_test_score` as a NumPy array;
+  use `.tolist()` if you need a list.
 
 ### Changed
 
 - Python regression searches with integer `cv` now build indices on
-  demand. [Peak search memory fell in eight matched pairs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
-  Regenerating indices costs time: three of four 20-fold searches slowed down.
+  demand. With the new results table, peak memory fell in all four
+  [20-fold comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.2.0/BENCHMARKS.md#what-does-reporting-every-fold-score-cost)
+  on 200,003 rows. Two searches ran faster and two ran slower.
 
 ### Fixed
 
-- Python grid search now sorts parameter names before breaking ties.
+- Python grid search sorts parameter names before breaking ties.
   Both searches warn and select the first candidate when every mean
-  score is NaN. Empty grids fail before training
+  score is NaN. Empty candidate lists fail before training
   ([#299](https://github.com/dmoliveira/scikit-learn-in-rust/issues/299)).
 - Python `RandomizedSearchCV` now advances a shared NumPy stream by
   the actual draws and passes it to distributions in sorted key order.
   Searches using `rvs` may select different candidates with the same
   seed ([#301](https://github.com/dmoliveira/scikit-learn-in-rust/issues/301)).
+
+### Known limits
+
+The Python result table covers a single score per fold. User-supplied
+splitters still need a snapshot of their indices so each candidate sees
+the same rows, even when the splitter can only run once.
 
 ## 0.1.1 — 2026-12-16
 
