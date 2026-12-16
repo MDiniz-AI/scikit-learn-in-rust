@@ -8,7 +8,7 @@
 [Forecast replication](../streams/replication.md)
 
 Open [RidgeClassifier](./?model=linear_model.RidgeClassifier) or the
-[weighted comparison](./?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d).
+[weighted comparison](./?model=linear_model.RidgeClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=55e28130804b4b103bbd4eb1f643657cb36d482f9fcaa8f6fab46e16e962d22d).
 The earlier
 [pipeline result](runs/classifier-pipeline-2026-12-16.txt) checked final class
 spaces and labels after variance filtering, separately for each output.
@@ -40,21 +40,14 @@ they are not counted again as direct evidence. A link, a Python export,
 a theorem, a timed benchmark and a successful numerical comparison measure
 different things. Every result here is historical, including after a rebuild.
 
-The [second archive](runs/operations-d5a4ec1.json), revision
-`d5a4ec1ab57f975635ae519a71b9c8d58b39be4a`, repeats those 33 comparisons
-and adds eight RidgeClassifier fits as one weight experiment. It labels
-all 447 outputs and checks CSR row boundaries, stored column indices and
-feature names for TF-IDF and one-hot encoding. A blank
+The [second archive](runs/operations-e91f7e1.json), revision
+`e91f7e1fec83c6ac0247df476a764fdf5f07e6fa`, repeats the 33 comparisons.
+It labels all 295 output values and checks the actual CSR row boundaries, stored
+column indices and feature names for TF-IDF and one-hot encoding. A blank
 document and a document containing only unseen words give repeated offsets
 `[0, 2, 2, 2]`. MiniBatchKMeans is now reloaded before its weighted
 second step. The probability discrepancy remains. Repeating a fixture
 at a second revision does not double the number of covered estimators.
-
-**Why keep the revision?** At `6f041fc` the two valid encoder fixtures
-stopped at `get_feature_names_out`: the method did not yet exist. The
-other 32 comparisons ran. With [fitted names](https://github.com/dmoliveira/scikit-learn-in-rust/pull/394)
-at `d5a4ec1`, all 50 numeric encoder entries matched exactly, including
-offsets when a row has no known categories.
 
 Run from that second checkout with CPython 3.12 and a Rust compiler:
 
@@ -83,6 +76,25 @@ Format 2 requires distinct output labels and supports the single-fixture
 command. The viewer verifies the archived file's SHA-256 against the index
 before showing values. A missing or changed revision cannot satisfy a link.
 
+**Which call rejected the input?** The [fourth archive](runs/operations-ab9c0a3.json)
+at `ab9c0a3ac2d02b77472eb2f8c7d42f262de38682` keeps all 34 previous
+fixture digests. The 24 non-rejection records repeated exactly. Both
+engines rejected all ten invalid inputs again, this time with the failing
+call isolated. Format 3 saves the condition and both diagnostics.
+
+| Call checked for `ValueError` | Invalid input |
+|---|---|
+| `fit` | RidgeClassifier: two weights for six rows; logistic regression: one class; TF-IDF: empty vocabulary; SVD: too many components; forest: missing label; RidgeCV: zero leave-one-out penalty |
+| `transform` | SimpleImputer: wrong query width; [OneHotEncoder](./?model=preprocessing.OneHotEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=6d5499dac17bdc6a4cc9d7d1cdab327c4ee89866688cb131f67d323bd79e1382): unseen category with errors enabled |
+| `fit_transform` | TargetEncoder: two targets for six rows |
+| `partial_fit` | MiniBatchKMeans: one initial sample for two clusters |
+
+Only the named call is inside the exception handler. An error constructing
+the estimator, preparing its input or fitting before `transform` aborts the
+experiment. Messages can differ. Earlier archives checked for a `ValueError`
+anywhere in the sequence, so their stage remains unknown. Run
+`python benchmarks/test_operations.py` for the negative controls.
+
 Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
 uses word unigrams and compares vocabulary before weights. SVD compares
 Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
@@ -96,7 +108,7 @@ seed integers do not specify identical draw sequences.
 
 ### How small is a negligible weight?
 
-In [query 4](./?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4),
+In [query 4](./?model=linear_model.RidgeClassifier&revision=69aa35bc795b72db9ed54843d2be8f37c4cf933f&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4),
 change the weight of `[500, −800]` from **0.000010** to **0.000011**.
 It has class 3. Does 3 take the lead?
 
@@ -131,10 +143,9 @@ pairwise crossings and keep only ties for the largest score.
 | 3 | 41 → 3 | 1059 / 25923139 |
 | 4 | 97 → 3 | 1463 / 4580641 |
 
-The [eight-fit comparison](runs/operations-d5a4ec1.json) uses the default
-class weights. [Balancing by class](../sample-weights.md) is a separate
-experiment: deleting a row can change all the class weights even when its
-own weight is zero. Here both engines matched
+The [third report](runs/operations-69aa35b.json), from
+`69aa35bc795b72db9ed54843d2be8f37c4cf933f`, reproduces all 33 earlier
+records unchanged and adds one eight-fit comparison. Both engines matched
 the rational predictions at every sampled weight. Maximum margin differences
 from exact arithmetic were `2.21e-14` (Rust) and `9.34e-13` (scikit-learn)
 or less. No floating-point winner at the exact ties is asserted. The new
@@ -143,14 +154,77 @@ same ten directly compared paths. The offline validator also checks that
 the masked slice reproduces the standalone operation, class order is
 preserved and each prediction wins its own margin comparison.
 
+**Does it repeat on the main branch?** At `6f041fc` the two valid encoder
+fixtures stopped at `get_feature_names_out`: that method did not yet exist.
+The other 32 comparisons ran. With [fitted names](https://github.com/dmoliveira/scikit-learn-in-rust/pull/394)
+at [`d5a4ec1`](runs/operations-d5a4ec1.json), all 34 records matched
+`69aa35b` exactly, including the 50 numeric encoder entries. Try the
+[same fourth query](./?model=linear_model.RidgeClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4)
+in this independent build. The weight sweep uses the default class weights.
+With [class balancing](../sample-weights.md), deleting a zero-weight row
+can change the weights on the remaining rows.
+
 ```sh
 python benchmarks/ridge_weights.py
 python benchmarks/operations.py --fixture 98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7
 ```
 
+### Is that label change leakage or rounding?
+
+Open [the binary pipeline at α = 1](./?model=preprocessing.TargetEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Cross-fit&alpha=1).
+The training levels are `[1,1,2,2,3,3]`, labels `[3,3,41,41,3,3]`.
+Each pair is a fold. For training, estimate the frequency of class 41
+without that fold. The held-out level is absent, so the unsmoothed
+encoder uses the other four rows' mean. Both engines give exactly
+`[½,½,0,0,½,½]`. At prediction time the full training map gives
+`[0,1,0,⅓]` for levels 1 through 4, including an unseen fourth level.
+
+With signed targets −1 and +1 and an unpenalized intercept, the cross-fitted
+column has centered sum of squares ⅓ and centered target product −4/3.
+The ridge slope is `−4 / (1 + 3α)` and the intercept is
+`(1 − α) / (1 + 3α)`. **Levels 1 and 3 have encoding zero**, so their
+margin is the intercept. Both classifiers select 41 only for a strictly
+positive margin. At α = 1 the exact decision is 3.
+
+| Penalty | Rust margin | scikit-learn margin | Rust / Python labels at either level |
+|---|---:|---:|---:|
+| 0.99999999 | +2.50e−9 | +2.50e−9 | 41 / 41 |
+| Float immediately below 1 | +2.22e−16 | +5.55e−17 | 41 / 41 |
+| 1 | +5.55e−17 | 0 | **41 / 3** |
+| Float immediately above 1 | +5.55e−17 | 0 | **41 / 3** |
+| 1.00000001 | −2.50e−9 | −2.50e−9 | 3 / 3 |
+
+The [unseen level's mean](../../src/preprocessing/target.rs) differs by
+one binary64 step (`0.33333333333333337` versus `0.3333333333333333`).
+Replacing both query columns with the same correctly rounded means
+changes no labels. The two problematic levels have identical inputs.
+
+Now [let each training row encode its own label](./?model=linear_model.RidgeClassifier&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Full&alpha=1).
+This deliberately leaky `fit` followed by `transform` yields `[0,0,1,1,0,0]`.
+At α = 1 the slope changes from −1 to **+8/7**, the intercept becomes
+−5/7 and both engines predict `[3,41,3,3]`. The real pipelines agreed
+with independent fits on the cross-fitted rows at all seven penalties.
+
+The [rational calculation](../../benchmarks/ridge_crossfit.py) solves for
+the actual binary64 penalties. Across both paths and all queries the
+largest margin difference was `3.34e−16` or less. The runner checks
+numerical differences separately, then reports a changed positive-class
+indicator as a gap of **1**. The offline validator checks each label
+against its own margin and both lines against their closed forms.
+The fourth report contains **35 comparisons, 33 passes, two known
+differences and 603 named pairs**. The forest difference belongs to a
+direct check; the new one belongs to a two-step pipeline. The three
+affected inventory paths include both pipeline members. Ten paths were
+directly compared; seven have pipeline evidence.
+
+```sh
+python benchmarks/ridge_crossfit.py
+python benchmarks/operations.py --fixture 82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6
+```
+
 ### Is the same probability the same vote?
 
-Open the [original draws](./?model=ensemble.RandomForestClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).
+Open the [original draws](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).
 Both forests assign class 41 probability 1/7 on `[2, 1]`. The one tree
 voting for it is **2** in Rust and **6** in Python (counting from zero).
 Across all three queries **6 of 21** tree–query pairs disagree: two on
@@ -158,7 +232,7 @@ the first query, three on the second and one on the third.
 
 Now choose **Both use Python draws**. What happens to that first gap?
 It grows from zero to 1/7, while both other gaps disappear. On `[5, 1]`
-the [two 3/7 results](./?model=ensemble.RandomForestClassifier&revision=d5a4ec1ab57f975635ae519a71b9c8d58b39be4a&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=sklearn&query=2)
+the [two 3/7 results](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=sklearn&query=2)
 still conceal two changed votes. [Trace tree 4](../forest-draws.md#trace-the-first-split-in-tree-4)
 to see how changing which feature gets considered first can change the leaf.
 Only pure leaves permit counting votes in place of averaging probabilities.
@@ -168,10 +242,9 @@ at `17c5f355b98d85678710a723c7c01be61be653fc`. The browser selects among
 the recorded trees. `cargo xtask reliability` checks the trace hash, fixture,
 scikit-learn version and all four vote totals, then reconstructs class order,
 labels and both probability columns for each allowlisted operation revision.
-A new revision requires an explicit match. At `d5a4ec1` the
-[reference code](https://github.com/dmoliveira/scikit-learn-in-rust/blob/d5a4ec1ab57f975635ae519a71b9c8d58b39be4a/benchmarks/tests/forest_reference/classification.rs)
-is byte-identical to the original. To compare its output with the archive
-and test the viewer from the checkout containing these instructions:
+A new revision requires an explicit match. Repeating the two reference tests
+at `19d6cad4c148876e339b923d993998af473ff9e8` reproduced the vote report
+byte for byte:
 
 ```sh
 SKLEARN_FOREST_VOTES_REPORT="$PWD/target/votes.json" cargo xtask reference forest_reference

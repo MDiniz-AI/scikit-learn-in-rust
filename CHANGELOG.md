@@ -37,6 +37,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `FastICA` passes the full projection and `fun_args` to a callable
   `fun` in both parallel and deflation modes
   ([#341](https://github.com/dmoliveira/scikit-learn-in-rust/issues/341)).
+- Inspect [paired outputs for ten estimators](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md)
+  in the evidence viewer. Compare direct and pipeline checks, swap forest
+  bootstrap counts, or change one row's weight or the Ridge penalty. Share
+  the recorded inputs, settings and source revision with a link.
 - Follow column names through a fitted [Python pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md)
   with `get_feature_names_out()`. Names follow the fitted remainder,
   dropped categories, retained imputer values and missing-value flags.
