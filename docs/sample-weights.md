@@ -26,6 +26,11 @@ duplicates and points exactly on the boundary.
   zero, the mass inside a neighborhood is the negative of the mass outside.
 - **SGD** takes a step for each row. Two opposite weights can sum to zero
   and [still move the model](#do-opposite-sgd-steps-cancel).
+- **Lasso and ElasticNet** divide by total weight. All nonzero weights
+  must [share a sign](#what-if-every-weight-changes-sign).
+- **Huber regression** adds weighted errors to a fixed penalty. Even
+  [doubling every weight](#does-a-uniform-weight-change-a-huber-fit)
+  can change the prediction.
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -88,6 +93,94 @@ Run `cargo xtask reference solver_reference` to compare the stopping epoch,
 clock and slope against scikit-learn 1.10.0. The
 [binding tests](../tests/test_stochastic.py) resume a saved fit with a
 zero-sum pair, a negative scalar and then ordinary weights.
+
+## What if every weight changes sign?
+
+Fit one slope `b` with no intercept on `(x, y) = (0, 0), (1, 2), (3, 0)`.
+Set `alpha = 1/4` and ask for a prediction at **x = 2**. Both Lasso
+and ElasticNet add a penalty to the weighted mean squared error divided
+by two. The data term is
+
+```text
+             w₁ (2 − b)² + w₂ (3b)²
+error(b) = ──────────────────────────
+                2 (w₀ + w₁ + w₂)
+```
+
+| Weights | Error term | Lasso prediction | ElasticNet prediction (`l1_ratio = ½`) |
+|---|---|---:|---:|
+| `1, 1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `−1, −1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `2, 1, −1` | `((2 − b)² − 9b²) / 4` | No minimum | No minimum |
+
+Changing every sign reverses both numerator and denominator. For the first
+two rows the slopes are 1.5 and 1.4. In the last row the total is still
+positive, but the coefficient of `b²` is −2. Lasso adds `|b| / 4`;
+ElasticNet adds `|b| / 8 + b² / 16`. Neither stops the loss falling
+without bound. Multiply each objective by 16 and drop the constant:
+the [Lean proof](../proofs/Coordinate.lean) `negative_curvature_step`
+applies to `loss (−32) 8 2 b` and `loss (−31) 8 1 b`, respectively.
+
+Run `cargo xtask reference solver_reference` for the [paired check](../benchmarks/tests/solver_reference.rs).
+On the mixed row scikit-learn 1.10.0 warns after 20 sweeps, with a NaN
+dual gap for dense input and a positive gap for CSR. Rust rejects mixed
+signs before scaling. Otherwise it divides by the signed entry of largest
+magnitude first, keeping the sum finite before scaling to mean one.
+The same rule applies to joint fits and validation paths. Each training
+and validation set needs a nonzero weight. In Python a finite scalar,
+including zero, selects an unweighted fit; a vector of zeros is invalid.
+
+## Does a uniform weight change a Huber fit?
+
+Try three rows: `(0, 1), (0, −1), (1, 8)`. Fit one slope `b` without
+an intercept. Set `epsilon = 1.5`, `alpha = 1` and give each row the
+same weight `c`. Huber regression learns a noise scale `s` along with
+the slope. A residual `r` costs `r²/s` up to `|r| = 1.5s` and
+`3|r| − 2.25s` beyond that point.
+
+The first two rows have errors of magnitude one. Suppose only the
+last row is clipped and `b < 8`. Including the scale and penalty gives
+
+```text
+L(b, s) = c [3s + 2/s + 3(8 − b) − 2.25s] + b²
+```
+
+Setting the two derivatives to zero gives `s = √(8/3)` and `b = 1.5c`.
+The clipping threshold is `√6 ≈ 2.45`, so both fits below satisfy the
+assumption. Doubling `c` increases the cost of missing the data while
+the penalty `b²` stays fixed.
+
+| Python `sample_weight` | Last error | Slope | Prediction at `x = 2` |
+|---|---:|---:|---:|
+| `1` | 6.5 | 1.5 | 3 |
+| `2` or `[2, 2, 2]` | 5 | 3 | 6 |
+
+### Can a solver stop at the wrong point?
+
+Keep the feature column. Change the targets to `(1, 0, 0)`, set
+`epsilon = 2` and turn off the penalty. Both weight vectors below
+sum to two. With `(1, ½, ½)` the slope is zero and the best scale is
+`1/√2`. With `(2, 1, −1)` the loss near zero slope and unit scale is
+`2s + (2 − b²)/s`. Both derivatives vanish at `(0, 1)`, but moving
+the slope in **either** direction lowers the loss.
+
+| Slope at scale 1 | 0 | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|---:|
+| Signed loss | 4 | 3 | 0 | −4 | −8 |
+
+For `b ≥ 2` the last residual is clipped. The loss is `8 − 4b`,
+so [even integer slopes](../proofs/Coordinate.lean) beat any proposed
+lower bound (`signed_huber_unbounded`). Scikit-learn 1.10.0 stops at
+the initial saddle point without a warning. With `(−1, −1, −1)` at
+zero slope and `s ≥ 1`, the loss is `−3s − 1/s`; increasing the scale
+drives it down without bound. This time the solver warns after 12 steps.
+
+Run `cargo xtask reference solver_reference` for the [dense and CSR
+comparison](../benchmarks/tests/solver_reference.rs), including the
+upstream loss and gradient. Rust requires nonnegative weights with finite
+positive mass. The [binding tests](../tests/test_robust.py) also check
+that an interrupted warm restart keeps the previous outlier flags,
+scale and predictions together.
 
 ## Can a positive total hide an unbounded loss?
 

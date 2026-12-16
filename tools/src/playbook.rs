@@ -322,9 +322,10 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         }
         return paths.size;
     "#)?;
+    let mut coverage = Value::Null;
     for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
-        let ok = browser.eval(r#"
+        let counts = browser.eval(r#"
             const filter = (id, value) => {el(id).value=value; el(id).dispatchEvent(new Event('input'))};
             filter('module',''); filter('status',''); filter('search','MNIST');
             const cards=el('cards');
@@ -411,7 +412,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const limit=performance.now()+5000;
             while(!invalid.every(d=>d.querySelector('.record table')) && performance.now()<limit) await frame();
             const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
-            if(cards.children.length!==10 || invalid.length!==70 || checks.length!==30 ||
+            const revisions=[...el('revision').options].slice(1).map(o=>o.value);
+            const legacy=['f9bf942','e91f7e1','69aa35b','d5a4ec1'];
+            if(revisions.length<8 || !legacy.every(id=>revisions.some(r=>r.startsWith(id))))
+                throw Error('missing operation revisions');
+            if(cards.children.length!==10 || invalid.length!==10*revisions.length ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -425,15 +430,17 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const diagnostic=prefix=>checks.find(row=>row.dataset.model==='impute.SimpleImputer' &&
                 row.dataset.revision.startsWith(prefix)).querySelector('.record pre').textContent;
             if(!diagnostic('ab7a597').includes('Rust: ValueError: feature count mismatch') ||
-               !diagnostic('dc69065').includes('Rust: ValueError: X has 1 features'))
+               !['dc69065','d4599b3'].every(id=>diagnostic(id).includes('Rust: ValueError: X has 1 features')))
                 throw Error('reused the same diagnostics across revisions');
             filter('search','');
-            const revisions=[...el('revision').options].slice(1).map(o=>o.value);
-            if(revisions.length!==7) throw Error('missing operation revisions');
             for(const rev of revisions) {
                 filter('scope',''); filter('revision',rev);
                 const records=[...cards.querySelectorAll('details[data-fixture]')];
-                const current=checks.some(node=>node.dataset.revision===rev);
+                const current=!legacy.some(id=>rev.startsWith(id));
+                const rejected=invalid.filter(node=>node.dataset.revision===rev);
+                if(new Set(rejected.map(node=>node.dataset.model)).size!==10 ||
+                   rejected.some(node=>checks.includes(node)!==current))
+                    throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==10 || records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
@@ -446,9 +453,16 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             }
             filter('revision',''); filter('scope','');
             filter('search','KNeighborsClassifier');
-            return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
+            if(!cards.textContent.includes('panel_distance') ||
+               !cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/'))
+                throw Error('missing neighbor proof or source');
+            return {revisions:revisions.length, staged:checks.length};
         "#)?;
-        ensure!(ok == true, "estimator evidence check failed at {width}px");
+        ensure!(
+            coverage.is_null() || coverage == counts,
+            "evidence coverage changed at {width}px"
+        );
+        coverage = counts;
     }
     let trace = browser.eval("return document.querySelector('a[href*=\"trace=\"]').href")?;
     let trace = trace.as_str().context("missing tree replay link")?;
@@ -506,7 +520,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
         const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
             node=>node.querySelector('summary').textContent.includes('difficult'));
-        if (new Set(rows.map(n=>n.dataset.revision)).size !== 7)
+        if (new Set(rows.map(n=>n.dataset.revision)).size !== el('revision').options.length-1)
             throw Error('lost the earlier comparison');
         return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
     "#,
@@ -641,7 +655,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         );
     }
     println!(
-        "Checked {links} evidence links, seven revisions, 32 weight and 14 cross-fit settings, 30 rejection stages, paired outputs and desktop/mobile filters"
+        "Checked {links} evidence links, {} revisions, 32 weight and 14 cross-fit settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        coverage["revisions"], coverage["staged"]
     );
     Ok(())
 }

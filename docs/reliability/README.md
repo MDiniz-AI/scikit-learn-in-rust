@@ -106,6 +106,12 @@ all ten rejection stages agreed across the [main-based run](runs/operations-ab7a
 the [research run](runs/operations-dc69065.json) and `ab9c0a3`.
 These are repeated fixtures, not additional estimator coverage.
 
+The [pipeline integration](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=d4599b3db829132a697833c20eff1318a5bdd713&fixture=59f9f4fca6d89cc44636b6cc632170ce686eb53b9ad124c2a484fb27349ef28d)
+reproduced [all 35 records](runs/operations-d4599b3.json) of `dc69065`,
+including both diagnostics. Read the [six-suite check](../research/contracts.md#which-scikit-learn-checks-still-fail)
+for a different question: can scikit-learn discover and use the methods of
+the assembled pipeline?
+
 Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
 uses word unigrams and compares vocabulary before weights. SVD compares
 Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
