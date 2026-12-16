@@ -1301,6 +1301,41 @@ times Lasso and weighted ElasticNet on eight features, then checks
 compare Rust builds. `cargo xtask reference coordinate_reference`
 checks the two estimators and their multi-task variants against scikit-learn.
 
+#### What does checking the weight signs cost?
+
+The [one-slope example](docs/sample-weights.md#what-if-every-weight-changes-sign)
+shows why reversing all the weights is safe but mixing signs can make
+the loss unbounded. To measure the cost for existing users, compare the
+same **nonnegative** weights before (`a9d9a5c1`) and after (`ff753e6d`)
+the change. Unweighted Lasso is the control. All 80 pairs matched on
+input bytes, slopes, dual gap, iteration count and the prediction hash
+for 32,769 held-out rows.
+
+| Rows | Origin | Weighted ElasticNet fit, ms | Faster pairs | Paired ratio [95% block range] | Lasso control ratio |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 0 | 2.3248 → 2.3236 | 4/10 | 0.9982 [0.9842, 1.0020] | 0.9929 |
+| 100,000 | 10¹² | 2.3267 → 2.2768 | 7/10 | 1.0148 [1.0040, 1.0195] | 1.0046 |
+| 1,000,000 | 0 | 40.2471 → 39.7891 | 4/10 | 0.9895 [0.9689, 1.0080] | 0.9972 |
+| 1,000,000 | 10¹² | 40.6431 → 39.9915 | 6/10 | 1.0204 [0.9759, 1.0475] | 0.9941 |
+
+At a million rows and origin zero, the new median looks faster but the
+new fit took **0.4143 ms longer** in the median matched pair. The median
+peak was 158.94 MiB for both builds there. The two origins split the
+million-row wins evenly overall. There is no consistent speedup.
+
+These [100,000-row](docs/profiles/coordinate-sign-100000.json) and
+[million-row](docs/profiles/coordinate-sign-1000000.json) runs used
+one thread on an Apple M5 Pro. Each worker made a separate memory pass
+and seven timed fits. Ratios are the median of `before / after` within
+rounds. Ranges use all 3,125 resamples of five reversed-order pairs.
+Follow the [worker instructions](docs/scaling.md#how-much-does-centering-cost)
+at the revisions above, adding `--order-seed 154 --rounds 10 --repeats 7`
+in place of the original round and repeat counts. To check the archives:
+
+```sh
+cargo xtask profile-summary docs/profiles/coordinate-sign-100000.json docs/profiles/coordinate-sign-1000000.json
+```
+
 ### One-class sigmoid SVM
 
 `cargo run --release --locked -p sklearn-bench --example sigmoid -- --threads 1`
