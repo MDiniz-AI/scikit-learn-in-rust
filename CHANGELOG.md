@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Python `StandardScaler` accepts `copy`, `with_mean` and `with_std`.
+  Scale dense columns while keeping zero fixed, or center without changing
+  units ([#335](https://github.com/dmoliveira/scikit-learn-in-rust/issues/335)).
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

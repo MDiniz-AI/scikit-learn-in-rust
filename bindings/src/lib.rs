@@ -100,20 +100,33 @@ impl Scale {
         let x = x.as_array().to_owned();
         py.detach(|| self.0.partial_fit(&x)).map_err(invalid)
     }
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    #[pyo3(signature = (x, with_mean=true, with_std=true))]
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: X<'_>,
+        with_mean: bool,
+        with_std: bool,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let mut x = x.as_array().to_owned();
-        py.detach(|| self.0.transform_inplace(&mut x))
+        py.detach(|| self.0.transform_inplace_with(&mut x, with_mean, with_std))
             .map_err(invalid)?;
         Ok(x.into_pyarray(py))
     }
+    #[pyo3(signature = (x, with_mean=true, with_std=true))]
     fn inverse_transform<'py>(
         &self,
         py: Python<'py>,
         x: X<'_>,
+        with_mean: bool,
+        with_std: bool,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let mut x = x.as_array().to_owned();
-        py.detach(|| self.0.inverse_transform_inplace(&mut x))
-            .map_err(invalid)?;
+        py.detach(|| {
+            self.0
+                .inverse_transform_inplace_with(&mut x, with_mean, with_std)
+        })
+        .map_err(invalid)?;
         Ok(x.into_pyarray(py))
     }
     fn count(&self) -> usize {

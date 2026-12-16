@@ -182,27 +182,85 @@ class Normalizer(_Stateless):
 
 
 class StandardScaler(_OneToOne):
-    """Population standard deviation, with mergeable training statistics."""
+    """Center and scale finite dense data using mergeable population moments.
+
+    Set ``with_mean=False`` to keep zero fixed. With ``copy=False``, writable
+    floating-point arrays receive the result after successful validation.
+    """
+    _params = ("copy", "with_mean", "with_std")
+    # Fitted wrappers saved before these settings existed have no instance keys.
+    copy = with_mean = with_std = True
+
+    def __init__(self, *, copy=True, with_mean=True, with_std=True):
+        self.copy = copy
+        self.with_mean = with_mean
+        self.with_std = with_std
+
+    def _training_data(self, X):
+        for key in self._params:
+            if not isinstance(getattr(self, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        if hasattr(X, "tocsr"):
+            raise ValueError("StandardScaler requires dense input")
+        return _array(X)
 
     def _stats(self):
-        self.n_samples_seen_ = self._model.count()
-        self.mean_ = np.asarray(self._model.mean())
-        self.scale_ = np.asarray(self._model.scale())
-        self.var_ = np.asarray(self._model.variance())
+        moments = self.with_mean or self.with_std
+        self.n_samples_seen_ = (np.float64 if moments else np.int64)(self._model.count())
+        self.mean_ = np.asarray(self._model.mean()) if moments else None
+        self.scale_ = np.asarray(self._model.scale()) if self.with_std else None
+        self.var_ = np.asarray(self._model.variance()) if self.with_std else None
         return self
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._training_data(X)
         return self._store(_native.Scale(x), x)._stats()
 
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_array(X))
+        self._model.update(self._training_data(X))
         return self._stats()
 
-    def inverse_transform(self, X):
-        return self._fitted().inverse_transform(_array(X))
+    def _apply(self, X, copy, inverse):
+        model = self._fitted()
+        if (self.with_mean and self.mean_ is None) or (self.with_std and self.scale_ is None):
+            raise ValueError("Refit StandardScaler to enable a missing statistic")
+        if hasattr(X, "tocsr"):
+            raise ValueError("StandardScaler requires dense input")
+        if copy is None:
+            copy = self.copy
+        x = np.asarray(X)
+        if x.dtype in (np.float16, np.float32):
+            # The reference rounds the fitted vectors and each operation to
+            # the query dtype. A final cast of the f64 result is different.
+            if x.ndim != 2 or not x.size or x.shape[1] != self.n_features_in_ or not np.isfinite(x).all():
+                raise ValueError("Expected a nonempty finite matrix with matching feature count")
+            out = x.copy(order="K")
+            try:
+                with np.errstate(over="raise", invalid="raise", divide="raise"):
+                    if inverse and self.with_std:
+                        out *= self.scale_.astype(x.dtype)
+                    if self.with_mean:
+                        op = np.add if inverse else np.subtract
+                        op(out, self.mean_.astype(x.dtype), out=out)
+                    if not inverse and self.with_std:
+                        out /= self.scale_.astype(x.dtype)
+            except FloatingPointError as exc:
+                raise ValueError("standardization overflow") from exc
+        else:
+            op = model.inverse_transform if inverse else model.transform
+            out = op(_array(x), bool(self.with_mean), bool(self.with_std))
+        if not copy and x.dtype == out.dtype and x.flags.writeable:
+            x[...] = out
+            return x
+        return out
+
+    def transform(self, X, copy=None):
+        return self._apply(X, copy, False)
+
+    def inverse_transform(self, X, copy=None):
+        return self._apply(X, copy, True)
 
 
 class _ScaleFeatures(_OneToOne):

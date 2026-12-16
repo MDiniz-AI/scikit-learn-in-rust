@@ -141,7 +141,6 @@ preprocessing.Normalizer copy
 preprocessing.OneHotEncoder categories dtype feature_name_combiner max_categories min_frequency get_feature_names_out()
 preprocessing.OrdinalEncoder categories max_categories min_frequency
 preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
-preprocessing.StandardScaler copy with_mean with_std
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
