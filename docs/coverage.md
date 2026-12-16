@@ -24,9 +24,9 @@ questions, their original predictions and the score summaries. The separate
 and Ridge together. The other wrappers and solvers below have no such guarantee.
 
 For Python, a fresh estimator template and a saved fitted model serve
-different purposes. Voting, stacking and recursive elimination copy the
-constructor settings before training a new model. To reuse a trained
-voter, wrap it in `FrozenEstimator`. Many fitted native objects still
+different purposes. Voting, stacking, recursive elimination and transformed
+target regression copy the constructor settings before training a new model.
+To reuse a trained voter, wrap it in `FrozenEstimator`. Many fitted native objects still
 cannot be copied with `deepcopy` or saved with `pickle` or `joblib`
 ([#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)).
 
@@ -88,7 +88,7 @@ matrix. The reference suites below compare against scikit-learn.
 | KernelRidge | [Cosine similarity](cosine.md), weighted two-target fit, separate penalties and predictions. [One contributor versus none](sample-weights.md). Extreme rows are compared with the same directions in safe units. | Dense, CSR and mixed cross-kernels | `cosine_reference`, `sample_weight_reference` |
 | VarianceThreshold | [Range cap at zero](scaling.md#why-does-a-variance-of-100-show-up-as-20), [layout-sensitive dense sums](scaling.md#can-a-copy-change-which-sensor-survives), [missing readings versus implicit zeros](scaling.md#is-an-absent-reading-zero), strict ties, indices, projection and zero-filled inverse. Fitting fails if no column qualifies. | Dense and CSR including NaNs (`CsrMatrix::with_missing` for stored NaNs). Sparse inverse preserves NaNs; dense inverse requires finite values. | `variance_threshold_reference`, `moment_reference` |
 | ColumnTransformer, Pipeline, GridSearchCV | Ordered typed branches, explicit splits, fresh preprocessing per fold and refit; [one classifier pipeline per output](model_selection.md#one-pipeline-per-label-column) | Dense mixed input, optional CSR output to compatible estimators | `selection_reference`, `multi_reference` |
-| FeatureUnion, TransformedTargetRegressor | Rust: two branches per union; one target with a supplied inverse | Native union densifies branch outputs. [Python unions use CSR for any sparse branch](model_selection.md). | `composition_reference`, `test_full_coverage.py` |
+| FeatureUnion, TransformedTargetRegressor | Rust: two branches per union; one target with a supplied inverse. [Python keeps the inverse paired with each successful fit](scaling.md#can-a-failed-fit-change-the-units). | Native union densifies branch outputs. [Python unions use CSR for any sparse branch](model_selection.md). Python target regression accepts sparse features when the regressor does. | `composition_reference`, `test_full_coverage.py`, `test_target_refit.py` |
 | LinearRegression, MultiOutputRegressor, TransformedTargetRegressor | [One fitted scaler and line per response](scaling.md#whose-units-does-a-prediction-use). Check target centers and divisors, including numerical constants, and predictions after an upstream variance filter. | Dense multioutput pipeline. A single LinearRegression also accepts the typed output of ColumnTransformer. | `composition_reference`, `multi_reference` |
 | RandomizedSearchCV, FixedThresholdClassifier, TunedThresholdClassifierCV, CalibratedClassifierCV | Finite draws without replacement; binary cutoffs; sigmoid or isotonic on out-of-fold scores | Search delegates row selection; dense classifiers | `calibration_reference` |
 | HistGradientBoostingClassifier, HistGradientBoostingRegressor | [Row counts versus weights](sample-weights.md#can-a-row-with-zero-weight-unlock-a-split), log loss or squared error, capped bin sampling, learned NaN routing, early stopping and lazy stages in both bindings | Dense numeric, including infinities | `histogram_reference` |
