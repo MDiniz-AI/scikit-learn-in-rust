@@ -23,6 +23,38 @@ fn equal_lines_can_need_different_updates_after_reload() -> Result<()> {
 }
 
 #[test]
+fn old_ridge_arrays_keep_their_layout_and_reject_corrupt_dimensions() {
+    let saved = json!({
+        "count": 2,
+        "mx": {"v":1, "dim":[2], "data":[0.,0.]},
+        "my": 0.,
+        "gram": {"v":1, "dim":[2,2], "data":[2.,4.,4.,8.]},
+        "rhs": {"v":1, "dim":[2], "data":[6.,12.]}
+    });
+    // A JSON stream need not give a length up front; an in-memory
+    // value can. Both must match the original training statistics.
+    let fresh = RidgeStats::from_batch(&array![[-1., -2.], [1., 2.]], &array![-3., 3.]).unwrap();
+    assert_eq!(to_value(&fresh).unwrap(), saved);
+    for model in [
+        from_value::<RidgeStats>(saved.clone()).unwrap(),
+        serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap(),
+    ] {
+        assert_eq!(model.solve(1.).unwrap().coef, fresh.solve(1.).unwrap().coef);
+    }
+    for (key, value) in [
+        ("v", json!(2)),
+        ("dim", json!([1, 4])),
+        ("dim", json!([usize::MAX, usize::MAX])),
+        ("data", json!([2., 4., 4.])),
+        ("data", json!([2., 4., 4., -8.])),
+    ] {
+        let mut bad = saved.clone();
+        bad["gram"][key] = value;
+        assert!(from_value::<RidgeStats>(bad).is_err(), "{key}");
+    }
+}
+
+#[test]
 fn reloaded_margins_must_still_index_the_sorted_labels() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.], [0., 1.], [0., -1.]];
     let query = array![[-2., 1.], [2., 1.]];

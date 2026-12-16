@@ -59,6 +59,20 @@ def test_saved_aliases_follow_the_copy_even_when_the_native_value_comes_first(re
     assert_array_equal(predictor.parameters()[0], line.coef_)
 
 
+def test_ridge_reload_can_grow_past_the_initial_reservation():
+    # 1,025 squared doubles exceed the reader's 8 MiB reservation.
+    # Compare all statistics after updating the last column, without
+    # needing a cubic solve to observe a lost entry.
+    x = np.random.default_rng(318).normal(size=(4, 1025))
+    stats = rust._native.NormalEquations(x[:3], Y[:3])
+    resumed = _pickle(stats)
+    x[3, -1] = 100.
+    resumed.update(x[3:], Y[3:4])
+    assert resumed.__reduce__()[1][2] != stats.__reduce__()[1][2]
+    stats.update(x[3:], Y[3:4])
+    assert resumed.__reduce__()[1][2] == stats.__reduce__()[1][2]
+
+
 def test_scaler_keeps_moments_including_a_previously_constant_column(restore):
     first = X[:49].copy()
     first[:, 1] = 3.
