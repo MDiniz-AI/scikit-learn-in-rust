@@ -22,6 +22,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `RidgeClassifier`, `LogisticRegression` and `accuracy_score`
   preserve distinct integer labels beyond `2**53`, including comparisons
   between signed and unsigned arrays.
+- `Lasso` and `ElasticNet`, including joint fits and cross-validation,
+  now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
+  Reversing every weight leaves predictions unchanged. Python treats a
+  finite scalar as unweighted. A vector of zeros or mixed signs still
+  raises an error ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
 
 ## 0.6.0 — 2026-12-17
 
