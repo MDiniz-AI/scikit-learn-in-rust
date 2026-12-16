@@ -36,7 +36,8 @@ jobs:
           save-cache: false
       - name: Freeze the original worker and prepare the pinned digits data
         run: |
-          cargo run --locked --release --manifest-path target/panel/Cargo.toml --target-dir target \
+          # A shared target can reuse the newer-mtime checkout's path dependencies.
+          cargo run --locked --release --manifest-path target/panel/Cargo.toml --target-dir target/panel-build \
             -p sklearn-bench --example digits_scan -- --save-worker target/original
           cargo xtask benchmark digits --output target/digits/reference
       - name: Check row IDs, distances and votes in shuffled fresh processes

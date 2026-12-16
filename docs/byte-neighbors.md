@@ -78,12 +78,14 @@ radius searches and fractional image inputs such as pixels divided by
 
 Use a clean checkout with `uv` and Rust. The [worker](../benchmarks/examples/digits_scan.rs)
 uses the digits file in the pinned scikit-learn wheel. The following
-commands save the original worker once, then use it from the new checkout.
-Choose new paths for each run.
+commands save the original worker once, then use it after switching commits.
+Choose new paths for each run. Keep the build directories separate so
+Cargo cannot reuse the other checkout's library.
 
 ```sh
 # At 011c6ad8d01d7cb7fa30378f3afbd7a1f8d1d96b
-cargo run --locked --release -p sklearn-bench --example digits_scan -- \
+cargo run --locked --release --target-dir target/panel-build \
+  -p sklearn-bench --example digits_scan -- \
   --save-worker target/original
 # At 5a83bdd48aa031630def1733ead012cc350d032f
 cargo xtask benchmark digits --output target/digits/reference
