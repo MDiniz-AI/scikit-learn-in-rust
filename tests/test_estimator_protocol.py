@@ -270,6 +270,20 @@ def test_pipeline_and_frozen_status_follow_the_wrapped_estimator():
     assert not hasattr(rust.Pipeline([("reg", rust.Ridge())]), "classes_")
 
 
+def test_frozen_logistic_copy_preserves_untrained_state_and_shared_identity(restore):
+    # During reconstruction __getattr__ can run before estimator is set.
+    model = rust.LogisticRegression()
+    frozen = rust.FrozenEstimator(model)
+    copied, inner = restore((frozen, model))
+    assert copied.estimator is inner and inner is not model
+    with pytest.raises(NotFittedError):
+        copied.fit([[0.], [1.]], [0, 1])
+    inner.fit([[-2.], [-1.], [1.], [2.]], [0, 0, 1, 1])
+    assert_array_equal(copied.predict([[-3.], [3.]]), [0, 1])
+    with pytest.raises(NotFittedError):
+        check_is_fitted(frozen)
+
+
 def test_missing_fit_is_catchable_and_learned_bayes_attributes_are_absent():
     with pytest.raises(NotFittedError):
         rust.Ridge().predict([[1.]])

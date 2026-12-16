@@ -122,7 +122,7 @@ neighbors.KNeighborsTransformer algorithm leaf_size metric metric_params n_jobs 
 neighbors.KernelDensity algorithm atol breadth_first kernel leaf_size metric metric_params rtol
 neighbors.LocalOutlierFactor algorithm leaf_size metric metric_params n_jobs p
 neighbors.NearestCentroid metric priors shrink_threshold
-neighbors.NearestNeighbors algorithm leaf_size metric metric_params n_jobs p
+neighbors.NearestNeighbors algorithm leaf_size n_jobs
 neighbors.NeighborhoodComponentsAnalysis callback verbose
 neighbors.RadiusNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.RadiusNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
