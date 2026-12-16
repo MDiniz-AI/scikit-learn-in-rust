@@ -565,9 +565,12 @@ missing reading gets a zero instead. In a JSON checkpoint, `null` means
 
 The choice of imputer also affects what travels with the model:
 
-- `SimpleImputer` needs one statistic per input column. `VarianceThreshold`
-  saves its training statistics and cutoff, keeping only values **strictly**
-  above that cutoff.
+- `SimpleImputer` saves one statistic per input column. With `add_indicator=True`
+  it also saves the original positions of columns with missing readings.
+  A dropped sensor still gets a flag. Older checkpoints without indicators
+  retain their original output width.
+- `VarianceThreshold` saves its training statistics and cutoff, keeping only
+  values **strictly** above that cutoff.
 - `KNNImputer` needs the training rows, in order, to choose donors for
   each missing value. The file grows with the number of training rows.
 - `IterativeImputer` saves the initial fills, bounds and fitted linear

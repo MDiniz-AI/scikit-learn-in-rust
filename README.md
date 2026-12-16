@@ -1076,8 +1076,21 @@ need the full targets-by-features matrix. [Wide-input checks](tests/cross_decomp
 uses a different donor set for each missing column. It compares the
 coordinates both rows observed, falling back to the training mean if none
 overlap. Each worker keeps at most twice `k` candidates per missing column.
-Use `add_indicator` to flag columns that had missing values during training.
+Use `add_indicator=True` on any of the three imputers to append flags for
+columns that had missing values during training. A missing value in a new
+column at prediction time doesn't change the number of flags. In Python,
+inspect `indicator_.features_` for the corresponding input positions.
+To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
+An independently fitted `MissingIndicator` takes the raw `query` instead.
 [Missing-data checks →](tests/imputation.rs)
+
+In Python, call `get_feature_names_out()` on a fitted imputer or
+`MissingIndicator`. Pass the original column names to label the output.
+For example, if only `age` was missing and its entire training column was
+empty, `KNNImputer(add_indicator=True)` maps `["age", "height"]` to
+`["height", "missingindicator_age"]`. With `keep_empty_features=True`,
+`age` stays first. Unlike scikit-learn 1.10, the wrapper names that retained
+zero column too. [Column order checks →](tests/test_imputation.py)
 
 `IterativeImputer` starts with means or medians. Each round estimates one
 column at a time from the current values of the others, using Bayesian ridge
@@ -1129,6 +1142,12 @@ row as a set. For input features, use `OrdinalEncoder` for integer codes
 or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
+
+In Python, `OneHotEncoder(drop="if_binary").fit([["tea"], ["coffee"]])`
+keeps just the tea indicator. Call `get_feature_names_out(["drink"])` for
+`["drink_tea"]` and inspect `drop_idx_` for the omitted category index.
+For custom names, pass `feature_name_combiner=lambda field, value: f"{field}={value}"`.
+[Check names against encoded columns →](tests/test_one_hot.py)
 
 Python's `LabelEncoder` and `LabelBinarizer` also accept one-shot
 iterators. `fit_transform` reads each target once and reuses the labels
