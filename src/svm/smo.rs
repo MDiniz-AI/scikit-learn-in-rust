@@ -4,7 +4,7 @@ use super::{Kernel, KernelOptions, SolverStatus, kernel::value};
 use crate::{Result, Vector, csr::Features};
 use std::collections::VecDeque;
 
-mod sigmoid;
+mod reference;
 
 pub(super) struct Variable {
     row: usize,
@@ -174,6 +174,17 @@ pub(super) struct Solution {
     pub status: SolverStatus,
 }
 
+pub(super) fn solve_reference(
+    x: Features<'_>,
+    ids: &[usize],
+    kernel: Kernel,
+    options: KernelOptions,
+    mut vars: Vec<Variable>,
+) -> Result<Solution> {
+    let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
+    reference::solve(&mut rows, &mut vars, options)
+}
+
 pub(super) fn solve(
     x: Features<'_>,
     ids: &[usize],
@@ -195,8 +206,7 @@ pub(super) fn solve(
         vars.len()
     };
     if matches!(kernel, Kernel::Sigmoid { .. }) {
-        let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
-        return sigmoid::solve(&mut rows, &mut vars, options);
+        return solve_reference(x, ids, kernel, options, vars);
     }
     let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
     let mut scores = vec![0.; n];

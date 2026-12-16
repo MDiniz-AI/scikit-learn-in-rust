@@ -1,6 +1,5 @@
-//! The sigmoid dual of OneClassSVM can have negative pair curvature.
-//! Select the second coordinate by predicted decrease, as in LIBSVM.
-//! Rejecting nonpositive curvature and retrying the same pair can stall forever.
+//! LIBSVM-style second-order pair selection for weighted C-SVC and
+//! sigmoid OneClassSVM. Both have one signed variable per training row.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
@@ -48,15 +47,23 @@ pub(super) fn solve(
 ) -> Result<Solution> {
     let n = vars.len();
     let diagonal: Vec<_> = (0..n).map(|i| rows.entry(i, i)).collect();
-    let mut scores = initial_scores(rows, vars, &diagonal);
+    let mut order: Vec<_> = (0..n).collect();
+    let mut scores = if vars[0].target == 0. {
+        initial_scores(rows, vars, &diagonal)
+    } else {
+        // LIBSVM groups the two classes before breaking working-set ties.
+        // Keep the kernel rows and the final support IDs in input order.
+        order.sort_by_key(|&i| vars[i].lower < 0.);
+        vars.iter().map(|v| -v.target).collect()
+    };
     let mut row = vec![0f32; n];
     let mut n_iter = 0;
     loop {
-        // All one-class coordinates are nonnegative, with one per row.
         // Increase the last available coordinate of minimum gradient.
         let (mut i, mut low, mut high) = (0, f64::INFINITY, f64::NEG_INFINITY);
         let (mut free, mut sum) = (0, 0.);
-        for (k, (v, &score)) in vars.iter().zip(&scores).enumerate() {
+        for &k in &order {
+            let (v, score) = (&vars[k], scores[k]);
             if !score.is_finite() {
                 return Err("nonfinite kernel gradient; rescale inputs");
             }
@@ -64,7 +71,7 @@ pub(super) fn solve(
                 low = score;
                 i = k;
             }
-            if v.u > 0. {
+            if v.u > v.lower {
                 high = high.max(score);
                 if v.u < v.upper {
                     sum += score;
@@ -97,9 +104,10 @@ pub(super) fn solve(
         rows.visit(i, pack, |j, k| row[j] = k);
         let mut best = None;
         let mut gain = -1.;
-        for (j, v) in vars.iter().enumerate() {
+        for &j in &order {
+            let v = &vars[j];
             let gap = scores[j] - low;
-            if v.u == 0. || gap <= 0. {
+            if v.u <= v.lower || gap <= 0. {
                 continue;
             }
             let curvature = diagonal[i] + diagonal[j] - 2. * f64::from(row[j]);
@@ -111,9 +119,9 @@ pub(super) fn solve(
                 best = Some((j, gap, curvature));
             }
         }
-        let (j, gap, curvature) = best.ok_or("no improving sigmoid pair")?;
+        let (j, gap, curvature) = best.ok_or("no improving kernel pair")?;
         let (a, b) = (vars[i].u, vars[j].u);
-        let cap = vars[i].upper;
+        let (cap, floor) = (vars[i].upper, vars[j].lower);
         // Clip against the rounded pair sum, as in LIBSVM. Even a single
         // representable value above the cap leaves a free coefficient;
         // snapping it to zero can change the next working set and offset.
@@ -123,16 +131,16 @@ pub(super) fn solve(
         } else {
             f64::INFINITY
         };
-        (vars[i].u, vars[j].u) = if sum > cap && a + step > cap {
+        (vars[i].u, vars[j].u) = if sum > cap + floor && a + step > cap {
             (cap, sum - cap)
-        } else if sum <= cap && step > b {
-            (sum, 0.)
+        } else if sum <= cap + floor && b - step < floor {
+            (sum - floor, floor)
         } else {
             (a + step, b - step)
         };
         let (di, dj) = (vars[i].u - a, vars[j].u - b);
         if di == 0. && dj == 0. {
-            return Err("sigmoid pair step below floating-point resolution");
+            return Err("kernel pair step below floating-point resolution");
         }
         rows.visit(j, pack, |k, v| {
             let (left, right) = (f64::from(row[k]), f64::from(v) * dj);
