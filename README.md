@@ -1060,6 +1060,14 @@ or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
 
+Python's `LabelEncoder` and `LabelBinarizer` also accept one-shot
+iterators. `fit_transform` reads each target once and reuses the labels
+in Rust to learn the vocabulary and encode the rows. For example,
+`LabelEncoder().fit_transform(iter(["b", "a", "b"]))` gives `[1, 0, 1]`.
+Keep IDs as integers: converting `2**63 + 1` and `2**63 + 2` to floats
+before fitting makes them indistinguishable.
+[Try the exact integer and sparse examples →](tests/test_label_sequences.py)
+
 `TargetEncoder::fit_transform` returns a fitted map and cross-fitted
 training features. Each training row uses only targets from other folds.
 New categories use the training mean or class proportions. To keep related

@@ -102,3 +102,15 @@ def test_empty_inputs_follow_the_estimator_contract():
         with pytest.raises(ValueError):
             method(iter(()))
     assert_array_equal(binary.classes_, [1, 2])
+
+
+def test_failed_sparse_encoding_keeps_the_last_complete_fit():
+    model = rust.LabelBinarizer(neg_label=-1).fit(iter(["a", "b"]))
+    before = model.transform(["b", "a"])
+    model.set_params(sparse_output=True)
+    with pytest.raises(ValueError, match="zero negative"):
+        model.fit_transform(iter(["x", "y", "z"]))
+    assert_array_equal(model.classes_, ["a", "b"])
+    assert model.y_type_ == "binary"
+    model.set_params(sparse_output=False)
+    assert_array_equal(model.transform(["b", "a"]), before)
