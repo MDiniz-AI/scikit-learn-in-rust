@@ -191,6 +191,12 @@ and finite numeric features. `fit` creates a new file; `update` replaces it
 after validating the new state. Set `--batch-size` to change the default
 8,192 rows per batch.
 
+`fit`, `update`, `inspect`, `predict` and `score` allow **64 MiB** of
+JSON per checkpoint by default. For a wider model, pass a larger byte
+limit on each command, e.g. `--max-checkpoint-bytes 134217728` for
+128 MiB. An update must fit both the old and new file individually.
+[How feature count affects checkpoint size →](BENCHMARKS.md#cli-checkpoint-sizes)
+
 For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
 --target species`. Targets can be strings. `cargo ml predict target/classes.json
 test.csv --proba` writes a CSV with one column per class. `score` reports
