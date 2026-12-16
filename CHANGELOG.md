@@ -15,6 +15,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Save fitted numeric pipelines with imputation, variance selection and
   robust scaling. `MinMaxScaler` and `MaxAbsScaler` can also resume
   training after a reload. See [what a scale of one can hide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-scale-of-one-mean).
+- Save or copy fitted `LabelEncoder`, `LabelBinarizer`, `MultiLabelBinarizer`,
+  `OrdinalEncoder` and `OneHotEncoder` in Python pipelines. The fitted
+  vocabulary preserves class order, missing codes and the meaning of
+  [empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-an-empty-indicator-block-mean).
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
@@ -31,6 +35,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python encoders preserve [raw bytes and Boolean categories](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
+  on inverse transform. Mixed label lists and public vocabularies keep
+  adjacent large integer IDs distinct when combined with floats.
 - `cargo xtask` now checks the active worktree when multiple checkouts
   share a build directory. A reused executable could previously read the
   other checkout's proofs and evidence or write release notes there.

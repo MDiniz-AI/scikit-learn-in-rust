@@ -323,6 +323,18 @@ theorem majority_errors (ys : List Nat) (mode other : Nat)
   have ho := complement other ys
   omega
 
+-- With ignored unknowns, none denotes a block with no active bit.
+def oneHotLabel {α : Type} (keys : List α) (dropFirst : Bool) : Option Nat → Option α
+  | none => if dropFirst then keys.head? else none
+  | some j => keys[j + (if dropFirst then 1 else 0)]?
+
+-- Dropping an extra first category or never learning it gives the same
+-- active columns, but the same all-zero input decodes differently.
+theorem one_hot_zero_gap {α : Type} (first : α) (rest : List α) :
+    (∀ j, oneHotLabel (first :: rest) true (some j) = oneHotLabel rest false (some j)) ∧
+    oneHotLabel (first :: rest) true none ≠ oneHotLabel rest false none := by
+  simp [oneHotLabel]
+
 -- In a column with n ordinary levels and a learned NaN at index n,
 -- restore the missing index before checking for an unknown. The input
 -- uses none for the NaN token; the output uses none for an unknown.
