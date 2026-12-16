@@ -158,7 +158,8 @@ cargo xtask profile-summary docs/profiles/stacking-kfold.json
 Read the **evidence** first. The command flags changed fields outside the
 timings. It rejects incomplete or duplicated pairs, mismatched input or
 index hashes where supplied, inconsistent trial and RSS summaries, and
-identical executable hashes. Some older reports store outcomes only once,
+identical build hashes. An extension comparison names the two libraries
+and their shared driver separately. Some older reports store outcomes only once,
 at the top level. In that case read the experiment's own agreement checks.
 Per-worker fields ending in `_bytes` appear in a separate table. These
 exact payload sizes must agree across rounds for each build. They exclude
@@ -169,6 +170,60 @@ of `current − baseline` for the same job and round. It can differ from
 subtracting the two medians. Check the lower / equal / higher counts
 alongside the time, peak RSS and extra RSS columns. The command reads
 the `builds` and `runs` format, not the Rust vs Python `report.json`.
+
+### Does copying a fitted model need a file format?
+
+No. Python's `copy.deepcopy` can clone an owned Rust value directly.
+Previously it encoded that value as bytes and decoded it again. A streaming
+`Ridge` keeps a square matrix so it can [learn from the next batch](docs/fitted-state.md).
+With 1,024 features that matrix alone holds 8 MiB of numbers.
+
+The [matched run](docs/profiles/fitted-copy.json) timed copies of an
+already-fitted model, with a protocol-5 pickle round trip as a control.
+Direct copies were faster in **18 of 18 pairs**. The control had mixed
+timing and **higher extra RSS in all 18 pairs**.
+
+| Operation | Features | Median ms, before → after | Paired Δ ms | Faster / 6 | Peak MiB | Extra MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Deep copy | 8 | 0.0219 → 0.0086 | −0.0130 | 6 | 41.45 → 41.27 | 0.14 → 0.02 |
+| Deep copy | 128 | 0.3571 → 0.0127 | −0.3452 | 6 | 45.81 → 45.50 | 0.32 → 0.02 |
+| Deep copy | 1,024 | 20.9226 → 0.2069 | −20.6933 | 6 | 101.88 → 83.59 | 10.22 → 0.03 |
+| Pickle | 8 | 0.0316 → 0.0324 | +0.0010 | 3 | 41.41 → 41.60 | 0.17 → 0.25 |
+| Pickle | 128 | 0.3951 → 0.3955 | −0.0535 | 4 | 46.00 → 45.91 | 0.40 → 0.52 |
+| Pickle | 1,024 | 23.9112 → 24.5063 | +0.5290 | 2 | 95.84 → 103.20 | 4.22 → 19.65 |
+
+The widest pickle peaked higher in all six pairs, although its starting
+RSS was about 8 MiB lower. The saved bytes matched exactly at every width
+(1,398, 152,499 and 9,473,599 bytes). The cause of the RSS change is
+[open](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307).
+RSS includes allocator reuse; the 0.5 ms sampler can miss short peaks.
+In particular, 0.03 MiB of extra RSS does **not** mean an 8 MiB matrix
+fits in 30 KiB.
+
+The [Rust driver](benchmarks/examples/fitted_copy.rs) fits 2,049 rows,
+copies the model and checks predictions on 127 independently generated
+rows. Updating the copy with another 67 rows must change its predictions
+and leave the original alone. Feeding the original the same batch must
+then reproduce the updated predictions bit for bit. All 72 workers passed.
+Each sampled RSS once before seven timed calls (504 total); `rows_per_second`
+counts copies per second. Both case and build order reverse each round.
+
+**Reproduce.** Use the [pinned environment](benchmarks/requirements.txt)
+from `cargo xtask reference selection_reference`. Run the first two commands
+at `e6b03e3`, the rest at `e24590a` with the first library still available.
+Use `.so` on Linux. The `snapshot` profile inherits release settings and
+keeps this extension separate from the CV benchmark. Choose new output paths.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --config 'profile.snapshot.inherits="release"' --profile snapshot --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example fitted_copy -- --extension target/snapshot/lib_native.dylib --save-worker target/fitted-reducer.dylib
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --config 'profile.snapshot.inherits="release"' --profile snapshot --locked -p sklearn-rust-python
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --rounds 6 --repeats 7 --threads 1 --output target/fitted-copy.json
+```
+
+Read the archive with `cargo xtask profile-summary docs/profiles/fitted-copy.json`
+on current `main`. Recorded 16 December 2026 on Apple M5 Pro, macOS 26.4.1
+arm64, Rust 1.100.1, CPython 3.12.16 and NumPy 2.3.5.
 
 ### What does a validation plan cost during fit?
 
