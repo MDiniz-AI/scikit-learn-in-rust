@@ -37,23 +37,33 @@ pub(super) fn describe(
     Ok(format!("{:.4} [{lo:.4}, {hi:.4}]", median(ratios)))
 }
 
-fn interval(ratios: &[f64]) -> (f64, f64) {
-    let pairs = ratios.as_chunks::<2>().0;
+// Leave the block order intact in the input. The statistic may sort its
+// temporary sample: all slots are overwritten on the next draw.
+pub(super) fn resamples<T: Copy, U>(
+    data: &[T],
+    mut statistic: impl FnMut(&mut [T]) -> U,
+) -> Vec<U> {
+    let pairs = data.as_chunks::<2>().0;
     let blocks = pairs.len();
     let draws = blocks.pow(blocks as u32);
-    let mut sample = vec![0.; ratios.len()];
-    let mut medians = Vec::with_capacity(draws);
+    let mut sample = data.to_vec();
+    let mut results = Vec::with_capacity(draws);
     // Each base-B digit chooses one of B blocks, with replacement.
     for mut code in 0..draws {
         for slot in sample.as_chunks_mut::<2>().0 {
             *slot = pairs[code % blocks];
             code /= blocks;
         }
-        medians.push(median_in_place(&mut sample));
+        results.push(statistic(&mut sample));
     }
+    results
+}
+
+pub(super) fn interval(ratios: &[f64]) -> (f64, f64) {
+    let mut medians = resamples(ratios, median_in_place);
     medians.sort_unstable_by(f64::total_cmp);
     let percentile = |p: f64| {
-        let rank = p * (draws - 1) as f64;
+        let rank = p * (medians.len() - 1) as f64;
         let low = medians[rank.floor() as usize];
         let high = medians[rank.ceil() as usize];
         low + (high - low) * rank.fract()
