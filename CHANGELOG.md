@@ -31,6 +31,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   like a constant vector. If a convergence warning stops a refit, the
   previous scale, outlier flags and diagnostics stay with the fitted
   model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
+- `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor` now accept
+  [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-a-perfect-fit-maximize-the-loss)
+  for training and D². Python `fit` and `score` also accept a finite
+  nonzero scalar ([#420](https://github.com/dmoliveira/scikit-learn-in-rust/issues/420)).
 
 ## 0.6.0 — 2026-12-17
 

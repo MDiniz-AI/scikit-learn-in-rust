@@ -31,6 +31,9 @@ duplicates and points exactly on the boundary.
 - **Huber regression** adds weighted errors to a fixed penalty. Even
   [doubling every weight](#does-a-uniform-weight-change-a-huber-fit)
   can change the prediction.
+- **Poisson, Gamma and Tweedie regression** average the deviance before
+  adding the penalty. A [common sign cancels](#when-does-a-perfect-fit-maximize-the-loss)
+  in training and in the held-out D² score.
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -181,6 +184,45 @@ upstream loss and gradient. Rust requires nonnegative weights with finite
 positive mass. The [binding tests](../tests/test_robust.py) also check
 that an interrupted warm restart keeps the previous outlier flags,
 scale and predictions together.
+
+## When does a perfect fit maximize the loss?
+
+Use one feature `x = (0, 0, 1)` and targets `y = (1, 1, 1)`. Fit a
+Poisson regression with a log link, no intercept and no penalty. At
+slope zero the three predicted means are exactly one. What happens
+if we move the slope to `b`?
+
+Only the last prediction changes, to `exp(b)`. Its half deviance is
+`exp(b) − 1 − b`. A generalized linear model (GLM) multiplies this by
+the row's weight **divided by the total weight**.
+
+| Weights | Last row's share | Change in loss at `b = 1` | At `b = 4` |
+|---|---:|---:|---:|
+| `1, 0, 1` | ½ | +0.3591 | +24.7991 |
+| `−1, 0, −1` | ½ | +0.3591 | +24.7991 |
+| `2, 1, −1` | −½ | −0.3591 | −24.7991 |
+
+The last row of the table rewards **missing** the target. Slope zero
+is a maximum with zero gradient. Scikit-learn 1.10.0 stops there after
+zero steps without a convergence warning. The loss falls without bound
+as `b` grows. Gamma regression gives the same changes at slopes `−1`
+and `−4`.
+
+At Tweedie power 1.5, write the last mean as `m²`, with `m = exp(b/2)`.
+The mixed-sign loss is `−(m − 1)²/m`. For any nonnegative integer `B`,
+choose `m = B + 2`. The loss becomes `−B − 1/(B + 2)`, below `−B`.
+See `signed_tweedie_unbounded` in the [Lean proof](../proofs/Coordinate.lean).
+The [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
+checks changes in the upstream loss itself. Run it with
+`cargo xtask reference solver_reference`.
+
+Rust accepts either common sign for GLM fitting, scoring, mean deviance
+and D². Each supplied vector needs finite entries and a finite, nonzero
+total. Mixed signs are checked before division so a tiny opposite weight
+cannot disappear. Python GLM `fit` and `score` also accept a finite
+nonzero scalar. The standalone Python metrics require a vector, as in
+scikit-learn. Unlike Huber regression, changing the common weight
+does not change the balance between the data and the penalty.
 
 ## Can a positive total hide an unbounded loss?
 
