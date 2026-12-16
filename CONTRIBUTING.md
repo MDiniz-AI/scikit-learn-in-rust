@@ -103,14 +103,22 @@ uv run --no-project pytest -q tests
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The
-[planner](.github/ci.py) narrows checks for recognized Python, PyO3, Rust
+[planner](.github/ci.rs) narrows checks for recognized Python, PyO3, Rust
 integration test, guide, notebook and proof changes. For example, a binding
 module runs formatting, Clippy and both Python builds; a change to a Rust
 integration test runs the native job. A changelog entry adds the Playbook
 check. Exports, shared inputs, uncertain diffs and
 pushes to `main` get the full set. The required `rust` check verifies every
-planned result. Run `python3 .github/test_ci.py` and `actionlint` when
-changing routing. Playbook deployment requires a successful run on the
+planned result, including deliberate skips. When editing the routing, run
+these checks from the root:
+
+```sh
+rustc --edition 2024 --test .github/ci.rs -o target/test-ci
+target/test-ci
+actionlint
+```
+
+Playbook deployment requires a successful run on the
 current `main` commit.
 
 Changes to SVM, seed handling and model selection also run focused reference
