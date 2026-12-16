@@ -362,6 +362,10 @@ fn interpolate(x: f64, from: &[f64], to: &[f64]) -> f64 {
         let end = from.partition_point(|&v| v <= x);
         return to[i].midpoint(to[end - 1]);
     }
+    between(x, from, to, i)
+}
+
+fn between(x: f64, from: &[f64], to: &[f64], i: usize) -> f64 {
     let (a, b) = (from[i - 1], from[i]);
     let fraction = if (b - a).is_finite() {
         (x - a) / (b - a)
@@ -369,6 +373,19 @@ fn interpolate(x: f64, from: &[f64], to: &[f64]) -> f64 {
         (0.5 * x - 0.5 * a) / (0.5 * b - 0.5 * a)
     };
     (1. - fraction) * to[i - 1] + fraction * to[i]
+}
+
+// Only the inverse has an evenly spaced input grid. Multiplication locates
+// a likely interval, but may round onto the wrong side of a stored rank.
+// Use the original knots for the fraction and search on ambiguous edges.
+fn inverse_rank(x: f64, ranks: &[f64], values: &[f64]) -> f64 {
+    let last = ranks.len() - 1;
+    let j = (x * last as f64) as usize;
+    if j < last && ranks[j] < x && x < ranks[j + 1] {
+        between(x, ranks, values, j + 1)
+    } else {
+        interpolate(x, ranks, values)
+    }
 }
 
 impl QuantileMap {
@@ -379,55 +396,61 @@ impl QuantileMap {
         &self.references
     }
 
-    fn map(&self, j: usize, mut v: f64, inverse: bool) -> f64 {
+    fn map<const INVERSE: bool>(&self, values: &[f64], mut v: f64) -> f64 {
         const EPS: f64 = 1e-7;
         const CLIP: f64 = EPS - f64::EPSILON;
-        let col = self.quantiles.column(j);
-        let values = col.as_slice().unwrap();
         if v.is_nan() || values[0].is_nan() {
             return f64::NAN;
         }
         let ranks = self.references.as_slice().unwrap();
-        let (from, to) = if inverse {
+        let (from, to) = if INVERSE {
             (ranks, values)
         } else {
             (values, ranks)
         };
-        if self.normal && inverse {
+        if self.normal && INVERSE {
             v = Normal::standard().cdf(v);
         }
         let last = from.len() - 1;
         let y = if v <= from[0] || (self.normal && v - EPS < from[0]) {
             to[0]
-        } else if self.normal && !inverse && v + EPS > from[last] {
+        } else if self.normal && !INVERSE && v + EPS > from[last] {
             1.
         } else if v >= from[last] || (self.normal && v + EPS > from[last]) {
             to[last]
+        } else if INVERSE {
+            inverse_rank(v, ranks, values)
         } else {
             interpolate(v, from, to)
         };
-        if self.normal && !inverse {
+        if self.normal && !INVERSE {
             Normal::standard().inverse_cdf(y.clamp(CLIP, 1. - CLIP))
         } else {
             y
         }
     }
 
-    fn apply(&self, x: &Matrix, inverse: bool) -> Result<Matrix> {
+    fn apply<const INVERSE: bool>(&self, x: &Matrix) -> Result<Matrix> {
         dense(x, self.quantiles.ncols())?;
         let mut out = x.clone();
-        out.axis_iter_mut(Axis(0))
+        // Reuse one contiguous landmark column across a block of queries.
+        // Blocking bounds the stride walk through row-major input.
+        out.axis_chunks_iter_mut(Axis(0), 128)
             .into_par_iter()
-            .with_min_len(128)
-            .for_each(|mut row| {
-                for (j, v) in row.iter_mut().enumerate() {
-                    *v = self.map(j, *v, inverse);
+            .for_each(|mut block| {
+                for (mut col, levels) in block
+                    .columns_mut()
+                    .into_iter()
+                    .zip(self.quantiles.columns())
+                {
+                    let values = levels.as_slice().unwrap();
+                    col.mapv_inplace(|v| self.map::<INVERSE>(values, v));
                 }
             });
         Ok(out)
     }
 
-    fn sparse(&self, x: &CsrMatrix, inverse: bool) -> Result<CsrMatrix> {
+    fn sparse<const INVERSE: bool>(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
         if x.shape().1 != self.quantiles.ncols() {
             return Err("feature count mismatch");
         }
@@ -435,10 +458,11 @@ impl QuantileMap {
         for i in 0..x.shape().0 {
             let (indices, values) = out.row_mut(i);
             for (&j, v) in indices.iter().zip(values) {
-                if !inverse && !self.ignore_implicit_zeros && *v < 0. {
+                if !INVERSE && !self.ignore_implicit_zeros && *v < 0. {
                     return Err("negative CSR values require ignoring implicit zeros");
                 }
-                *v = self.map(j, *v, inverse);
+                let levels = self.quantiles.column(j);
+                *v = self.map::<INVERSE>(levels.as_slice().unwrap(), *v);
                 if !v.is_finite() {
                     return Err("missing quantile for stored value");
                 }
@@ -448,16 +472,16 @@ impl QuantileMap {
     }
 
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        self.apply(x, false)
+        self.apply::<false>(x)
     }
     pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
-        self.apply(x, true)
+        self.apply::<true>(x)
     }
     /// Only stored entries are transformed; implicit zeros stay implicit.
     pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
-        self.sparse(x, false)
+        self.sparse::<false>(x)
     }
     pub fn inverse_transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
-        self.sparse(x, true)
+        self.sparse::<true>(x)
     }
 }
