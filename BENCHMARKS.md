@@ -334,7 +334,8 @@ case order reversed each round. All 504 timed calls are included.
 
 ### Does memory keep growing after a copy is dropped?
 
-**It leveled off, but only after a large increase.** At 1,024 features,
+**It leveled off, but only after a large increase.** The [new reader](#how-much-does-the-new-ridge-reader-save)
+avoids most of that increase. In the original study at 1,024 features,
 post-drop RSS grew from about 94 MiB to 579 MiB by drop 64. In each of
 the 12 long runs, every reading from drop 64 through 128 fell within a
 4 MiB band. Each ended 4 MiB below its own reading at drop 64.
@@ -422,6 +423,42 @@ wrappers, all released. The 1,008 timed calls measure loads only.
 Read the **Total Δ MiB** column in
 `cargo xtask profile-summary docs/profiles/fitted-drop-controls.json`
 on current `main`.
+
+### How much does the new Ridge reader save?
+
+After 128 loads and drops at 1,024 features, the next load peaked at
+**94.51 MiB instead of 574.69 MiB**. The following loads took **4.45
+instead of 12.57 ms**. All 18 wide pairs had lower peaks and faster
+loads. The [new reader](bindings/src/state.rs) uses `minicbor-serde`
+to decode typed values from a slice. The [Ridge reader](src/linear_model/checkpoint.rs)
+reserves up to 8 MiB for the matrix. The writer still produces the
+same bytes, including shorter encodings of exactly representable floats.
+
+| Features | Prior drops | Peak MiB, old → new | Subsequent load ms, old → new | Faster / 6 | Lower peak / 6 |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 0 | 33.81 → 33.59 | 0.0150 → 0.0123 | 5 | 3 |
+| 8 | 1 | 33.48 → 33.70 | 0.0126 → 0.0107 | 6 | 1 |
+| 8 | 128 | 33.83 → 33.66 | 0.0107 → 0.0092 | 5 | 5 |
+| 128 | 0 | 38.33 → 38.30 | 0.2152 → 0.0806 | 6 | 4 |
+| 128 | 1 | 38.38 → 38.16 | 0.1660 → 0.0770 | 6 | 5 |
+| 128 | 128 | 38.43 → 38.31 | 0.1672 → 0.0837 | 6 | 4 |
+| 1,024 | 0 | 103.23 → 94.06 | 11.9079 → 4.4740 | 6 | 6 |
+| 1,024 | 1 | 112.08 → 94.48 | 11.2219 → 4.4795 | 6 | 6 |
+| 1,024 | 128 | 574.69 → 94.51 | 12.5675 → 4.4491 | 6 | 6 |
+
+**Read the [measurements](docs/profiles/fitted-gram-typed.json).** Each
+column reports medians over six rounds on the same shared Mac. At 8
+features, peaks rose in 9 of 18 pairs. At 1,024, median post-drop growth
+after 128 cycles fell from 480.35 MiB to 160 KiB. Extra RSS **during**
+the next call was zero at the median on both builds. The starting RSS
+captures almost the entire difference. The 0.5 ms sampler can miss short
+peaks. Larger matrices and streams without a length can still reallocate.
+
+**Repeat.** Use `5946934` and `246c2c1` in the [procedure below](#can-ridge-reserve-its-matrix-in-one-step).
+Run `cargo xtask profile-summary docs/profiles/fitted-gram-typed.json` for
+the paired differences and traces. All 4,644 weak references cleared,
+and the 108 workers agreed on every input, pickle and prediction hash
+before and after the next batch.
 
 ### Can Ridge reserve its matrix in one step?
 

@@ -25,7 +25,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 ### Changed
 
 - Reloading `RidgeStats` now reserves up to 8 MiB for its square matrix
-  when the input provides a length. Existing checkpoints still work.
+  when the input provides a length. Python reads the same fitted records
+  directly from a byte slice. In the [repeated-load study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-new-ridge-reader-save),
+  wide Ridge loads took less time and memory. Narrow peaks varied.
 
 ### Fixed
 

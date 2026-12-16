@@ -38,9 +38,8 @@ for span, target in [(1, 1.5), (2, 2.25)]:
 # 4.0 1.8
 ```
 
-Start with `partial_fit` to retain Ridge's running statistics. With
-`p` features these include a `p × p` matrix, even if the next batch has
-only one row. A weighted, sparse or multioutput Ridge fit can be saved
+Start with `partial_fit` to retain Ridge's running statistics.
+A weighted, sparse or multioutput Ridge fit can be saved
 for prediction but cannot use that incremental update.
 
 The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
@@ -78,7 +77,7 @@ At `p = 1,024` that's 8 MiB. When the saved sequence gives its length,
 the reader can reserve up to 8 MiB before decoding those numbers.
 Larger matrices and streams without a length can still grow as needed.
 Try the [allocation experiment](../BENCHMARKS.md#can-a-buffer-reproduce-the-increase)
-to see why this matters when reloading the same model many times.
+and compare [repeated loads](../BENCHMARKS.md#how-much-does-the-new-ridge-reader-save).
 
 Python keeps the parameters and labels. Rust saves the fitted values in
 a versioned binary record and checks their dimensions on load. These
