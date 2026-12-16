@@ -1,6 +1,9 @@
 use crate::{Matrix, Result, array_all, check_shape};
 use rand::{Rng, RngCore, rngs::StdRng, seq::SliceRandom};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 pub(super) fn check_missing(x: &Matrix, width: usize) -> Result<()> {
     check_shape(x, width)?;
     if !array_all(x.view(), |v| !v.is_infinite()) {
@@ -80,6 +83,12 @@ fn goes_left(v: f64, threshold: f64, missing_left: bool) -> bool {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) enum Node {
     Leaf {
         count: usize,
@@ -93,6 +102,12 @@ pub(super) enum Node {
     },
 }
 
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) struct Tree {
     nodes: Vec<Node>,
     pub leaves: usize,

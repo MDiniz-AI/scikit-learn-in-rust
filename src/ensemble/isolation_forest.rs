@@ -4,6 +4,9 @@ use crate::{Array1, Matrix, Result, Vector};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use statrs::consts::EULER_MASCHERONI;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 /// Random isolation trees. `max_samples = None` uses min(256, n).
 /// Scores are negative anomaly scores; smaller values are more anomalous.
 /// A split sends all missing readings together, with direction drawn at fit.
@@ -38,6 +41,14 @@ fn average_path(n: usize) -> f64 {
     }
 }
 
+fn depth_limit(samples: usize) -> usize {
+    // ceil(log2(samples)) for a nonempty sample, without rounding up to
+    // a power of two that might not fit in usize.
+    (usize::BITS - (samples - 1).leading_zeros()) as usize
+}
+
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedIsolationForest {
     trees: Vec<Tree>,
     width: usize,
@@ -97,11 +108,7 @@ impl IsolationForest {
         if n == 0 || n > x.nrows() {
             return Err("max_samples must be in 1..=n_samples");
         }
-        let depth = if n <= 1 {
-            0
-        } else {
-            (usize::BITS - (n - 1).leading_zeros()) as usize
-        };
+        let depth = depth_limit(n);
         let mut rng = StdRng::seed_from_u64(self.random_state);
         let mut trees = Vec::new();
         trees
