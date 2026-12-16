@@ -16,6 +16,19 @@ def _same_graph(result, expected):
         assert_array_equal(getattr(result, attr), getattr(expected, attr))
 
 
+def test_truncated_matrix_does_not_reserve_the_claimed_length():
+    # The CBOR sequence claims 2**64 - 1 doubles, then ends immediately.
+    # Even a malformed record must report an error instead of overflowing
+    # a capacity calculation or requesting an unbounded allocation.
+    search = rust.NearestNeighbors().fit([[1.]])
+    restore, (version, cls, record) = search._model.__reduce__()
+    prefix, key, data = record.partition(b"ddata")
+    assert data.startswith(b"\x81")
+    truncated = prefix + key + b"\x9b" + b"\xff" * 8
+    with pytest.raises(ValueError, match="invalid fitted model"):
+        restore(version, cls, truncated)
+
+
 @pytest.mark.parametrize("width", [3, 17])
 def test_rebuilt_search_excludes_self_but_keeps_zero_distance_duplicates(restore, width):
     # Enough rows for the KD-tree, or the panel scan on wide inputs.
