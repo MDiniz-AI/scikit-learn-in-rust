@@ -1,0 +1,55 @@
+//! Read large fitted matrices in ndarray's existing version-1 format.
+//! The caller validates the values and estimator-specific dimensions.
+use crate::Matrix;
+use serde::{
+    Deserialize, Deserializer,
+    de::{Error, SeqAccess, Visitor},
+};
+use std::fmt;
+
+pub(crate) fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Matrix, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename = "Array", deny_unknown_fields)]
+    struct Array {
+        v: u8,
+        dim: [usize; 2],
+        #[serde(deserialize_with = "entries")]
+        data: Vec<f64>,
+    }
+    let Array { v, dim, data } = Array::deserialize(d)?;
+    if v != 1 {
+        return Err(D::Error::custom("unknown matrix version"));
+    }
+    Matrix::from_shape_vec(dim, data).map_err(D::Error::custom)
+}
+
+fn entries<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = Vec<f64>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("the entries of a matrix")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            // Repeatedly growing the buffer can leave hundreds of MiB
+            // resident after a reload. Bound speculative allocation even
+            // for corrupt hints; longer and unhinted sequences still work.
+            const MAX_RESERVE: usize = (8 << 20) / size_of::<f64>();
+            // For a matrix just over 8 MiB, starting at 8 MiB can make
+            // Vec grow to 16 MiB for one more row. Halve the hint until
+            // it fits so doubling will land close to the requested size.
+            let mut capacity = seq.size_hint().unwrap_or(0);
+            while capacity > MAX_RESERVE {
+                capacity = capacity.div_ceil(2);
+            }
+            let mut data = Vec::with_capacity(capacity);
+            while let Some(v) = seq.next_element()? {
+                data.push(v);
+            }
+            Ok(data)
+        }
+    }
+    d.deserialize_seq(Entries)
+}
