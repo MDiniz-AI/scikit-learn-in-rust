@@ -1,5 +1,5 @@
 //! Prim's algorithm on spatial blocks of unvisited rows. Each block caches
-//! its cheapest edge and the largest of its current incoming edge weights.
+//! its cheapest edge and an upper bound for edges that can still improve.
 use super::super::agglomerative::Edge;
 use crate::{Matrix, Vector, euclidean};
 use ndarray::ArrayView1;
@@ -25,6 +25,25 @@ struct Block {
 // the same choice even after spatial partitioning and swap_remove.
 fn precedes(a: Edge, b: Edge) -> bool {
     a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)
+}
+
+// A remote destination can keep a whole block in range. Stop as soon as
+// this particular row's partial squared distance rules out an improvement.
+// As in the box test, a subnormal sum must take the scalar recovery path.
+fn bounded_distance(a: ArrayView1<'_, f64>, b: ArrayView1<'_, f64>, old: f64) -> f64 {
+    let cutoff = old.next_up().powi(2);
+    let mut sum = 0.;
+    for (&x, &y) in a.iter().zip(b) {
+        sum += (x - y).powi(2);
+        if sum > cutoff && sum.is_normal() {
+            return old;
+        }
+    }
+    if sum.is_normal() {
+        sum.sqrt()
+    } else {
+        euclidean(a, b)
+    }
 }
 
 impl Block {
@@ -78,13 +97,17 @@ impl Block {
             let j = edge.1;
             let floor = radius.max(core[j]);
             if floor < edge.2 {
-                let weight = floor.max(euclidean(row, x.row(j)));
+                let weight = floor.max(bounded_distance(row, x.row(j), edge.2));
                 // A tie retains the earliest source, regardless of its ID.
                 if weight < edge.2 {
                     *edge = (source, j, weight);
                 }
             }
-            self.largest = self.largest.max(edge.2);
+            // A target already at its own core radius has its final
+            // parent. It can win this round but cannot keep a box open.
+            if edge.2 > core[j] {
+                self.largest = self.largest.max(edge.2);
+            }
             if precedes(*edge, best) {
                 self.cheapest = slot;
                 best = *edge;
@@ -99,6 +122,7 @@ pub(super) fn tree(x: &Matrix, core: &Vector, mut order: Vec<usize>) -> Vec<Edge
     order.retain(|&id| id != source);
     let mut blocks: Vec<_> = order.chunks(BLOCK).map(|ids| Block::new(x, ids)).collect();
     let mut result = Vec::with_capacity(order.len());
+    drop(order);
     while !blocks.is_empty() {
         let mut best = (0, usize::MAX, f64::INFINITY);
         let mut winner = 0;
@@ -121,4 +145,34 @@ pub(super) fn tree(x: &Matrix, core: &Vector, mut order: Vec<usize>) -> Vec<Edge
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cluster::agglomerative::spanning_tree;
+
+    #[test]
+    fn prim_keeps_the_same_parent_and_destination_before_sorting() {
+        // Equal-weight edges can collapse to the same children after a
+        // union. Compare the actual directed edges, in extraction order.
+        let n = 197;
+        let x = Matrix::from_shape_fn((n, 7), |(i, j)| {
+            ((i * (7 + j) + j * j) % (3 + j)) as f64 / (1 + j) as f64
+        });
+        for core in [
+            Vector::zeros(n),
+            Vector::from_shape_fn(n, |i| (i % 5) as f64),
+            Vector::from_elem(n, 10.),
+        ] {
+            let expected = spanning_tree(n, |i, j| {
+                Ok(core[i].max(core[j]).max(euclidean(x.row(i), x.row(j))))
+            })
+            .unwrap();
+            for step in [1, 71, n - 1] {
+                let order = (0..n).map(|i| i * step % n).collect();
+                assert_eq!(tree(&x, &core, order), expected);
+            }
+        }
+    }
 }
