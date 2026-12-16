@@ -1528,6 +1528,72 @@ at equal weights instead matched the Rust partitions, noise masks and
 probabilities within `1e-12` on all 7,000 rows. The table uses the
 public sort. The summary flags even last-bit changes in output hashes.
 
+### Can we skip edges without changing the tree?
+
+The [block scan](docs/sparse-distances.md#when-can-hdbscan-skip-an-edge)
+reuses the spatial order from the nearest-neighbor index. Each group of
+up to 32 unvisited rows tracks its best incoming edge and an upper bound
+on weights that can still improve. When a whole block is too far away,
+its previous winner still applies. Otherwise a partial distance can rule
+out individual rows. Updating only on a strict improvement preserves the
+first parent; original row IDs break ties between destinations.
+
+This path needs more than 64 dense rows, at most 12 features, Euclidean
+distance, `alpha = 1` and a safe upper bound on squared distances. It uses
+linear space. Overlapping boxes can still require quadratic work.
+
+**Before and after.** On the same host, seed and six shapes as above,
+compare `v0.1.0` (`7ffdda9`) with `66e6113`. The executable digests start
+with `efd8d8a2207b` and `d40b8b82b619`. All **24/24** matched fits got
+faster. Every input, label and membership digest matched, including the
+two cases that differed from the public Python estimator.
+
+| Rows × features | Fit ms, before → after | Median paired Δ ms | Peak RSS MiB | Extra fit RSS MiB |
+|---|---:|---:|---:|---:|
+| 1,000 × 2 | 5.148 → 2.352 | −2.894 | 7.398 → 7.523 | 0.633 → 0.742 |
+| 2,000 × 2 | 19.817 → 6.567 | −13.277 | 7.602 → 7.727 | 0.789 → 0.914 |
+| 4,000 × 2 | 73.772 → 22.904 | −50.868 | 7.727 → 7.883 | 0.852 → 1.008 |
+| 1,000 × 10 | 11.485 → 6.977 | −4.284 | 7.633 → 7.719 | 0.695 → 0.844 |
+| 2,000 × 10 | 43.305 → 26.668 | −16.183 | 7.836 → 7.914 | 0.797 → 0.961 |
+| 4,000 × 10 | 177.195 → 108.368 | −70.383 | 8.297 → 8.391 | 0.898 → 1.094 |
+
+The [48 workers](docs/profiles/hdbscan-frontier.json) used one thread,
+four rounds in alternating order and five timed calls per phase after a
+separate RSS pass. The table reports medians of worker medians. Paired Δ
+uses the four within-round differences. Peak RSS rose in 22 pairs and
+extra fit RSS rose in 23. Bounding boxes and pending edges cost memory
+even when they save distance evaluations.
+
+**What helped?** Each step below used its own matched workers. Compare
+within a row: timings from separate runs are not paired.
+
+| Change | 4,000 × 2 fit ms | 4,000 × 10 fit ms | Faster pairs |
+|---|---:|---:|---:|
+| [Cache spatial blocks](docs/profiles/hdbscan-blocks.json), `95a897a` → `9aa28cc` | 68.99 → 30.17 | 157.11 → 134.28 | 24/24 |
+| [Stop early per row](docs/profiles/hdbscan-point-bound.json), `9aa28cc` → `910fada` | 29.88 → 20.53 | 133.38 → 99.54 | 24/24 |
+| [Group similar core radii first](docs/profiles/hdbscan-bands.json), experimental change to `910fada` | 20.45 → 21.84 | 99.91 → 99.99 | 4/24 |
+
+The last experiment stably sorted the row permutation by
+`core[i].to_bits() >> 52` and started fresh blocks at each exponent.
+The idea was to isolate distant outliers. It raised peak RSS in **24/24**
+pairs and slowed **20/24** fits, so the final scan keeps spatial order.
+
+**Recheck against scikit-learn.** In a [separate run](docs/profiles/hdbscan-frontier-reference.json)
+all six quality records matched the original public comparison exactly.
+Other workloads were active during this recheck. Rust finished first in
+12/12 two-feature pairs and last in 12/12 ten-feature pairs. Use the
+native comparison above to measure the change; the two public runs had
+different machine loads.
+
+To repeat the native comparison, save a worker on `v0.1.0`, then run
+the next two commands on the candidate in the same checkout:
+
+```sh
+cargo xtask profile-hdbscan --save-worker target/hdbscan-before
+cargo xtask profile-hdbscan --baseline target/hdbscan-before --scaling --rounds 4 --repeats 5 --output target/hdbscan-after.json
+cargo xtask profile-summary target/hdbscan-after.json
+```
+
 ## A million sensor readings with BIRCH
 
 ```sh

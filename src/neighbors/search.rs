@@ -247,6 +247,11 @@ impl Index {
     pub fn n_samples_fit(&self) -> usize {
         self.train.nrows()
     }
+    /// Reuse the spatial ordering after the last neighbor query, releasing
+    /// the owned training matrix. A scan-only index has no permutation.
+    pub(crate) fn into_partition(self) -> Option<Vec<usize>> {
+        (!self.order.is_empty()).then_some(self.order)
+    }
     pub(super) fn limits(&self) -> (usize, f64) {
         if self.by_radius {
             (self.train.nrows(), self.defaults.radius)
