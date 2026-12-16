@@ -18,6 +18,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
+- Python stacking accepts `passthrough`, `cv="prefit"`, sparse inputs,
+  dropped members and [bounded parallel fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits).
+  Inspect the fitted columns with `get_feature_names_out()` or select a
+  classifier response with `stack_method`
+  ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
+
+### Changed
+
+- `StackingRegressor` defaults to `RidgeCV` for its final fit.
 
 ### Fixed
 
@@ -32,6 +41,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)
   check the unbagged result; individual bootstrap draws can differ
   ([#322](https://github.com/dmoliveira/scikit-learn-in-rust/issues/322)).
+- `StackingClassifier` now uses one probability column per binary member
+  in both training and prediction. It prefers decision scores over hard
+  predictions when probabilities are unavailable
+  ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
 
 ## 0.3.0 — 2026-12-16
 

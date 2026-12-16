@@ -86,9 +86,9 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
     """Reuse external folds across fits without retaining the splitter's buffers."""
     if cv is None:
         cv = 5
-    if isinstance(cv, numbers.Integral) and groups is None:
-        return _kfold_splits(len(x), cv, y=y, stratified=classifier)
     n = x.shape[0] if hasattr(x, "shape") else len(x)
+    if isinstance(cv, numbers.Integral) and groups is None:
+        return _kfold_splits(n, cv, y=y, stratified=classifier)
 
     def snapshot(rows):
         # One owned array per side, preserving compact masks and narrow indices.

@@ -119,6 +119,15 @@ def _feature_block(values: Any) -> Any:
     return values
 
 
+def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
+    if supplied is None:
+        supplied = [f"x{i}" for i in range(width)]
+    names = np.asarray(supplied, dtype=object)
+    if names.shape != (width,):
+        raise ValueError("Expected one name per input feature")
+    return names
+
+
 def _fit_transform(step: Any, x: Any, y: Any) -> Any:
     """Keep cross-fitted training values; frozen steps omit the combined call."""
     combined = getattr(step, "fit_transform", None)

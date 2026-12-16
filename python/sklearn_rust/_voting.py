@@ -44,17 +44,7 @@ class _Voting(_EnsembleMembers):
         def train(name, est):
             return _fresh_estimator(est).fit(X, y, **params)
 
-        fitted = self._map_members(active, train, "Voting")
-        named = self.named_estimators
-        names = None
-        for (name, _), model in zip(active, fitted):
-            named[name] = model
-            names = getattr(model, "feature_names_in_", names)
-        self.estimators_, self.named_estimators_ = fitted, named
-        if names is None:
-            self.__dict__.pop("feature_names_in_", None)
-        else:
-            self.feature_names_in_ = names
+        self._store_members(active, self._map_members(active, train, "Voting"))
 
     def fit_transform(self, X, y=None, *, sample_weight=None):
         return self.fit(X, y, sample_weight=sample_weight).transform(X)
@@ -66,10 +56,7 @@ class _Voting(_EnsembleMembers):
     def get_feature_names_out(self, input_features=None):
         self._members()
         if input_features is not None:
-            if np.shape(input_features) != (self.n_features_in_,):
-                raise ValueError("Expected one name per input feature")
-            if hasattr(self, "feature_names_in_") and not np.array_equal(input_features, self.feature_names_in_):
-                raise ValueError("input_features does not match feature_names_in_")
+            self._member_inputs(input_features)
         prefix = type(self).__name__.lower()
         return np.asarray([f"{prefix}_{name}" for name, est in self.named_estimators_.items()
                            if est != "drop"], dtype=object)

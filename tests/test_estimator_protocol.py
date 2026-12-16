@@ -142,7 +142,7 @@ PORT_GAPS = {
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomizedSearchCV RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SimpleImputer StackingClassifier StackingRegressor SVC SVR
+        SequentialFeatureSelector SimpleImputer SVC SVR
         TunedThresholdClassifierCV
     """.split()),
     "allow_nan": frozenset(
@@ -294,15 +294,13 @@ def _stack_members():
     return [("small", rust.Ridge(alpha=0.1)), ("large", rust.Ridge(alpha=10.0))]
 
 
-def test_stacking_params_match_reference():
+@pytest.mark.parametrize("name", ["StackingClassifier", "StackingRegressor"])
+def test_stacking_params_match_reference(name):
     members, final = _stack_members(), rust.Ridge()
-    ours = rust.StackingRegressor(members, final, cv=3)
-    ref = ensemble.StackingRegressor(members, final, cv=3)
+    ours = getattr(rust, name)(members, final, cv=3)
+    ref = getattr(ensemble, name)(members, final, cv=3)
     for deep in (False, True):
-        expected = ref.get_params(deep=deep)
-        for key in ("n_jobs", "passthrough", "verbose"):
-            del expected[key]
-        assert ours.get_params(deep=deep) == expected
+        assert ours.get_params(deep=deep) == ref.get_params(deep=deep)
 
 
 def test_stacking_grid_search_matches_reference():

@@ -3,7 +3,9 @@ from numbers import Integral
 import os
 from time import perf_counter
 
-from ._base import _not_fitted, _tags_of, _Transformer
+import numpy as np
+
+from ._base import _input_names, _not_fitted, _tags_of, _Transformer
 
 
 class _NamedEstimators(dict):
@@ -70,6 +72,26 @@ class _EnsembleMembers(_Transformer):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=min(jobs, len(active))) as pool:
             return list(pool.map(run, active))
+
+    def _store_members(self, active, fitted):
+        named = self.named_estimators
+        names = None
+        for (name, _), model in zip(active, fitted):
+            named[name] = model
+            names = getattr(model, "feature_names_in_", names)
+        self.estimators_, self.named_estimators_ = list(fitted), named
+        if names is None:
+            self.__dict__.pop("feature_names_in_", None)
+        else:
+            self.feature_names_in_ = names
+
+    def _member_inputs(self, input_features):
+        fitted = getattr(self, "feature_names_in_", None)
+        if fitted is not None:
+            if input_features is not None and not np.array_equal(input_features, fitted):
+                raise ValueError("input_features does not match feature_names_in_")
+            input_features = fitted
+        return _input_names(self.n_features_in_, input_features)
 
     def _members(self):
         if not hasattr(self, "estimators_"):

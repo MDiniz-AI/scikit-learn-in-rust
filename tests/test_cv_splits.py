@@ -1,13 +1,14 @@
 import itertools
+import pickle
 import warnings
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import model_selection as ref
-from sklearn.ensemble import StackingRegressor
+from sklearn.ensemble import StackingClassifier, StackingRegressor
 from sklearn.feature_selection import SequentialFeatureSelector
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LogisticRegression, Ridge, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import TargetEncoder
 
@@ -364,12 +365,32 @@ def test_stacking_requires_a_validation_partition(splits):
             stack([("ridge", ridge())], cv=splits).fit(x, y)
 
 
-def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
-    class RecordInputs(rust.LogisticRegression):
-        def fit(self, X, y):
-            self.inputs_ = X.copy()
-            return super().fit(X, y)
+class RecordInputs(rust.LogisticRegression):
+    def fit(self, X, y):
+        self.inputs_ = X.copy()
+        return super().fit(X, y)
 
+
+@pytest.mark.parametrize("n_classes", [2, 3])
+def test_stacking_uses_the_same_response_layout_at_fit_and_after_reload(n_classes):
+    x = np.random.default_rng(323).normal(size=(48, 3))
+    y = np.array(["red", "blue", "green"])[np.arange(len(x)) % n_classes]
+    folds = list(ref.StratifiedKFold(3).split(x, y))[::-1]
+    members = [("probability", LogisticRegression()), ("margin", RidgeClassifier())]
+    expected = StackingClassifier(members, RecordInputs(), cv=folds).fit(x, y)
+    actual = rust.StackingClassifier(members, RecordInputs(), cv=folds).fit(x, y)
+    columns = 2 if n_classes == 2 else 6
+    assert actual.final_estimator_.inputs_.shape == (len(x), columns)
+    assert_allclose(actual.final_estimator_.inputs_, expected.final_estimator_.inputs_)
+    query = x[::3] + 0.17
+    saved = pickle.loads(pickle.dumps(actual))
+    assert_array_equal(saved.get_feature_names_out(), expected.get_feature_names_out())
+    assert_allclose(saved.transform(query), expected.transform(query))
+    assert_allclose(saved.predict_proba(query), expected.predict_proba(query))
+    assert_array_equal(saved.predict(query), expected.predict(query))
+
+
+def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
     x = (np.arange(9.) ** 2)[:, None]
     y = np.repeat([1, 9, 5], [4, 4, 1])
     with pytest.warns(UserWarning, match="least populated"), pytest.warns(RuntimeWarning, match="classes"):
@@ -380,6 +401,19 @@ def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
         ).fit(x, y)
     assert_array_equal(actual.final_estimator_.inputs_, expected)
     assert_array_equal(actual.transform(x), KNeighborsClassifier(1).fit(x, y).predict_proba(x))
+
+
+def test_stacking_aligns_an_absent_binary_class_before_dropping_the_first_probability():
+    x = np.arange(8.)[:, None]
+    y = np.repeat(["early", "late"], 4)
+    # Each fold trains on only one class. The sole column has different
+    # meanings in the two folds until it is aligned with both labels.
+    with pytest.warns(RuntimeWarning, match="classes"):
+        stack = rust.StackingClassifier(
+            [("knn", rust.KNeighborsClassifier(1))], RecordInputs(), cv=ref.KFold(2)
+        ).fit(x, y)
+    assert_array_equal(stack.final_estimator_.inputs_, [[1.]] * 4 + [[0.]] * 4)
+    assert_array_equal(stack.transform(x), [[0.]] * 4 + [[1.]] * 4)
 
 
 @pytest.mark.parametrize("refit", [True, False])
