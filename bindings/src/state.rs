@@ -1,0 +1,79 @@
+//! Pickle owns the Python attributes and object graph. Only the fitted Rust
+//! value travels as versioned CBOR, with the same checks as native reloads.
+use super::{
+    Bayes, Linear, NormalEquations, Scale, invalid, logistic::Logit, ridge::Margins,
+    robust::Responses,
+};
+use pyo3::{
+    PyClass,
+    prelude::*,
+    types::{PyBytes, PyType},
+};
+use serde::{Serialize, de::DeserializeOwned};
+
+const VERSION: u32 = 1;
+pub(super) type Reduction<'py> = (
+    Bound<'py, PyAny>,
+    (u32, Bound<'py, PyType>, Bound<'py, PyBytes>),
+);
+
+pub(super) fn reduce<'py, T: PyClass + Serialize + Sync>(
+    py: Python<'py>,
+    model: &T,
+) -> PyResult<Reduction<'py>> {
+    let restore = py
+        .import("sklearn_rust._native")?
+        .getattr("_restore_fitted")?;
+    let bytes = py.detach(|| {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(model, &mut bytes)
+            .map_err(|_| invalid("cannot save fitted model"))?;
+        Ok::<_, PyErr>(bytes)
+    })?;
+    Ok((
+        restore,
+        (VERSION, py.get_type::<T>(), PyBytes::new(py, &bytes)),
+    ))
+}
+
+fn decode<T: DeserializeOwned + Send>(py: Python<'_>, mut bytes: &[u8]) -> PyResult<T> {
+    py.detach(|| {
+        let value =
+            ciborium::from_reader(&mut bytes).map_err(|_| invalid("invalid fitted model"))?;
+        if !bytes.is_empty() {
+            return Err(invalid("trailing data after fitted model"));
+        }
+        Ok(value)
+    })
+}
+
+// Dispatch by type identity, without calling a training constructor or
+// exposing a partially initialized native object to Python.
+#[pyfunction]
+pub(super) fn _restore_fitted<'py>(
+    py: Python<'py>,
+    version: u32,
+    class: &Bound<'py, PyType>,
+    data: &[u8],
+) -> PyResult<Bound<'py, PyAny>> {
+    if version != VERSION {
+        return Err(invalid("unsupported fitted model version"));
+    }
+    macro_rules! models {
+        ($($ty:ty),*) => {
+            $(if class.is(py.get_type::<$ty>()) {
+                return Ok(Bound::new(py, decode::<$ty>(py, data)?)?.into_any());
+            })*
+        };
+    }
+    models!(
+        Scale,
+        NormalEquations,
+        Linear,
+        Responses,
+        Margins,
+        Logit,
+        Bayes
+    );
+    Err(invalid("unknown fitted model type"))
+}

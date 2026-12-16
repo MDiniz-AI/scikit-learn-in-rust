@@ -29,8 +29,9 @@ reductions, voting, stacking and transformed target regression copy the
 constructor settings before training a new model. This also applies to
 [pipeline steps supplied in a parameter grid](../tests/test_fitted_templates.py).
 To keep an already trained model, use [a frozen step](model_selection.md).
-Many fitted native objects still
-cannot be copied with `deepcopy` or saved with `pickle` or `joblib`
+For `deepcopy`, `pickle` and `joblib`, see [which fitted models can
+resume](fitted-state.md#resume-a-fitted-python-model). Support depends on
+every component in the saved model
 ([#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)).
 
 ### How can I repeat a randomized fit?

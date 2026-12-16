@@ -57,6 +57,7 @@ mod robust;
 mod selection;
 mod semi_supervised;
 mod spectral;
+mod state;
 mod stochastic;
 #[cfg(feature = "full")]
 mod svm;
@@ -73,10 +74,15 @@ fn invalid(reason: &'static str) -> PyErr {
     PyValueError::new_err(reason)
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Scale(StandardScaler);
 #[pymethods]
 impl Scale {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>) -> PyResult<Self> {
         let x = x.as_array().to_owned();
@@ -118,10 +124,15 @@ impl Scale {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct NormalEquations(RidgeStats);
 #[pymethods]
 impl NormalEquations {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -139,10 +150,31 @@ impl NormalEquations {
             .map_err(invalid)
     }
 }
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "LinearModel")]
 struct Linear(LinearModel);
+
+impl TryFrom<LinearModel> for Linear {
+    type Error = &'static str;
+
+    fn try_from(model: LinearModel) -> Result<Self, Self::Error> {
+        if model.coef.is_empty()
+            || !model.intercept.is_finite()
+            || !model.coef.iter().all(|v| v.is_finite())
+        {
+            return Err("invalid linear coefficients");
+        }
+        Ok(Self(model))
+    }
+}
+
 #[pymethods]
 impl Linear {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn coordinate(
         py: Python<'_>,
@@ -185,10 +217,15 @@ impl Linear {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Bayes(GaussianNB);
 #[pymethods]
 impl Bayes {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -282,6 +319,7 @@ fn hard_vote_indices<'py>(
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(state::_restore_fitted, m)?)?;
     m.add_function(wrap_pyfunction!(hard_vote_indices, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;

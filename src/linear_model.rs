@@ -18,6 +18,8 @@ pub use coordinate::{
 };
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod glm;
 pub use glm::{GammaRegressor, GlmFit, GlmOptions, Link, PoissonRegressor, TweedieRegressor};
 mod logistic;

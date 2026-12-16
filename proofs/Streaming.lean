@@ -28,6 +28,16 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- Two one-feature Ridge fits have positive slope w and penalized feature
+-- scatters a < b. A row at the old target mean can increase both scatters
+-- by d without changing either cross product. Clear denominators: the old
+-- slopes agree, but the one with less prior scatter now shrinks further.
+theorem ridge_resume_gap (w a b d : Int) (slope : 0 < w)
+    (less : a < b) (added : 0 < d) :
+    (w*a)*b = (w*b)*a ∧ (w*a)*(b+d) < (w*b)*(a+d) := by
+  have gap := Int.mul_pos (Int.mul_pos slope (Int.sub_pos_of_lt less)) added
+  constructor <;> grind
+
 -- For GaussianNB, append x to n earlier observations with sum s and
 -- sum of squares q. The centered sum of squares was (n*q-s*s)/n.
 -- Updating it adds n/(n+1) times the squared gap to the old mean.
