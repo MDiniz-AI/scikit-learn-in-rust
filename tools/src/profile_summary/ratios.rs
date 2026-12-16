@@ -37,7 +37,7 @@ pub(super) fn describe(
     Ok(format!("{:.4} [{lo:.4}, {hi:.4}]", median(ratios)))
 }
 
-fn interval(ratios: &[f64]) -> (f64, f64) {
+pub(super) fn interval(ratios: &[f64]) -> (f64, f64) {
     let pairs = ratios.as_chunks::<2>().0;
     let blocks = pairs.len();
     let draws = blocks.pow(blocks as u32);

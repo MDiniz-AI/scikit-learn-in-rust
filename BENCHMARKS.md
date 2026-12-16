@@ -152,6 +152,52 @@ upstream scikit-learn directly. The [native worker](benchmarks/src/native.rs)
 calls this crate with its default features. Both executables are built in
 release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
+### How many prediction batches repay a slower fit?
+
+Try `cargo xtask curve-summary` on the [two-host reports](https://github.com/dmoliveira/scikit-learn-in-rust/tree/bcf8c8b88a1cab9d6f151319bd592408c8427608/docs/research/curves-d9d3ceb).
+The Rust command reads local JSONL files. It needs neither the datasets
+nor a Python environment. Pass reports together to check the ordered
+workload names, shapes and full input hashes before printing any results.
+
+```sh
+cargo xtask curve-summary docs/research/curves-d9d3ceb/arm64/linear.jsonl docs/research/curves-d9d3ceb/x86_64/linear.jsonl
+cargo xtask curve-summary --rss docs/research/curves-d9d3ceb/arm64/images.jsonl docs/research/curves-d9d3ceb/x86_64/images.jsonl
+```
+
+Look for logistic regression on **8,192 × 64** regular inputs. Both
+machines ran the same queries, with one thread. Compare `sklearn` to
+native Rust using the prediction times **within each round**:
+
+| Host | Queries per batch | Extra native fit (ms) | Saved per batch (ms) | Native faster predictions | First batch to repay fit |
+|---|---:|---:|---:|---:|---:|
+| Virtual M1 | 32 | 3.819041 | 0.058730 | 10/10 | 66 |
+| EPYC | 32 | 1.576348 | 0.059836 | 10/10 | 27 |
+| Virtual M1 | 4,096 | 4.897230 | −0.070105 | 2/10 | Never |
+| EPYC | 4,096 | 1.601962 | −0.073261 | 0/10 | Never |
+
+On EPYC, 26 batches of 32 save about 1.56 ms. The 27th takes the
+projected savings above 1.58 ms. Each cost is a median of paired
+differences. The projection assumes one fit and repeated equal-sized
+batches. If fitting is cheaper but predicting is slower, `≤` gives the
+**last** batch count that still costs no more. Zero means fitting alone.
+
+Check the numerical evidence first. The command checks recorded error
+bounds and counts; the original experiment checks individual predictions.
+For images, changing the neighbor order need not change the set or the
+vote. `default` and `brute` are scikit-learn's two search settings.
+For linear models, `binding` calls Rust through Python. `--rss` shows
+the separate medians of starting, peak and extra memory for each phase.
+
+Ratios above one favor native prediction. A ten-round balanced report
+must record each three-engine permutation and its reverse. The command
+checks both stored interval endpoints against all 3,125 block resamples.
+For twelve rounds it computes all 46,656 instead of using the runner's
+random sample. The earlier three-round reports give point estimates only:
+
+```sh
+cargo xtask curve-summary docs/research/linear-curve-aa2865e.jsonl docs/research/images-curve-aa2865e.jsonl
+```
+
 ### Comparing two native builds
 
 **Build each revision in its own directory.** Selecting a checkout with
