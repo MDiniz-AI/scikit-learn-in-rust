@@ -1593,6 +1593,9 @@ distance scaling identity](proofs/Neighbors.lean) in exact arithmetic;
 floating-point ties at the fifth neighbor can still affect predictions.
 The [normalized pixel experiment](docs/pixel-neighbors.md) shows a tie
 that changes the selected ID and checks the fix against a full sort.
+At 256 queries on one thread the revised Rust scan took about one sixth
+of the original time on the Mac and one third on [Linux](docs/pixel-neighbors.md#linux-x86-64-on-amd-epyc-9v45).
+Scikit-learn still predicted faster on both full image tests on each host.
 
 Use the original 60,000 training images or a prefix. All 10,000 official
 test images stay in file order. k-NN receives at most 256 queries per

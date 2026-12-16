@@ -167,6 +167,58 @@ OpenMP and BLAS. Scikit-learn used its default on digits and explicit
 brute force on the two official image splits. These full passes check
 labels; the ordered distance checks use the shorter batches above.
 
+### Linux x86-64 on AMD EPYC 9V45
+
+On [one hosted runner](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49744235937)
+we repeated the one-thread experiment. All 340 workers passed the full
+sort. All 17 cases matched the Mac's input hashes, ordered neighbor and
+vote hashes, and correct-label counts. First compare the two Rust builds
+on 1,437 training rows, again **original / revised**:
+
+| Queries | [Digits](profiles/pixels/epyc/digits-matched-1.json) | [MNIST](profiles/pixels/epyc/mnist-matched-1.json) | [Fashion-MNIST](profiles/pixels/epyc/fashion-mnist-matched-1.json) |
+|---:|---:|---:|---:|
+| 1 | 1.00 [1.00, 1.01] | 1.02 [1.00, 1.16] | 1.02 [0.92, 1.13] |
+| 32 | 1.01 [1.01, 1.02] | 1.65 [1.63, 1.69] | 1.65 [1.64, 1.67] |
+| 360 | 1.04 [1.03, 1.04] | 2.32 [2.32, 2.35] | 2.37 [2.35, 2.41] |
+| 4,096 | 1.05 [1.05, 1.06] | 2.43 [2.40, 2.45] | 2.39 [2.34, 2.46] |
+
+The largest digits control moved by 5% even though both builds use
+the same raw-byte calculation. On **60,000** training rows, the change
+on the normalized images was much larger:
+
+| Data | 32 queries | 256 queries | Median ms at 256, original → revised |
+|---|---:|---:|---:|
+| [MNIST](profiles/pixels/epyc/mnist-full-1.json) | 1.94 [1.82, 1.96] | 3.08 [2.92, 3.11] | 1,979.58 → 626.97 |
+| [Fashion-MNIST](profiles/pixels/epyc/fashion-mnist-full-1.json) | 1.94 [1.91, 1.97] | 3.18 [3.16, 3.22] | 1,954.93 → 614.44 |
+
+The revised scan won all ten pairs for **every** normalized case at
+32 or more queries on both hosts. That is the first batch size tested
+with the new path enabled. We did not locate a break-even point below
+32. Packing costs memory: at 256 MNIST queries the median starting RSS,
+peak and growth in MiB were 726.88, 727.06 and 0.18 for the original,
+versus 726.78, 771.79 and 45.02 for the revision.
+
+For the separate **scikit-learn / revised Rust** comparison on the full
+test sets, scikit-learn was faster in all three Linux runs. All 20,360
+predicted labels agreed, with the same accuracies as on the Mac.
+
+| Data | Rust ms | scikit-learn ms | Python / Rust |
+|---|---:|---:|---:|
+| [Digits](profiles/pixels/epyc/reference-digits-1.json) | 2.31 | 1.63 | 0.71 |
+| [MNIST](profiles/pixels/epyc/reference-mnist-1.json) | 24,669 | 11,704 | 0.47 |
+| [Fashion-MNIST](profiles/pixels/epyc/reference-fashion-mnist-1.json) | 24,835 | 11,473 | 0.46 |
+
+These three-call comparisons show no crossover in favor of Rust on
+either full 784-pixel workload. A faster scan does not necessarily
+make the whole classifier faster than another library. The paired
+intervals above describe the Rust change only.
+
+The runner had Ubuntu 26.04, four available CPUs, 15.6 GiB RAM and
+rustc 1.100.1 in release mode. It compared `315bc82` with `ba7922e`
+on 16 December 2026. It used the same reference versions as the Mac,
+with [one thread per library](profiles/pixels/epyc/libraries.json)
+(libgomp and OpenBLAS 0.3.30 / 0.3.31.dev). Thermal data was unavailable.
+
 ## Reproduce the comparison
 
 The [paired worker](../benchmarks/examples/digits_scan.rs) uses the
@@ -206,8 +258,10 @@ and select fresh output names. To inspect the recorded
 intervals without running the models:
 
 ```sh
-cargo xtask profile-summary docs/profiles/pixels/m5/*-matched-1.json \
-  docs/profiles/pixels/m5/*-full-*.json
+for host in m5 epyc; do
+  cargo xtask profile-summary docs/profiles/pixels/"$host"/*-matched-1.json \
+    docs/profiles/pixels/"$host"/*-full-*.json
+done
 ```
 
 The matched sweep uses 1,437 training rows and 1, 32, 360 or 4,096 queries.
