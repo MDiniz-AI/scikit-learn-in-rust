@@ -256,7 +256,7 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 
 Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
 `GaussianNB`, `MiniBatchClusters`, `SgdRegressorFit`, `SgdClassifierFit`,
-`RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
+`SgdOutlierFit`, `RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
 Each supports `partial_fit` after loading. [Online classification](docs/streams/online.md#7-what-survives-a-restart)
 preserves the class order and every binary solver’s learning clock.
 [Online regression](docs/streams/README.md#resume-an-online-model)
