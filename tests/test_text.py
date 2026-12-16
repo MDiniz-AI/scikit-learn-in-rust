@@ -97,6 +97,53 @@ def test_vocabulary_and_held_out_documents(name, compressed):
         model.transform("one document")
 
 
+@pytest.mark.parametrize("docs, terms, pinned", [
+    (["किताब है", "किताब red", "blue"], ["blue", "red", "किताब", "है"], ["blue", "red"]),
+    (["हिन्दी english"], ["english", "दी", "हिन"], ["english"]),
+    (["A RED_blue x _ ab"], ["ab", "red_blue"], ["ab", "red_blue"]),
+])
+def test_word_boundaries_against_sklearn_pin(docs, terms, pinned):
+    assert_array_equal(rust.CountVectorizer().fit(docs).get_feature_names_out(), terms)
+    assert_array_equal(text.CountVectorizer().fit(docs).get_feature_names_out(), pinned)
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_indic_held_out_counts_and_tfidf(compressed):
+    docs = ["किताब है", "किताब red", "blue"]
+    held_out = ["किताब किताब है BLUE", "red किताब", "unseen"]
+    terms = ["blue", "red", "किताब", "है"]
+    counts = np.array([[1, 0, 2, 1], [0, 1, 1, 0], [0, 0, 0, 0]])
+    counter = rust.CountVectorizer(sparse_output=compressed).fit(docs)
+    tfidf = rust.TfidfVectorizer(sparse_output=compressed).fit(docs)
+    assert_array_equal(counter.get_feature_names_out(), terms)
+    assert_array_equal(tfidf.get_feature_names_out(), terms)
+    actual = counter.transform(held_out)
+    weighted = tfidf.transform(held_out)
+    if compressed:
+        assert sparse.isspmatrix_csr(actual) and sparse.isspmatrix_csr(weighted)
+        actual, weighted = actual.toarray(), weighted.toarray()
+    else:
+        assert isinstance(actual, np.ndarray) and isinstance(weighted, np.ndarray)
+    assert_array_equal(actual, counts)
+
+    # Three documents; only किताब occurs in two. Leave the unseen row at zero.
+    idf = 1 + np.log(4 / np.array([2, 2, 3, 2]))
+    expected = counts * idf
+    expected[:2] /= np.linalg.norm(expected[:2], axis=1, keepdims=True)
+    # Allow float64 rounding in log and L2 scaling, but require exact zeros.
+    assert_allclose(tfidf.idf_, idf, rtol=1e-14, atol=0)
+    assert_allclose(weighted, expected, rtol=1e-14, atol=0)
+
+
+def test_hashing_uses_the_same_indic_word_boundaries():
+    docs = ["किताब है", "हिन्दी english"]
+    records = [{"किताब": 1, "है": 1}, {"हिन": 1, "दी": 1, "english": 1}]
+    expected = rust.FeatureHasher(n_features=256, sparse_output=False).transform(records)
+    expected /= np.linalg.norm(expected, axis=1, keepdims=True)
+    actual = rust.HashingVectorizer(n_features=256).transform(docs)
+    assert_allclose(actual.toarray(), expected, rtol=1e-14, atol=0)
+
+
 def test_transformer_canonicalizes_sparse_counts_without_mutating_input():
     # Unsorted columns and duplicate entries in one document.
     counts = sparse.csr_matrix(([2., 1., 4., 1.], [2, 0, 2, 1], [0, 3, 3, 4]), shape=(3, 4))
