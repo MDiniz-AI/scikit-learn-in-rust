@@ -45,11 +45,13 @@ pub(super) fn reduce<'py, T: PyClass + Serialize + Sync>(
     ))
 }
 
-fn decode<T: DeserializeOwned + Send>(py: Python<'_>, mut bytes: &[u8]) -> PyResult<T> {
+fn decode<T: DeserializeOwned + Send>(py: Python<'_>, bytes: &[u8]) -> PyResult<T> {
     py.detach(|| {
-        let value =
-            ciborium::from_reader(&mut bytes).map_err(|_| invalid("invalid fitted model"))?;
-        if !bytes.is_empty() {
+        // Decode numerical arrays directly from the contiguous Python
+        // buffer. Check consumption explicitly: one record per reducer.
+        let mut reader = minicbor_serde::Deserializer::new(bytes);
+        let value = T::deserialize(&mut reader).map_err(|_| invalid("invalid fitted model"))?;
+        if reader.decoder().position() != bytes.len() {
             return Err(invalid("trailing data after fitted model"));
         }
         Ok(value)

@@ -312,6 +312,7 @@ impl<'de> serde::Deserialize<'de> for RidgeStats {
             count: usize,
             mx: Vector,
             my: f64,
+            #[serde(deserialize_with = "checkpoint::gram")]
             gram: Matrix,
             rhs: Vector,
         }

@@ -18,6 +18,16 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
+- Compare model loads with deep copies and plain Rust buffers using
+  `--drop-controls`. `cargo xtask profile-summary` now shows the
+  [total memory change](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-a-buffer-reproduce-the-increase) since the first reading.
+
+### Changed
+
+- Reloading `RidgeStats` now reserves up to 8 MiB for its square matrix
+  when the input provides a length. Python reads the same fitted records
+  directly from a byte slice. In the [repeated-load study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-new-ridge-reader-save),
+  wide Ridge loads took less time and memory. Narrow peaks varied.
 
 ### Fixed
 

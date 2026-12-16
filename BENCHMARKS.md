@@ -334,7 +334,8 @@ case order reversed each round. All 504 timed calls are included.
 
 ### Does memory keep growing after a copy is dropped?
 
-**It leveled off, but only after a large increase.** At 1,024 features,
+**It leveled off, but only after a large increase.** The [new reader](#how-much-does-the-new-ridge-reader-save)
+avoids most of that increase. In the original study at 1,024 features,
 post-drop RSS grew from about 94 MiB to 579 MiB by drop 64. In each of
 the 12 long runs, every reading from drop 64 through 128 fell within a
 4 MiB band. Each ended 4 MiB below its own reading at drop 64.
@@ -359,7 +360,7 @@ on the [same Mac and two extensions](#does-copying-a-fitted-model-need-a-file-fo
 At 8 features the post-drop readings stayed flat from drop 8 through
 128 in all 12 runs. At 128 features the largest range over that interval
 was 320 KiB. A dead wrapper tells us about object lifetime. RSS also
-counts memory available for reuse. [What accounts for the increase?](https://github.com/dmoliveira/scikit-learn-in-rust/issues/318)
+counts memory available for reuse. [What accounts for the increase?](#can-a-buffer-reproduce-the-increase)
 
 **What did the next call cost?** Fresh workers profiled loads 1, 2 and
 129 with the 0.5 ms sampler. At 1,024 features, median extra RSS on load
@@ -379,6 +380,122 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p
 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --load-after 0,1,128 --rounds 6 --repeats 7 --threads 1 --output target/fitted-load-drops.json
 cargo xtask profile-summary docs/profiles/fitted-load-drops.json
 ```
+
+### Can a buffer reproduce the increase?
+
+Yes. A Rust vector that grew from 1 to 8 MiB reproduced most of the
+increase **without decoding a model**. Reserving 8 MiB up front gave
+zero post-drop growth in all 12 wide buffer controls. Both vectors
+received the same 1,048,576 numbers in the same order.
+
+Why start at 1 MiB? The saved Ridge scatter matrix contains a sequence
+of `f64` values. The ordinary `Vec` reader in serde 1.0.230
+[caps its initial reservation](https://docs.rs/crate/serde_core/1.0.230/source/src/private/size_hint.rs)
+at 1 MiB, even when the sequence announces its length. The two paths
+use the same reservation at 8 and 128 features. Neither narrow buffer
+control grew by more than 144 KiB.
+
+In the [control run](docs/profiles/fitted-drop-controls.json), each worker
+kept the original Ridge and saved bytes resident. **Growth** is the
+change from the start to just after drop 128, calculated within each
+worker. **Next peak** samples one subsequent `pickle.loads` in that
+worker, regardless of which control ran first. Values are medians in
+MiB over six rounds at 1,024 features.
+
+| Released 128 times | Earlier growth | Newer growth | Earlier next peak | Newer next peak |
+|---|---:|---:|---:|---:|
+| Loaded model | 480.73 | 480.63 | 575.35 | 575.47 |
+| Deep copy | 506.73 | 0.05 | 600.94 | 102.97 |
+| Growing buffer | 468.56 | 468.63 | 575.55 | 576.34 |
+| Fully reserved buffer | 0 | 0 | 102.77 | 102.87 |
+
+The two extensions differ in [how they deep-copy a model](#does-copying-a-fitted-model-need-a-file-format).
+Only the earlier one encodes and decodes the matrix for a deep copy.
+The buffer experiment isolates the reservation choice on this host.
+RSS alone cannot identify the owner of every remaining page.
+
+**Repeat.** Build `fitted_copy` at `5f685bc`. Use the same two libraries
+and command as above, replacing `--load-after 0,1,128` with
+`--load-after 128 --drop-controls` and choosing a fresh output path.
+All 144 workers matched the earlier inputs, saved bytes and predictions
+on both sides of the update. The 18,432 drops included 9,216 model
+wrappers, all released. The 1,008 timed calls measure loads only.
+Read the **Total Δ MiB** column in
+`cargo xtask profile-summary docs/profiles/fitted-drop-controls.json`
+on current `main`.
+
+### How much does the new Ridge reader save?
+
+After 128 loads and drops at 1,024 features, the next load peaked at
+**94.51 MiB instead of 574.69 MiB**. The following loads took **4.45
+instead of 12.57 ms**. All 18 wide pairs had lower peaks and faster
+loads. The [new reader](bindings/src/state.rs) uses `minicbor-serde`
+to decode typed values from a slice. The [Ridge reader](src/linear_model/checkpoint.rs)
+reserves up to 8 MiB for the matrix. The writer still produces the
+same bytes, including shorter encodings of exactly representable floats.
+
+| Features | Prior drops | Peak MiB, old → new | Subsequent load ms, old → new | Faster / 6 | Lower peak / 6 |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 0 | 33.81 → 33.59 | 0.0150 → 0.0123 | 5 | 3 |
+| 8 | 1 | 33.48 → 33.70 | 0.0126 → 0.0107 | 6 | 1 |
+| 8 | 128 | 33.83 → 33.66 | 0.0107 → 0.0092 | 5 | 5 |
+| 128 | 0 | 38.33 → 38.30 | 0.2152 → 0.0806 | 6 | 4 |
+| 128 | 1 | 38.38 → 38.16 | 0.1660 → 0.0770 | 6 | 5 |
+| 128 | 128 | 38.43 → 38.31 | 0.1672 → 0.0837 | 6 | 4 |
+| 1,024 | 0 | 103.23 → 94.06 | 11.9079 → 4.4740 | 6 | 6 |
+| 1,024 | 1 | 112.08 → 94.48 | 11.2219 → 4.4795 | 6 | 6 |
+| 1,024 | 128 | 574.69 → 94.51 | 12.5675 → 4.4491 | 6 | 6 |
+
+**Read the [measurements](docs/profiles/fitted-gram-typed.json).** Each
+column reports medians over six rounds on the same shared Mac. At 8
+features, peaks rose in 9 of 18 pairs. At 1,024, median post-drop growth
+after 128 cycles fell from 480.35 MiB to 160 KiB. Extra RSS **during**
+the next call was zero at the median on both builds. The starting RSS
+captures almost the entire difference. The 0.5 ms sampler can miss short
+peaks. Larger matrices and streams without a length can still reallocate.
+
+**Repeat.** Use `5946934` and `246c2c1` in the [procedure below](#can-ridge-reserve-its-matrix-in-one-step).
+Run `cargo xtask profile-summary docs/profiles/fitted-gram-typed.json` for
+the paired differences and traces. All 4,644 weak references cleared,
+and the 108 workers agreed on every input, pickle and prediction hash
+before and after the next batch.
+
+### Can Ridge reserve its matrix in one step?
+
+Yes, provided the reader knows the sequence length and the matrix fits
+the reservation. [The first change](docs/profiles/fitted-gram-reserve.json)
+raised the initial limit for this one array from 1 to 8 MiB. At 1,024
+features, median growth after 128 drops fell from **480.82 to 0.23 MiB**.
+No post-drop sample on the new reader exceeded its worker's starting
+RSS by more than 256 KiB at that width.
+
+There was a speed cost. Although every wide pair had a lower peak,
+the new reader took longer in 14 of 18 pairs. At 128 features, where
+the reservation already fit, 15 of 18 pairs took longer too.
+
+| Prior drops | Peak MiB, original → reserved | Subsequent load ms | Faster / 6 |
+|---:|---:|---:|---:|
+| 0 | 103.38 → 94.26 | 11.66 → 14.92 | 2 |
+| 1 | 111.99 → 95.40 | 12.34 → 14.94 | 1 |
+| 128 | 575.17 → 94.56 | 12.19 → 14.83 | 1 |
+
+**Was the I/O adapter the bottleneck?** A [second experiment](docs/profiles/fitted-gram-slice.json)
+used the reservation with `ciborium`'s default features disabled, so
+it read directly from a byte slice. In this comparison with the same
+frozen original, all 18 pairs at 128 features and all 18 at 1,024
+features were slower. After 128 drops, the wide peak fell from 575.24
+to 94.27 MiB but time rose from 11.16 to 14.31 ms. We dropped this
+variant. Compare within each experiment: the baseline timings moved too.
+
+**Repeat.** Use the [snapshot build](#does-copying-a-fitted-model-need-a-file-format)
+at `5946934` and `3c1ff56`. Save each extension under its own name with
+`--save-worker`. Keep the [load driver and arguments](#does-memory-keep-growing-after-a-copy-is-dropped)
+from `1528b5c` and substitute these files for `--baseline` and `--extension`.
+For the adapter experiment, rebuild the second extension with
+`ciborium = { version = "0.2", default-features = false }` in `bindings/Cargo.toml`.
+The driver samples the peak on a separate call before timing seven more
+loads. Each experiment's 108 workers reproduced the earlier inputs, protocol-5
+bytes and held-out predictions before and after the next batch.
 
 ### What does a validation plan cost during fit?
 

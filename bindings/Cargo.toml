@@ -21,7 +21,10 @@ full = [
 
 [dependencies]
 sklearn_rust = { package = "scikit-learn-in-rust", path = "..", features = ["serde"] }
+# Keep the v1 writer's shortest exact floats. The slice reader must
+# accept half-, single- and double-precision encodings of an f64.
 ciborium = "0.2"
+minicbor-serde = { version = "0.7.2", features = ["half"] }
 serde = { version = "1", features = ["derive"] }
 ferrolearn-core = { version = "0.5", optional = true }
 ferrolearn-cluster = { version = "0.5", optional = true }

@@ -482,7 +482,7 @@ mod tests {
         let text = summarize(&data)?;
         // The two medians agree at 20 but two of three workers grew by 10.
         assert!(text.contains("baseline | 1 | 40.0000 | 20.0000 | +10.0000 | 1 / 0 / 2"));
-        assert!(text.contains("current | 3 | 40.0000 | 22.0000 | -2.0000 | 3 / 0 / 0"));
+        assert!(text.contains("current | 3 | 40.0000 | 22.0000 | -2.0000 | 3 / 0 / 0 | +2.0000"));
         assert!(!text.contains("**changed**"));
         for invalid in [json!([40, 40]), json!([40, -1, 40])] {
             data["runs"][0]["result"]["load_trace"]["live_mib"] = invalid;

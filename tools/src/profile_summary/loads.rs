@@ -55,11 +55,11 @@ pub(super) fn append<'a>(
                 writeln!(text, "\n### Repeated loads in one process\n")?;
                 writeln!(
                     text,
-                    "Live RSS is sampled just before dropping each copy. Δ compares post-drop RSS to the previous displayed drop in the same worker, starting before the first load. Values are medians across rounds.\n"
+                    "Live RSS is sampled just before releasing each model or buffer. Δ compares post-drop RSS to the previous displayed drop; total Δ uses the start of the trace. Both differences are computed per worker before taking medians across rounds. Timed calls always load the model.\n"
                 )?;
                 writeln!(
                     text,
-                    "| Case | Build | Drop | Live MiB | After drop MiB | Δ MiB | Lower / equal / higher |\n|---:|---|---:|---:|---:|---:|---:|"
+                    "| Case | Build | Drop | Live MiB | After drop MiB | Δ MiB | Lower / equal / higher | Total Δ MiB |\n|---:|---|---:|---:|---:|---:|---:|---:|"
                 )?;
                 header = true;
             }
@@ -78,12 +78,18 @@ pub(super) fn append<'a>(
                 let higher = changes.iter().filter(|&&v| v > 0.).count();
                 writeln!(
                     text,
-                    "| {} | {build} | {k} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} |",
+                    "| {} | {build} | {k} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} | {:+.4} |",
                     case + 1,
                     median(traces.iter().map(|t| t.live_mib[k - 1]).collect()),
                     median(traces.iter().map(|t| t.dropped_mib[k - 1]).collect()),
                     median(changes),
-                    traces.len() - lower - higher
+                    traces.len() - lower - higher,
+                    median(
+                        traces
+                            .iter()
+                            .map(|t| t.dropped_mib[k - 1] - t.start_mib)
+                            .collect()
+                    )
                 )?;
                 previous = k;
             }

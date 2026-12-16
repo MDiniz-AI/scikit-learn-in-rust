@@ -59,6 +59,20 @@ def test_saved_aliases_follow_the_copy_even_when_the_native_value_comes_first(re
     assert_array_equal(predictor.parameters()[0], line.coef_)
 
 
+def test_ridge_reload_can_grow_past_the_initial_reservation():
+    # 1,025 squared doubles exceed the reader's 8 MiB reservation.
+    # Compare all statistics after updating the last column, without
+    # needing a cubic solve to observe a lost entry.
+    x = np.random.default_rng(318).normal(size=(4, 1025))
+    stats = rust._native.NormalEquations(x[:3], Y[:3])
+    resumed = _pickle(stats)
+    x[3, -1] = 100.
+    resumed.update(x[3:], Y[3:4])
+    assert resumed.__reduce__()[1][2] != stats.__reduce__()[1][2]
+    stats.update(x[3:], Y[3:4])
+    assert resumed.__reduce__()[1][2] == stats.__reduce__()[1][2]
+
+
 def test_scaler_keeps_moments_including_a_previously_constant_column(restore):
     first = X[:49].copy()
     first[:, 1] = 3.
@@ -295,6 +309,25 @@ def test_malformed_native_state_cannot_replace_a_fitted_model():
         with pytest.raises(ValueError):
             rebuild(version, invalid, data)
     assert_array_equal(model.predict(QUERY), before)
+
+
+def test_v1_record_keeps_all_three_float_widths_and_signed_zero():
+    # A version-1 CBOR record, independent of the installed writer.
+    # Each coefficient needs a different number of mantissa bits.
+    record = (b"\xa2dcoef\xa3av\x01cdim\x81\x03ddata\x83"
+              b"\xf9\x3e\x00\xfa\x3f\x80\x00\x02\xfb\x3f\xf0\x00\x00\x00\x00\x00\x01"
+              b"iintercept\xf9\x80\x00")
+    native = rust._native
+    line = native._restore_fitted(1, native.Linear, record)
+    coef, intercept = line.parameters()
+    assert_array_equal(coef, [1.5, 1. + 2.**-22, 1. + 2.**-52])
+    assert intercept == 0. and np.signbit(intercept)
+    assert line.__reduce__()[1][2] == record
+    for end in range(len(record)):
+        with pytest.raises(ValueError):
+            native._restore_fitted(1, native.Linear, record[:end])
+    with pytest.raises(ValueError):
+        native._restore_fitted(1, native.Linear, record[:-2] + b"\x7c\x00")  # infinity
 
 
 def test_process_workers_can_send_fitted_models_back_to_the_caller():
