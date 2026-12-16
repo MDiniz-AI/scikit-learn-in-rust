@@ -60,6 +60,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
   `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
   and `IterativeImputer` keep their fitted transforms.
+- `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
+  in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
@@ -87,6 +89,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `KernelPCA`, `Nystroem` and `SparsePCA` keep their
+  [fitted coordinates and names](#how-many-coordinates-should-a-worker-return).
 - `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
   can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
   `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
@@ -260,6 +264,40 @@ left and every missing reading goes right.
 - `cargo xtask reference sensor_reference` reloads a depth-two classifier
   and five unbagged regression trees. At two chronological cutoffs, it
   checks the leaf IDs on later readings against scikit-learn.
+
+## How many coordinates should a worker return?
+
+A centered linear kernel on these five rows has rank two. Asking for
+three axes keeps an all-zero third coordinate unless `remove_zero_eig`
+is set. Changing the request after fitting affects the **next fit**.
+
+```python
+import pickle
+from sklearn_rust import KernelPCA
+
+x = [[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]]
+model = KernelPCA(3, remove_zero_eig=True).fit(x)
+model.set_params(n_components=1)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.get_feature_names_out())       # ['kernelpca0' 'kernelpca1']
+print(saved.transform([[4., 5.]]).shape)  # (1, 2)
+```
+
+`Nystroem(n_components=8)` on the same rows uses five landmarks. The
+worker gets those rows, their original indices and the normalization
+matrix in fitted order. It never draws another sample. `SparsePCA`
+uses the saved ridge encoder to score new rows and the loadings to
+reconstruct them. `KernelPCA` only has an inverse if it learned one;
+that reconstruction is approximate.
+
+The [restart checks](../tests/test_decomposition_state.py) require exact
+coordinates on the same build. For independent fits, the small kernel
+examples allow `1e-10` absolute error for rounding and sparse PCA allows
+`3e-6` for differences in the iterative dictionary solver. Equal nonzero
+eigenvalues can give different bases for the same subspace on a fresh fit.
+On a larger holdout, `cargo xtask reference projection_restart_reference`
+checks all 97 sampled row IDs and projects 521 new rows. The centered RBF
+case checks the learned inverse too.
 
 ## Can identical dictionaries learn differently?
 
@@ -475,6 +513,38 @@ occurred only in the first column, a pair of NaNs in a new row can
 encode as `[-2, -1]`: one learned missing value and one unknown.
 `cargo xtask reference ordinal_reference` checks the restored codes
 and sparse one-hot columns against scikit-learn on 4,097 held-out rows.
+
+## Which rank does a tie get?
+
+Fit nine landmarks to eight readings. Two adjacent landmarks equal `2`,
+at ranks `2/8` and `3/8`. The fitted transformer uses their midpoint,
+`0.3125`. A reading above the largest landmark gets rank `1`.
+
+Why the midpoint? Count in sixteenths. The extreme ranks are `4` and `6`.
+Picking `5` is at most one step from either end. Picking either end puts
+you two steps from the other. The [Lean proof](../proofs/Baselines.lean)
+`tied_rank_center` shows this for any interior tie interval.
+
+```python
+import pickle
+from sklearn_rust import QuantileTransformer
+
+rank = QuantileTransformer(n_quantiles=9).fit([[1.], [2.], [2.], [2.], [3.], [4.], [6.], [10.]])
+rank.set_params(n_quantiles=2)  # for the next fit
+saved = pickle.loads(pickle.dumps(rank))
+z = saved.transform([[2.], [20.]])
+print(z.ravel())                            # [0.3125 1.    ]
+print(saved.inverse_transform(z).ravel())   # [ 2. 10.]
+```
+
+The inverse recovers the upper landmark `10`, not the out-of-range
+reading `20`. The saved columns determine the rank grid. Sparse queries
+keep their implicit zeros. A fitted `PowerTransformer` instead saves
+one exponent per feature and, when standardized, its log origin, mean
+and scale. The [restart checks](../tests/test_marginals.py) include a
+worker that applies a power fitted on negatives to a positive reading.
+The [larger comparison](../benchmarks/tests/projection_restart_reference.rs)
+checks both directions on 17 columns with continuous and rounded readings.
 
 ## What does a scale of one mean?
 

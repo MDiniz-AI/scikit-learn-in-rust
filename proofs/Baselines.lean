@@ -45,6 +45,15 @@ theorem p95_rank (n : Nat) (positive : n > 0) :
     19 * n ≤ 20 * (n - n / 20) ∧ 20 * (n - n / 20 - 1) < 19 * n := by
   omega
 
+-- Work in half-rank steps so the midpoint of an even-sized tie is exact.
+-- It uniquely minimizes the worst distance to the two extreme ranks.
+theorem tied_rank_center (lo hi candidate : Int) (sorted : lo ≤ hi) :
+    2*lo ≤ lo + hi ∧ lo + hi ≤ 2*hi ∧
+    max (candidate - 2*lo) (2*hi - candidate) =
+      (hi - lo) + max (candidate - (lo + hi)) ((lo + hi) - candidate) ∧
+    (max (candidate - 2*lo) (2*hi - candidate) ≤ hi - lo ↔ candidate = lo + hi) := by
+  omega
+
 -- MovieLens: only the two bias columns are nonzero. Scoring a residual
 -- target instead of restoring the global training mean gives the same
 -- signed error, hence the same absolute and squared errors.
