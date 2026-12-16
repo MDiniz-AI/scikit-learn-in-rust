@@ -234,6 +234,60 @@ whitening map. `FactorAnalysis` rebuilds the posterior map from the
 loadings and noise variances. With zero factors the posterior has no
 columns, but each feature still has a mean and a noise variance.
 
+## Can one setting reverse the nearest neighbor?
+
+Start at the origin. Row 0 is three blocks east. Row 1 is two blocks
+east and two north. Which is closer? Which can you reach within three
+blocks if you can only travel along the grid?
+
+| Distance | Row 0 | Row 1 | Nearest ID | IDs at distance ≤ 3, nearest first |
+|---|---:|---:|---:|---|
+| Euclidean | 3 | √8 | 1 | 1, 0 |
+| Manhattan | 3 | 4 | 0 | 0 |
+
+Change the power **after fitting**. Which row will a saved copy choose?
+
+```python
+import pickle
+from sklearn_rust import NearestNeighbors
+
+x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+model = NearestNeighbors(n_neighbors=1, radius=3., p=1).fit(x)
+model.set_params(p=2)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # manhattan [[0]]
+print(saved.radius_neighbors_graph(q, mode="distance").data.tolist())  # [3.0]
+saved.fit(x)
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # euclidean [[1]]
+```
+
+`p` configures the **next** Minkowski fit. The index keeps its fitted
+distance. Missing metric fields in older v1 records mean Euclidean.
+`metric_params={"p": 1}` takes precedence over a constructor power and
+warns when both are set. `w=None` means unweighted. Other powers,
+feature weights and additional parameters are unsupported. Explicit
+`"euclidean"` (`"l2"`) and `"manhattan"` (`"l1"`, `"cityblock"`)
+select the named distance independently of `p`.
+
+In Rust use `NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)`
+from `sklearn_rust::neighbors`. Either distance is at least the gap
+along any single axis, so both can use the same KD-tree bound. A wide
+Manhattan query scans rows directly: the [pixel shortcuts](pixel-neighbors.md)
+use **squared Euclidean** distance.
+
+Run `cargo xtask reference neighbor_restart_reference` to compare the
+first 11 neighbors of 257 queries with scikit-learn 1.10.0 brute force.
+The [Python checks](../tests/test_neighbors.py) also compare both CSR graph
+modes. `sort_results` orders radius **distances**; connectivity rows
+keep training-column order. With exact ties, the reference can return
+different IDs depending on its search method.
+
+This choice applies to dense `NearestNeighbors`. Extending it to
+k and radius classifiers, regressors and graph transformers needs
+checks of votes, weighting and graph columns. LOF and DBSCAN also need
+density and cluster checks. Backend selection, leaf size and job counts
+are separate controls.
+
 ## Which neighbor is me?
 
 Train on three readings: **1, 1, 4**. The first two readings have
