@@ -61,6 +61,27 @@ fn document_frequency_ignores_repetition_and_held_out_terms() -> Result<()> {
 }
 
 #[test]
+fn default_weighting_checks_the_whole_row_without_changing_counts() -> Result<()> {
+    let row = |values| CsrMatrix::new((1, 11), vec![0, 11], (0..11).collect(), values);
+    let model = TfidfTransformer::fit(&row(vec![1.; 11])?)?;
+    for j in 0..11 {
+        let mut counts = vec![-0.; 11];
+        counts[j] = -f64::from_bits(1);
+        let negative = row(counts.clone())?;
+        assert!(TfidfTransformer::fit(&negative).is_err());
+        assert!(model.transform_sparse(&negative).is_err());
+
+        counts[j] = f64::MAX;
+        let query = row(counts)?;
+        let (_, _, weighted) = model.transform_sparse(&query)?.into_parts();
+        assert_eq!(weighted[j], 1.);
+        assert_eq!(weighted[(j + 1) % 11].to_bits(), (-0_f64).to_bits());
+        assert_eq!(query.row(0).nth(j), Some((j, f64::MAX)));
+    }
+    Ok(())
+}
+
+#[test]
 fn unsmoothed_weights_preserve_the_finite_csr_boundary() -> Result<()> {
     let counts = array![[1., 0., 0.], [1., 2., 0.]];
     let options = TfidfOptions {
