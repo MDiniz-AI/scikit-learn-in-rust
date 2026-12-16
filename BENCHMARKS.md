@@ -1553,6 +1553,8 @@ magic numbers, counts, 28 × 28 dimensions, payload lengths and class
 IDs before converting pixels to `f64` divided by 255. [Lean checks the
 distance scaling identity](proofs/Neighbors.lean) in exact arithmetic;
 floating-point ties at the fifth neighbor can still affect predictions.
+The [normalized pixel experiment](docs/pixel-neighbors.md) shows a tie
+that changes the selected ID and checks the fix against a full sort.
 
 Use the original 60,000 training images or a prefix. All 10,000 official
 test images stay in file order. k-NN receives at most 256 queries per
