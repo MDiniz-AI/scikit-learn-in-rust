@@ -1578,6 +1578,13 @@ The last experiment stably sorted the row permutation by
 The idea was to isolate distant outliers. It raised peak RSS in **24/24**
 pairs and slowed **20/24** fits, so the final scan keeps spatial order.
 
+**Recheck against scikit-learn.** In a [separate run](docs/profiles/hdbscan-frontier-reference.json)
+all six quality records matched the original public comparison exactly.
+Other workloads were active during this recheck. Rust finished first in
+12/12 two-feature pairs and last in 12/12 ten-feature pairs. Use the
+native comparison above to measure the change; the two public runs had
+different machine loads.
+
 To repeat the native comparison, save a worker on `v0.1.0`, then run
 the next two commands on the candidate in the same checkout:
 
