@@ -25,7 +25,7 @@ every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
 sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
 
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
-expanding time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
+expanding and fixed-width time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures
 can call any native estimator, including `Pipeline::fit` and the returned
 pipeline's `predict`. Fit must construct a fresh estimator on every call and
@@ -53,7 +53,8 @@ reduces rounding error but cannot guarantee exact sums for every input.
 Stratification uses seeded MT19937 and the crate's class allocation. Group folds
 shuffle equal-sized groups with the seed and greedily balance sample counts;
 groups never cross a fold. Time splits require finite strictly increasing
-timestamps, use expanding training windows and optionally exclude a gap of rows.
+timestamps and can exclude a gap of rows. `time_series_split` expands the
+training window; `walk_forward` keeps its width fixed.
 Equal timestamps are rejected, rather than potentially leaking simultaneous
 observations. Split generators need not match other libraries' group allocation.
 Custom `Split` values are checked for nonempty, disjoint, unique, in-range rows,
@@ -84,6 +85,47 @@ position 3 selects the second penalty and second intercept choice.
 For small budgets the sampler tracks the positions already drawn instead
 of shuffling the whole grid. If any Python parameter supplies `rvs`, the
 search draws with replacement and spends the full budget.
+
+## When does a shorter history help?
+
+Suppose the shift schedule is known ahead of time, but demand arrives
+one day late. On day 15 the busier shift switches. How quickly can we
+learn the new pattern? [Run the example](../examples/walk_forward.rs):
+
+```sh
+cargo run --locked --example walk_forward
+```
+
+Every two days, fit a fresh scaler and Ridge (`alpha = 1`) on the last
+six reported days or on **all** days reported so far. Predict the same
+two unseen days. Persistence repeats the last reported demand for both.
+The first test is days 7–8: train on days 0–5 and skip day 6.
+
+| Test days (inclusive) | Six-day Ridge MSE | Expanding Ridge MSE | Persistence MSE |
+|---|---:|---:|---:|
+| 7–14 | 0.1837 | **0.1056** | 18.0000 |
+| 15–22 | **16.7296** | 26.8699 | 18.0000 |
+| 23–30 | **0.1837** | 13.1431 | 18.0000 |
+
+Longer history wins before the change. On days 15–16 **both** models
+lose to persistence (31.0408 and 33.6400 versus 18). By day 23 the
+six-day model has forgotten every old shift. The expanding model still
+fits a compromise. This example uses a deliberate reversal in synthetic
+data; window size is a choice to test on earlier forecasts.
+
+`walk_forward(&times, 3, 1, 2, 2)?` starts at row zero. On ten rows the
+half-open ranges are `0..3 → 4..6`, `2..5 → 6..8` and `4..7 → 8..10`.
+The arguments after `times` are training width, gap, test width and
+stride, all in rows. The iterator keeps constant space. Use
+`.map(Split::from).collect::<Vec<_>>()` only when you need index lists.
+
+Only [complete windows](../proofs/Baselines.lean) count. A short tail
+is dropped. Stride one here predicts some days twice, from different
+origins: average the window MSEs to weight each **forecast** equally.
+Stride three leaves a day between tests. The [pinned comparison](../benchmarks/tests/selection_reference.rs)
+uses scikit-learn's `TimeSeriesSplit` with a training cap only when
+the first window fits exactly and successive tests touch. Its last
+test ends at the final row; a start-aligned iterator can finish earlier.
 
 ## When a fold leaves rows out
 

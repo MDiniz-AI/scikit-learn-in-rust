@@ -135,12 +135,8 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
     }
 }
 
-fn extract_seq(items: &Bound<'_, PyAny>) -> PyResult<Vec<CatVal>> {
-    let list: Vec<Bound<'_, PyAny>> = items.extract()?;
-    if list.is_empty() {
-        return Err(invalid("expected non-empty labels"));
-    }
-    list.iter().map(extract_cat).collect()
+fn extract_seq(items: &Bound<'_, PyList>) -> PyResult<Vec<CatVal>> {
+    items.iter().map(|item| extract_cat(&item)).collect()
 }
 
 fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
@@ -198,14 +194,29 @@ fn opt_table_to_py<'py>(
 #[pyclass(frozen)]
 pub struct LabelEnc(LabelEncoder<CatVal>);
 
+impl LabelEnc {
+    fn encode<'py>(
+        &self,
+        py: Python<'py>,
+        vals: &[CatVal],
+    ) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let codes = py.detach(|| self.0.transform(vals)).map_err(invalid)?;
+        Ok(codes.into_pyarray(py))
+    }
+}
+
 #[pymethods]
 impl LabelEnc {
-    #[new]
-    fn new(py: Python<'_>, y: &Bound<'_, PyAny>) -> PyResult<Self> {
+    #[staticmethod]
+    fn fit<'py>(
+        py: Python<'py>,
+        y: &Bound<'_, PyList>,
+        transform: bool,
+    ) -> PyResult<(Self, Option<Bound<'py, PyArray1<usize>>>)> {
         let vals = extract_seq(y)?;
-        py.detach(|| LabelEncoder::fit(&vals))
-            .map(Self)
-            .map_err(invalid)
+        let model = Self(py.detach(|| LabelEncoder::fit(&vals)).map_err(invalid)?);
+        let codes = transform.then(|| model.encode(py, &vals)).transpose()?;
+        Ok((model, codes))
     }
 
     fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -215,11 +226,9 @@ impl LabelEnc {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        y: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyList>,
     ) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let vals = extract_seq(y)?;
-        let codes = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
-        Ok(codes.into_pyarray(py))
+        self.encode(py, &extract_seq(y)?)
     }
 
     fn inverse<'py>(&self, py: Python<'py>, codes: Classes<'_>) -> PyResult<Bound<'py, PyList>> {
@@ -234,14 +243,44 @@ impl LabelEnc {
 #[pyclass(frozen)]
 pub struct LabelBin(LabelBinarizer<CatVal>);
 
+impl LabelBin {
+    fn encode<'py>(
+        &self,
+        py: Python<'py>,
+        vals: &[CatVal],
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if vals.is_empty() {
+            return Err(invalid("expected non-empty labels"));
+        }
+        if sparse {
+            let z = py
+                .detach(|| self.0.transform_sparse(vals))
+                .map_err(invalid)?;
+            return output(py, z, true);
+        }
+        let z = py.detach(|| self.0.transform(vals)).map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+}
+
 #[pymethods]
 impl LabelBin {
-    #[new]
-    fn new(py: Python<'_>, y: &Bound<'_, PyAny>, neg_label: f64, pos_label: f64) -> PyResult<Self> {
+    #[staticmethod]
+    fn fit<'py>(
+        py: Python<'py>,
+        y: &Bound<'_, PyList>,
+        neg_label: f64,
+        pos_label: f64,
+        sparse: Option<bool>,
+    ) -> PyResult<(Self, Option<Bound<'py, PyAny>>)> {
         let vals = extract_seq(y)?;
-        py.detach(|| LabelBinarizer::fit(&vals)?.with_labels(neg_label, pos_label))
-            .map(Self)
-            .map_err(invalid)
+        let model = Self(
+            py.detach(|| LabelBinarizer::fit(&vals)?.with_labels(neg_label, pos_label))
+                .map_err(invalid)?,
+        );
+        let z = sparse.map(|s| model.encode(py, &vals, s)).transpose()?;
+        Ok((model, z))
     }
 
     fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -251,18 +290,10 @@ impl LabelBin {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        y: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyList>,
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let vals = extract_seq(y)?;
-        if sparse {
-            let z = py
-                .detach(|| self.0.transform_sparse(&vals))
-                .map_err(invalid)?;
-            return output(py, z, true);
-        }
-        let z = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
-        Ok(z.into_pyarray(py).into_any())
+        self.encode(py, &extract_seq(y)?, sparse)
     }
 
     fn inverse<'py>(

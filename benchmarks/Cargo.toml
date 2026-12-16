@@ -1,6 +1,6 @@
 [package]
 name = "sklearn-bench"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 publish = false
 
@@ -19,6 +19,10 @@ required-features = ["reference"]
 
 [[example]]
 name = "dictionary_binding"
+required-features = ["reference"]
+
+[[example]]
+name = "polynomial_binding"
 required-features = ["reference"]
 
 [features]

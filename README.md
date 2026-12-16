@@ -19,6 +19,9 @@ This project is developed collaboratively, with assistance from AI tools.
 It is intended for scientific learning, education, and experimentation.
 APIs and numerical behavior are still evolving.
 
+[Release notes](CHANGELOG.md) ·
+[Published versions and source downloads](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+
 **Everyone is welcome to [contribute](CONTRIBUTING.md).** Whether you’re
 learning Rust, studying machine learning, improving documentation, or
 exploring new algorithms, there’s room for you here. 🦀
@@ -154,7 +157,8 @@ cargo run --release --locked --example stream
 ```
 
 In a Rust project, run `cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust`.
-The library imports as `sklearn_rust`.
+The library imports as `sklearn_rust`. To repeat a published experiment,
+add `--tag v0.1.0` or choose another [release tag](https://github.com/dmoliveira/scikit-learn-in-rust/releases).
 
 ```rust
 use sklearn_rust::{array, linear_model::RidgeStats};
@@ -190,6 +194,12 @@ the order, and prediction ignores the optional target. Use unique headers
 and finite numeric features. `fit` creates a new file; `update` replaces it
 after validating the new state. Set `--batch-size` to change the default
 8,192 rows per batch.
+
+`fit`, `update`, `inspect`, `predict` and `score` allow **64 MiB** of
+JSON per checkpoint by default. For a wider model, pass a larger byte
+limit on each command, e.g. `--max-checkpoint-bytes 134217728` for
+128 MiB. An update must fit both the old and new file individually.
+[How feature count affects checkpoint size →](BENCHMARKS.md#cli-checkpoint-sizes)
 
 For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
 --target species`. Targets can be strings. `cargo ml predict target/classes.json
@@ -1085,6 +1095,14 @@ row as a set. For input features, use `OrdinalEncoder` for integer codes
 or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
+
+Python's `LabelEncoder` and `LabelBinarizer` also accept one-shot
+iterators. `fit_transform` reads each target once and reuses the labels
+in Rust to learn the vocabulary and encode the rows. For example,
+`LabelEncoder().fit_transform(iter(["b", "a", "b"]))` gives `[1, 0, 1]`.
+Keep IDs as integers: converting `2**63 + 1` and `2**63 + 2` to floats
+before fitting makes them indistinguishable.
+[Try the exact integer and sparse examples →](tests/test_label_sequences.py)
 
 `TargetEncoder::fit_transform` returns a fitted map and cross-fitted
 training features. Each training row uses only targets from other folds.

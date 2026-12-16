@@ -3,7 +3,7 @@
 //! Search fits a fresh estimator on each training partition and refits the
 //! winner on all rows. See `docs/model_selection.md` for usage and limitations.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use crate::{
     Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937, reduction::roundoff,
@@ -88,17 +88,18 @@ pub fn group_k_fold(groups: &[usize], count: usize, seed: u32) -> Result<Vec<Spl
     Ok(from_test_folds(groups.len(), folds))
 }
 
+fn valid_times(times: &[f64]) -> bool {
+    times.iter().all(|t| t.is_finite()) && times.windows(2).all(|w| w[0] < w[1])
+}
+
 /// Expanding-window time splits with equally sized test windows.
 ///
 /// Timestamps must be finite and strictly increasing, so even equal-time rows
 /// cannot straddle a boundary. `gap` rows immediately before each test are
 /// excluded from training. The first training window receives the remainder.
+/// For fixed-width training windows, see [`walk_forward`].
 pub fn time_series_split(times: &[f64], count: usize, gap: usize) -> Result<Vec<Split>> {
-    if count < 2
-        || count >= times.len()
-        || times.iter().any(|t| !t.is_finite())
-        || times.windows(2).any(|w| w[0] >= w[1])
-    {
+    if count < 2 || count >= times.len() || !valid_times(times) {
         return Err("require strictly increasing finite times and 2 <= folds < samples");
     }
     let size = times.len() / (count + 1);
@@ -115,6 +116,67 @@ pub fn time_series_split(times: &[f64], count: usize, gap: usize) -> Result<Vec<
             }
         })
         .collect())
+}
+
+/// A pair of half-open row ranges. Convert to [`Split`] to materialize
+/// the two index vectors for an estimator that needs explicit folds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowSplit {
+    pub train: Range<usize>,
+    pub test: Range<usize>,
+}
+
+impl From<WindowSplit> for Split {
+    fn from(window: WindowSplit) -> Self {
+        Self {
+            train: window.train.collect(),
+            test: window.test.collect(),
+        }
+    }
+}
+
+/// Iterate over complete, fixed-width training and test windows in O(1) space.
+///
+/// The first training range starts at row zero. Both ranges advance by
+/// `stride` rows, skipping `gap` rows between training and testing. Widths
+/// and stride are positive row counts, independent of elapsed time. All
+/// timestamps must be finite and strictly increasing. A partial final
+/// window is dropped; at least one complete window is required.
+///
+/// If `stride < test_size`, overlapping test rows appear once per forecast
+/// origin. Averaging the window MSEs then gives each forecast equal weight.
+/// If `stride > test_size`, some rows between tests are left unscored.
+pub fn walk_forward(
+    times: &[f64],
+    train_size: usize,
+    gap: usize,
+    test_size: usize,
+    stride: usize,
+) -> Result<impl ExactSizeIterator<Item = WindowSplit> + DoubleEndedIterator + Clone + use<>> {
+    if train_size == 0 || test_size == 0 || stride == 0 {
+        return Err("training width, test width and stride must be positive");
+    }
+    let width = train_size
+        .checked_add(gap)
+        .and_then(|n| n.checked_add(test_size))
+        .ok_or("window width overflow")?;
+    if width > times.len() {
+        return Err("no complete training and test window");
+    }
+    if !valid_times(times) {
+        return Err("require strictly increasing finite times");
+    }
+    // Bound the last start before multiplying. Even a stride of usize::MAX
+    // is valid: only the first window fits and no second start is computed.
+    let count = 1 + (times.len() - width) / stride;
+    Ok((0..count).map(move |i| {
+        let start = i * stride;
+        let end = start + train_size;
+        WindowSplit {
+            train: start..end,
+            test: end + gap..start + width,
+        }
+    }))
 }
 
 /// Types with row-wise selection for search. Implementations must preserve order.

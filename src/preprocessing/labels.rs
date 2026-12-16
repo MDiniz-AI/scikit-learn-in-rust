@@ -35,7 +35,12 @@ pub struct LabelEncoder<T> {
 }
 
 impl<T: PartialOrd + Clone> LabelEncoder<T> {
+    /// A standalone encoder can have an empty vocabulary. In that case
+    /// only empty sequences have a valid encoding or inverse.
     pub fn fit(y: &[T]) -> Result<Self> {
+        if y.is_empty() {
+            return Ok(Self { classes: vec![] });
+        }
         Self::learn(y.iter())
     }
 
@@ -101,7 +106,7 @@ pub struct LabelBinarizer<T> {
 impl<T: PartialOrd + Clone> LabelBinarizer<T> {
     pub fn fit(y: &[T]) -> Result<Self> {
         Ok(Self {
-            encoder: LabelEncoder::fit(y)?,
+            encoder: LabelEncoder::learn(y.iter())?,
             neg: 0.,
             pos: 1.,
         })

@@ -877,6 +877,15 @@ theorem brier_bin_pair (p q a b : Int) :
     2*((p-a)*(p-a) + (q-b)*(q-b)) =
     (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
 
+-- Forecast sums p and q and positive counts a and b have the same scale.
+-- Pooling two bins can only decrease the numerator of the mean absolute
+-- calibration gap. It decreases strictly for opposing nonzero residuals.
+theorem calibration_gap_pool (p q a b : Int) :
+    (p+q-(a+b)).natAbs ≤ (p-a).natAbs + (q-b).natAbs ∧
+    ((p+q-(a+b)).natAbs = (p-a).natAbs + (q-b).natAbs ↔
+      (p ≤ a ∧ q ≤ b) ∨ (a ≤ p ∧ b ≤ q)) := by
+  omega
+
 -- With a common answer y, the average of the two losses exceeds the
 -- loss of the average by (p-q)²/4. Either input alone can still win.
 theorem equal_blend (p q y : Int) :

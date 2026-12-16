@@ -13,15 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update -qq
-      - run: sudo apt-get install -y libopenblas-dev
+      - run: cargo xtask ci-openblas
       - run: cargo xtask site
       - run: cargo xtask lessons
       - uses: actions/upload-pages-artifact@v5

@@ -160,6 +160,9 @@ timings. It rejects incomplete or duplicated pairs, mismatched input or
 index hashes where supplied, inconsistent trial and RSS summaries, and
 identical executable hashes. Some older reports store outcomes only once,
 at the top level. In that case read the experiment's own agreement checks.
+Per-worker fields ending in `_bytes` appear in a separate table. These
+exact payload sizes must agree across rounds for each build. They exclude
+allocator overhead and are distinct from sampled process memory.
 
 Each table gives one vote to each round. **Paired change** is the median
 of `current − baseline` for the same job and round. It can differ from
@@ -245,6 +248,54 @@ Both workers embed `preprocessing.py`.
 They check the remaining package and extension hash, independent training
 and query seeds, and each of the 65,537 × 8 codes against the generating
 rule. See [the measurements and inverse-code caveats](docs/ordinal.md).
+
+### When does a polynomial fit need its powers table?
+
+**Only when you ask for it.** The fitted [Rust plan](src/preprocessing/polynomial.rs)
+stores one range per degree. With 256 inputs, degree two and a bias, an
+explicit `powers_` request produces 33,153 × 256 integers. The Python
+wrapper used to build and keep all 67,897,344 bytes on every fit. It now
+retains zero ndarray bytes on these inputs. [See how a sparse row finds
+its output columns](docs/polynomial.md).
+
+| Input | Fit, ms | Fit peak RSS, MiB | Transform, ms | Transform peak RSS, MiB | Read `powers_`, ms |
+|---|---:|---:|---:|---:|---:|
+| Dense, 16 | 0.5832 → 0.6167 | 58.48 → 58.73 | 5.1847 → 6.2254 | 80.05 → 80.36 | 0.0002 → 0.0019 |
+| CSR, 128 | 0.4411 → 0.2561 | 74.54 → 66.09 | 1.5649 → 1.5154 | 78.21 → 69.44 | 0.0003 → 0.1010 |
+| CSR, 256 | 1.0916 → 0.2687 | 131.20 → 66.32 | 1.4861 → 1.5160 | 135.08 → 69.13 | 0.0003 → 0.7363 |
+
+These are medians across six alternating pairs, eager → on demand.
+Both sparse widths had faster fits and lower fit and transform peaks
+in every pair. Sparse transform **time** split 3–3 at each width. The
+dense control was slower in four pairs for both phases. Its median paired
+fit change was +0.0031 ms, smaller than the difference between medians.
+Explicit reads cost more in all 18 pairs. At width 256 the new read added
+64.84 MiB and reached 134.99 MiB with the query result still live. Save
+the returned array if you need to inspect it repeatedly.
+
+The [36 workers](docs/profiles/polynomial-powers.json) used 65,536 training
+rows and 16,385 separate queries (seeds 238 and 239). CSR training rows
+have two nonzeros. Queries can activate a column absent in training, and
+every 17th query is empty. After a separate RSS pass and seven timed calls
+per phase, each [worker](benchmarks/examples/polynomial_binding.rs) checked
+all query values, CSR indices and row boundaries where applicable, and
+every exponent against scikit-learn 1.10.0. The inputs, outputs, shared
+package and extension matched across builds. Only the wrapper hash and
+retained bytes changed. Host: Apple M5 Pro, macOS arm64, CPython 3.12.16.
+
+Use the pinned reference environment above. Freeze the first worker at
+`89f9956`, then compare at `49c4a6e` in the same checkout. Both use one
+extension. On Linux replace `.dylib` with `.so`.
+
+```sh
+# At 89f9956
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example polynomial_binding -- --extension target/release/lib_native.dylib --save-worker target/polynomial-eager
+# At 49c4a6e
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example polynomial_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 7 --rounds 6 --baseline target/polynomial-eager --output target/polynomial-powers.json
+# Return to the current revision for the logical byte counts.
+cargo xtask profile-summary target/polynomial-powers.json
+```
 
 ### Feature dictionaries
 
@@ -1279,6 +1330,41 @@ Ridge retains a centered Gram matrix and a right-hand side, requiring **O(p²)**
 state for `p` features. Large, narrow batches are split into at most 64 shards.
 Training costs O(np² + p³); streaming helps with row count, not extremely wide
 data. Consider sparse operations or SGD for high-dimensional features.
+
+### CLI checkpoint sizes
+
+How much state does a streaming fit save? The [offline sizing experiment](cli/tests/workflow/checkpoint_sizes.rs)
+generates 128 rows once per width and sends the same feature values to all
+three estimators. The supervised target cycles through 0 to 7. Each model
+trains in one batch; a separate `inspect` process checks its row count and
+feature width. Run from the repository root:
+
+```sh
+RAYON_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 cargo test --release --locked -p sklearn-cli --test workflow checkpoint_sizes -- --ignored --nocapture
+```
+
+Serialized JSON bytes on macOS arm64, including headers and restart state:
+
+| Features | Ridge | GaussianNB (8 classes) | MiniBatchKMeans (8 centers) |
+|---:|---:|---:|---:|
+| 32 | 21,678 | 11,992 | 12,146 |
+| 512 | 5,175,873 | 178,978 | 88,895 |
+| 1,024 | 20,659,111 | 357,117 | 170,973 |
+
+Doubling the last width nearly quadrupled the Ridge file because it
+stores all pairwise feature products. Even the 512-feature model exceeds
+the 4 MiB forecast limit. The [ordinary CLI](README.md#train-from-csv)
+defaults to 64 MiB per file, over three times the largest measured save.
+The limit counts bytes, including UTF-8 names and trailing whitespace;
+it does not bound working memory. Change it with `--max-checkpoint-bytes`
+on each invocation. The writer stops at the limit and the reader checks
+for one extra byte before accepting a complete document. Only a model
+that passes read-back validation can replace an earlier fit.
+
+The command prints SHA-256 digests for matched comparisons. All nine
+sizes and digests agreed before and after adding the budget, using the
+same inputs and build settings. Float formatting and learned state can
+affect file sizes on other inputs or builds.
 
 ## A million rows of sparse preprocessing
 

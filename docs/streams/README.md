@@ -958,6 +958,10 @@ instead scores the grouped probabilities with scikit-learn and evaluates
 the centered expression for `D` row by row. See `brier_group` and
 `brier_within` in [Lean](../../proofs/Streaming.lean).
 
+For a gap in probability units, use `BinaryCalibration::mean_absolute_gap()`.
+It weights each `|m − f|` by the group's share of the answers.
+[Try pooling four rain forecasts into one bar →](online.md#can-a-perfect-average-hide-a-bad-forecast)
+
 On those same Oslo questions, the five groups give
 `0.225922 − 0.020224 + 0.009504 = 0.215202` for SGD. Keeping the
 original probabilities subtracts another 0.008094, giving **0.207108**.

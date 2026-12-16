@@ -69,6 +69,7 @@ const WIDTHS: [&str; 2] = ["parallel_fits", "parallel_predictions"];
 struct Case<'a> {
     workers: BTreeSet<(u64, usize)>,
     phases: BTreeMap<&'a str, BTreeMap<u64, Pair>>,
+    sizes: [Option<BTreeMap<&'a str, u64>>; 2],
     evidence: Option<Evidence<'a>>,
     changed: BTreeSet<&'a str>,
 }
@@ -86,6 +87,7 @@ impl<'a> Case<'a> {
             .as_object()
             .context("missing result")?;
         let mut evidence = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
         let mut measured = false;
         for (key, value) in result {
             if value.get("trials_ms").is_some() {
@@ -109,10 +111,24 @@ impl<'a> Case<'a> {
             } else if !matches!(key.as_str(), "round" | "build" | "job")
                 && !WIDTHS.contains(&key.as_str())
             {
+                if key.ends_with("_bytes") {
+                    let bytes = value.as_u64().with_context(|| format!("invalid {key}"))?;
+                    sizes.insert(key.as_str(), bytes);
+                }
                 evidence.insert(key.as_str(), value);
             }
         }
         ensure!(measured, "no timed phase for {job} in round {round}");
+        // Logical array sizes describe the job, not a sample of process RSS.
+        // Show exact integers only when they repeat within each build.
+        if let Some(previous) = &self.sizes[build] {
+            ensure!(
+                *previous == sizes,
+                "byte counts changed within a build for {job}"
+            );
+        } else {
+            self.sizes[build] = Some(sizes);
+        }
         if let Some(first) = &self.evidence {
             for key in ["inputs_sha256", "input_sha256", "indices_sha256"] {
                 ensure!(
@@ -199,7 +215,8 @@ fn summarize(report: &Value) -> Result<String> {
         &hashes[1][..12]
     );
     if let Some(threads) = report["threads"].as_u64() {
-        write!(text, " · {threads} Rayon threads")?;
+        let unit = if threads == 1 { "thread" } else { "threads" };
+        write!(text, " · {threads} Rayon {unit}")?;
     }
     if let Some(holdout) = report["holdout"].as_u64() {
         write!(text, " · {holdout} held-out rows")?;
@@ -218,6 +235,32 @@ fn summarize(report: &Value) -> Result<String> {
             "identical non-timing fields".to_owned()
         };
         writeln!(text, "{}. `{job}` — {check}", index + 1)?;
+    }
+    let mut sizes = String::new();
+    for (index, case) in cases.values().enumerate() {
+        let [Some(before), Some(after)] = &case.sizes else {
+            bail!("missing build in case {}", index + 1);
+        };
+        ensure!(
+            before.keys().eq(after.keys()),
+            "unmatched byte fields in case {}",
+            index + 1
+        );
+        for (name, &a) in before {
+            let b = after[name];
+            let change = i128::from(b) - i128::from(a);
+            writeln!(
+                sizes,
+                "| {} | `{name}` | {a} | {b} | {change:+} |",
+                index + 1
+            )?;
+        }
+    }
+    if !sizes.is_empty() {
+        write!(
+            text,
+            "\n### Logical bytes (not RSS)\n\n| Case | Field | Baseline | Current | Change |\n|---:|---|---:|---:|---:|\n{sizes}"
+        )?;
     }
     writeln!(
         text,
@@ -306,6 +349,23 @@ mod tests {
         assert!(table.contains("5.0000 | 5.0000 | +0.0000 | 0 / 3 / 0"));
         data["runs"][1]["result"]["outcome"]["score"] = json!(0.6);
         assert!(summarize(&data)?.contains("**changed**: outcome"));
+        Ok(())
+    }
+
+    #[test]
+    fn exact_payloads_follow_the_build_even_when_worker_order_reverses() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            let bytes = if run["build"] == "baseline" {
+                67_897_344
+            } else {
+                0
+            };
+            run["result"]["retained_bytes"] = json!(bytes);
+        }
+        assert!(summarize(&data)?.contains("`retained_bytes` | 67897344 | 0 | -67897344"));
+        data["runs"][2]["result"]["retained_bytes"] = json!(1);
+        assert!(summarize(&data).is_err());
         Ok(())
     }
 
