@@ -50,6 +50,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
   `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
   and `IterativeImputer` keep their fitted transforms.
+- `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
+  class order. `OrdinalEncoder` remembers which columns saw a missing
+  value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
@@ -84,6 +87,33 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## What does an empty indicator block mean?
+
+Two shops both show one column for **coffee** and one for **tea**.
+The first also sells **cocoa** but drops its first category to save a
+column. The second has never sold cocoa. Both ignore unknown drinks.
+
+| Drink | Both shops encode | First shop decodes | Second shop decodes |
+|---|---|---|---|
+| coffee | `[1, 0]` | coffee | coffee |
+| tea | `[0, 1]` | tea | tea |
+| water | `[0, 0]` | cocoa | `None` |
+
+Water has no column. Once the first shop has dropped cocoa, there's
+no way to tell those two drinks apart from their indicators. Saving
+just the visible column names would lose the rule for decoding zeros.
+The model saves the full vocabulary and drop policy. On reload, it
+rebuilds each block's position. Try the [Rust example](../tests/encoding.rs)
+with `cargo test --locked --features serde --test encoding identical_one_hot`.
+The [Lean proof](../proofs/Baselines.lean) `one_hot_zero_gap` works
+for any list of retained labels.
+
+An ordinal column also needs its own vocabulary. If a training NaN
+occurred only in the first column, a pair of NaNs in a new row can
+encode as `[-2, -1]`: one learned missing value and one unknown.
+`cargo xtask reference ordinal_reference` checks the restored codes
+and sparse one-hot columns against scikit-learn on 4,097 held-out rows.
 
 ## What does a scale of one mean?
 

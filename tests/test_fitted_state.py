@@ -141,6 +141,170 @@ def test_saved_missing_indicator_rejects_a_new_missing_column(restore):
         flags.transform([[np.nan, 4.]])
 
 
+def test_saved_labels_keep_adjacent_unsigned_ids_and_empty_vocabularies(restore):
+    top = 2**64 - 1
+    ids = np.array([top, 2**63, top - 1, top], dtype=np.uint64)
+    original = rust.LabelEncoder().fit(ids)
+    resumed = restore(original)
+    assert resumed._model is not original._model
+    assert resumed.classes_.dtype == ids.dtype
+    assert_array_equal(resumed.transform(ids), [2, 0, 1, 2])
+    assert_array_equal(resumed.inverse_transform([1, 2]), ids[[2, 0]])
+    with pytest.raises(ValueError):
+        resumed.transform([top - 2])
+    empty = restore(rust.LabelEncoder().fit(ids[:0]))
+    assert empty.transform([]).size == 0
+    with pytest.raises(ValueError):
+        empty.inverse_transform([0])
+
+
+def test_saved_label_indicators_keep_threshold_and_order(restore):
+    model = rust.LabelBinarizer(neg_label=-4, pos_label=2).fit(["β", "α"])
+    model.set_params(neg_label=0, pos_label=1)
+    resumed = restore(model)
+    assert_array_equal(resumed.transform(["β", "α", "new"]), [[2], [-4], [-4]])
+    assert_array_equal(resumed.inverse_transform([-1., 0.]), ["α", "β"])
+    sparse = restore(rust.LabelBinarizer(sparse_output=True).fit(["b", "c", "a"]))
+    scores = csr_matrix([[-1., 0., 0.], [0., 0., 1.]])
+    assert_array_equal(sparse.inverse_transform(scores), ["b", "c"])
+
+
+def test_saved_multilabel_vocabulary_keeps_sparse_columns(restore):
+    original = rust.MultiLabelBinarizer(sparse_output=True).fit([["c", "a"], [], ["b"]])
+    resumed = restore(original)
+    result = resumed.transform([["b", "b", "z"], [], ["c", "a"]])
+    assert result.format == "csr" and result.shape == (3, 3)
+    assert_array_equal(result.indices, [1, 0, 2])
+    assert resumed.inverse_transform(result) == [("b",), (), ("a", "c")]
+
+
+def test_saved_label_columns_keep_integer_ids_next_to_floats(restore):
+    low, high = float(2**53), 2**53 + 1
+    labels = [high, low, -1]
+    for estimator in (rust.LabelEncoder, rust.LabelBinarizer):
+        saved = restore(estimator().fit(iter(labels)))
+        assert saved.classes_.tolist() == [-1, low, high]
+        assert saved.inverse_transform(saved.transform(labels)).tolist() == labels
+    multi = restore(rust.MultiLabelBinarizer().fit([[high, low], [-1]]))
+    assert multi.classes_.tolist() == [-1, low, high]
+    assert multi.inverse_transform(multi.transform([[high], [low]])) == [(high,), (low,)]
+
+
+def test_saved_object_categories_keep_raw_bytes_and_booleans(restore):
+    rows = np.array([[True, b"\x00x"], [False, b"\xff"]], dtype=object)
+    for estimator in (rust.OrdinalEncoder, rust.OneHotEncoder):
+        model = restore(estimator().fit(rows))
+        result = model.inverse_transform(model.transform(rows[::-1]))
+        assert_array_equal(result, rows[::-1])
+        assert result[0, 0] is False and result[1, 0] is True
+        assert model.categories_[1].tolist() == [b"\x00x", b"\xff"]
+
+
+@pytest.mark.parametrize("drop", [None, "if_binary", "first"])
+def test_saved_one_hot_knows_what_an_empty_block_means(restore, drop):
+    train = [["red", "x", 5], ["blue", "y", 5], ["blue", "z", 5]]
+    model = rust.OneHotEncoder(drop=drop, handle_unknown="ignore").fit(train)
+    query = [["red", "x", 5], ["green", "new", 7]]
+    model.set_params(drop=None, handle_unknown="error")
+    resumed = restore(model)
+    matrix = resumed.transform(query)
+    assert matrix.format == "csr" and matrix.shape == (2, {None: 6, "if_binary": 5, "first": 3}[drop])
+    assert_array_equal(matrix.toarray(), model.transform(query).toarray())
+    unknown = ["blue" if drop else None, "x" if drop == "first" else None,
+               5 if drop == "first" else None]
+    assert resumed.inverse_transform(matrix).tolist() == [query[0], unknown]
+    assert_array_equal(restore(resumed).set_params(sparse_output=False).transform(query), matrix.toarray())
+
+
+def test_saved_ordinal_missing_is_local_even_on_all_missing_columns(restore):
+    train = np.array([[np.nan, 2., 9.], [np.nan, 1., np.nan]])
+    model = rust.OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(train)
+    resumed = restore(model)
+    q = np.array([[np.nan, np.nan, np.nan], [4., 2., 9.]])
+    codes = resumed.transform(q)
+    assert_array_equal(codes, [[np.nan, -1., np.nan], [-1., 1., 0.]])
+    decoded = resumed.inverse_transform(codes)
+    assert np.isnan(decoded[0, 0]) and decoded[0, 1] is None and np.isnan(decoded[0, 2])
+    assert decoded[1].tolist() == [None, 2., 9.]
+    with pytest.raises(ValueError):
+        restore(rust.OrdinalEncoder().fit(train)).transform(q)
+
+
+def test_saved_object_vocabulary_separates_none_nan_and_large_ids(restore):
+    rows = [[None, 2**53 + 1], ["café", float(2**53)], [np.nan, 2**63]]
+    model = rust.OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1,
+                                encoded_missing_value=-2).fit(rows)
+    resumed = restore(model)
+    codes = resumed.transform(rows + [["new", 2**63 + 1]])
+    assert_array_equal(codes, [[1, 1], [0, 0], [-2, 2], [-1, -1]])
+    decoded = resumed.inverse_transform(codes).tolist()
+    assert decoded[:2] == rows[:2] and np.isnan(decoded[2][0])
+    assert decoded[2][1] == 2**63 and decoded[3] == [None, None]
+
+
+def test_saved_ordinal_uses_the_fitted_lookup_table_not_the_public_copy(restore):
+    train = np.array([[2.**63, 0., np.nan], [np.nan, 1., np.nan]])
+    model = rust.OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(train)
+    model.set_params(unknown_value=8, encoded_missing_value=9)
+    model.categories_[0][0] = 3.
+    saved = restore(model)
+    query = [[2**63 + 1, np.nan, np.nan], [2**63, 1, 0], [np.nan, 0, None]]
+    codes = saved.transform(query)
+    assert_array_equal(codes, [[-1, -1, np.nan], [0, 1, -1], [np.nan, 0, -1]])
+    decoded = saved.inverse_transform(codes)
+    assert decoded[0, 0] is None and np.isnan(decoded[0, 2])
+    assert decoded[1, 0] == 2**63 and np.isnan(decoded[2, 0])
+    assert saved.categories_[0][0] == 3.
+
+
+@pytest.mark.parametrize("sparse", [True, False])
+def test_saved_encoder_is_shared_in_the_pipeline_but_isolated_from_refit(restore, sparse):
+    train = [["é", 2**64 - 1, None], ["a", 2**64 - 2, None], ["é", 0, np.nan]]
+    encoder = rust.OneHotEncoder(drop="if_binary", handle_unknown="ignore", sparse_output=sparse)
+    encoder.fit(train)
+    pipeline = rust.Pipeline([
+        ("encode", rust.FrozenEstimator(encoder)),
+        ("select", rust.VarianceThreshold()),
+        ("scale", "passthrough" if sparse else rust.MaxAbsScaler()),
+        ("line", rust.Ridge()),
+    ]).fit(train, [1., -1., 2.])
+    query = [["unknown", 0, None], ["é", 2**64 - 2, np.nan]]
+    expected = pipeline.predict(query)
+    native, saved, resumed = restore((encoder._model, encoder, pipeline))
+    assert resumed.named_steps["encode"].estimator is saved and saved is not encoder
+    assert native is saved._model and native is not encoder._model
+    encoder.fit([["other"]])
+    assert saved.categories_[1].tolist() == [0, 2**64 - 2, 2**64 - 1]
+    actual = saved.transform(query)
+    assert_array_equal(actual.toarray() if sparse else actual, [[0, 1, 0, 0, 0], [1, 0, 1, 0, 1]])
+    assert_array_equal(resumed.predict(query), expected)
+
+
+def test_native_vocabulary_rejects_noncanonical_keys_and_invalid_codes():
+    # CBOR array of tagged keys. Equal numbers with different tags would
+    # make the inverse of a successful lookup ambiguous.
+    native = rust._native
+    one = b"\xa1cInt\x01"
+    float_one = b"\xa1eFloat\xf9\x3c\x00"
+    good = b"\x81" + one
+    assert native._restore_fitted(1, native.LabelEnc, good).classes() == [1]
+    for bad in [b"\x82" + one + float_one, b"\x81\xa1eUpper\x01", b"\x81\xa1eFloat\xf9\x7e\x00"]:
+        with pytest.raises(ValueError):
+            native._restore_fitted(1, native.LabelEnc, bad)
+
+    # Numeric ordinal column [1.0, NaN], no unknown code, missing=-2.
+    prefix = b"\xa1gNumeric\x83\x81\x82"
+    first, nan = b"\xf9\x3c\x00", b"\xf9\x7e\x00"
+    codes = b"\xf6\xf9\xc0\x00"
+    record = prefix + first + nan + codes
+    assert native._restore_fitted(1, native.OrdinalEnc, record).has_missing()
+    for bad in [prefix + nan + first + codes, prefix + first + first + codes,
+                prefix + b"\xf9\x7c\x00" + nan + codes, record[:-2] + b"\x00\x00",
+                record[:-4] + b"\xf9\x00\x00" + codes[1:]]:
+        with pytest.raises(ValueError):
+            native._restore_fitted(1, native.OrdinalEnc, bad)
+
+
 @pytest.mark.parametrize("keep", [False, True])
 def test_saved_neighbors_keep_donors_and_fallback_means(restore, keep):
     train = [[1., 2., np.nan], [1., 4., np.nan], [2., 12., np.nan]]
