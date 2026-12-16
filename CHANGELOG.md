@@ -1,0 +1,66 @@
+# Release notes
+
+Each version covers the Rust library, `cargo ml` and the optional Python
+bindings. **Unreleased** collects changes on `main` since the last tag.
+[Published versions](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+· [How to add a note](CONTRIBUTING.md#release-notes)
+
+## Unreleased
+
+## 0.1.0 — 2026-12-16
+
+This first source release gives learners a fixed starting point for
+repeating an experiment. Try the [interactive playbook](https://dmoliveira.github.io/scikit-learn-in-rust/),
+then run `cargo run --locked --release --example stream` from the `v0.1.0`
+checkout. If you used an earlier development snapshot, check the new
+checkpoint limit and the `full` import migration below.
+
+### Added
+
+- Explore 106 lessons, 14 animated Rust notebooks and 71 interactive 3D
+  models. The [evidence dashboard](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/)
+  shows which examples have independent checks.
+- Train, score and update models from CSV with `cargo ml`. The traffic
+  exercise scores each forecast before using the answer for training.
+- Compare rolling and expanding training windows with `walk_forward`.
+  Measure the gap between predicted probabilities and observed frequencies
+  with `BinaryCalibration::mean_absolute_gap()`.
+- Run `cargo xtask profile-hdbscan` to compare clustering time, memory,
+  noise and memberships on the same generated points.
+
+### Changed
+
+- Python trees, forests and K-means default to `random_state=None`.
+  Pass an integer such as `0` to repeat a fit.
+- The CLI limits each model checkpoint to 64 MiB. For larger files, pass
+  `--max-checkpoint-bytes 134217728` on each command to allow 128 MiB.
+- `PolynomialFeatures` now builds its exponent table when you read
+  `powers_`. Fitting wide sparse inputs uses less memory; repeated reads
+  can take longer.
+
+### Removed
+
+- The `full` feature no longer brings conflicting FerroLearn names into
+  native modules. To keep the older tree implementation, use
+  `tree::backend::DecisionTreeClassifier`. See the
+  [import migration table](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.1.0/docs/coverage.md#migrating-a-full-import).
+
+### Fixed
+
+- `LabelEncoder` and `LabelBinarizer` accept one-shot iterators and keep
+  distinct unsigned integer IDs above `2**63` separate.
+- A rejected chain refit leaves the previous model usable. Cross-validation
+  also preserves earlier splits when a generator reuses its index buffers.
+- Tied search scores share a rank, and `OneVsRestClassifier` picks the
+  first maximum when decision scores tie.
+- `r2_score` avoids a false perfect score on large batches with `float16`
+  predictions and `float64` targets. Thanks to
+  [Kadafimuamar](https://github.com/Kadafimuamar) for the tie fixes and
+  mixed-precision regression case.
+
+### Known limits
+
+The project is experimental. All 207 estimator paths in the scikit-learn
+1.10.0 inventory compile in Rust, but supported options and numerical
+results vary. Equal-weight HDBSCAN edges can change which points count as
+noise. See the [matched comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.1.0/BENCHMARKS.md#when-does-hdbscan-disagree).

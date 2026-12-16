@@ -1,6 +1,6 @@
 [package]
 name = "scikit-learn-in-rust"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "MIT"
 description = "An experimental Rust project for learning machine learning algorithms through scikit-learn examples, streaming statistics and interactive lessons"
@@ -16,6 +16,9 @@ name = "sklearn_rust"
 members = ["benchmarks", "bindings", "cli", "notebooks", "tools"]
 default-members = ["."]
 resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
 
 [[example]]
 name = "workflow"

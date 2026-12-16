@@ -19,6 +19,9 @@ This project is developed collaboratively, with assistance from AI tools.
 It is intended for scientific learning, education, and experimentation.
 APIs and numerical behavior are still evolving.
 
+[Release notes](CHANGELOG.md) ·
+[Published versions and source downloads](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+
 **Everyone is welcome to [contribute](CONTRIBUTING.md).** Whether you’re
 learning Rust, studying machine learning, improving documentation, or
 exploring new algorithms, there’s room for you here. 🦀
@@ -154,7 +157,8 @@ cargo run --release --locked --example stream
 ```
 
 In a Rust project, run `cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust`.
-The library imports as `sklearn_rust`.
+The library imports as `sklearn_rust`. To repeat a published experiment,
+add `--tag v0.1.0` or choose another [release tag](https://github.com/dmoliveira/scikit-learn-in-rust/releases).
 
 ```rust
 use sklearn_rust::{array, linear_model::RidgeStats};

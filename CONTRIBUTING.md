@@ -11,6 +11,50 @@ and leave a short note about what you’re trying so others can coordinate.
 For an experiment, name the question, the baseline and what would count
 as an improvement before running the comparison.
 
+## Release notes
+
+**Contributors:** If users will notice your change, add one short bullet
+under [Unreleased](CHANGELOG.md#unreleased) in the same PR. Name the
+command, lesson or estimator, explain what people can do now and link the
+issue or example. Leave the version and date to the maintainer. For an
+internal refactor, test or typo, a brief reason in the PR is enough.
+
+Use the first heading that fits. Add it as a `###` heading if missing.
+
+| Heading | What to tell readers |
+|---|---|
+| Added | What they can try and where to start. |
+| Changed | What behaved differently before, including defaults and performance tradeoffs. |
+| Deprecated | What to use instead and when support will end, if known. |
+| Removed | What stopped working and how to migrate. |
+| Fixed | Which input triggered the problem and what now happens. |
+| Security | Who is affected, the fixed version and any action needed. |
+| Known limits | Which inputs or settings still differ from the reference. |
+
+Example under **Fixed**: “`LabelEncoder` now accepts a generator without
+losing its labels on a second pass ([#256](https://github.com/dmoliveira/scikit-learn-in-rust/issues/256)).”
+Use full links so they also work on GitHub Releases. For a numerical change,
+link the comparison and say when results can still differ.
+
+### Publishing a version
+
+1. Group related changes. During `0.x`, bump the patch for compatible fixes
+   and optimizations, or the minor for new features or breaking changes.
+   Flag breaking changes in the opening paragraph and give a migration.
+2. Move the bullets below a new `## X.Y.Z — YYYY-MM-DD` heading, newest
+   first. Keep `## Unreleased` empty above it. Start with who benefits and
+   one way to try it. Omit empty categories and credit contributors.
+3. Set `workspace.package.version` in the root [Cargo.toml](Cargo.toml).
+   All six crates inherit it, and Maturin reads the bindings version for
+   the wheel. Run `cargo check -p xtask` to refresh `Cargo.lock`, then
+   `cargo ml --version` and `cargo xtask release-notes`. Review the notes
+   in `target/release-notes-vX.Y.Z.md` and include the lockfile in the PR.
+4. After the merged `main` commit passes Test and deploys the playbook,
+   regenerate the notes from that exact checkout. Tag that commit `vX.Y.Z`
+   and publish a [GitHub release](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+   using the generated file. Check that the tag and tested commit match.
+   Correct a published version with a new release rather than moving its tag.
+
 ## Local checks
 
 Use stable Rust and system OpenBLAS for `full`. All project commands are
