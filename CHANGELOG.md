@@ -7,35 +7,52 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-16
+
+You can now pause a training stream, save the fitted model and give it
+the next batch after a restart. Try the [three-point Ridge example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.3.0/docs/fitted-state.md):
+two lines that make the same prediction today learn different things
+from the same new observation.
+
 ### Added
 
-- Save fitted Python `Ridge`, `StandardScaler` and `GaussianNB` models
-  with `pickle` or `joblib` and continue training after reload. Several
-  linear models also support `deepcopy` and saved predictions. See the
-  [supported models and restart example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md).
-- Resume Python SGD, `Perceptron` and `MiniBatchKMeans` after saving.
-  `KMeans` and `BisectingKMeans` also keep their
-  [predictions and distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-save-the-intermediate-centers).
-  Rust's `serde` feature now checks `SgdOutlierFit`, `Clusters` and
-  `BisectingClusters` on load.
-- Save and resume `BernoulliNB`, `MultinomialNB`, `ComplementNB` and
-  `CategoricalNB` in Python, or `DiscreteModel` and `CategoricalModel`
-  with Rust's `serde` feature. Even [unused category codes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-unused-category-matter)
+- Python `pickle` and `joblib` can save fitted `Ridge`, `StandardScaler`,
+  `GaussianNB`, `SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM`,
+  `Perceptron` and `MiniBatchKMeans`. Incremental fits keep the state
+  needed by the next update.
+- `BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB`
+  resume from counts. Even [unused category codes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.3.0/docs/fitted-state.md#does-an-unused-category-matter)
   can affect the next prediction.
+- Restore fitted linear and logistic models for prediction. `KMeans`
+  and `BisectingKMeans` preserve their [routes and distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.3.0/docs/fitted-state.md#why-save-the-intermediate-centers).
+  A fitted pipeline or search can be saved when every component supports it.
+- Rust's `serde` feature checks dimensions and fitted state when
+  loading `MultiLinearModel`, `RidgeDecision`, `LogisticModel`,
+  `SgdOutlierFit`, `Clusters`, `BisectingClusters`, `DiscreteModel`
+  and `CategoricalModel`.
 
 ### Changed
 
-- `copy.deepcopy` now copies supported fitted Rust models directly. All
-  [18 Ridge copies](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
-  were faster in both runs.
+- `copy.deepcopy` copies supported Rust models directly. It beat saving
+  and restoring in all [18 Ridge comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.3.0/BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
+  in each of two runs. At 1,024 features the second run measured
+  22.39 → 0.22 ms per copy.
 
 ### Fixed
 
 - Extension benchmarks now hash and install libraries in 64 KiB chunks.
-  With this change, the [wide pickle control](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-importing-a-library-change-the-memory-result)
+  With this change, the [wide pickle control](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.3.0/BENCHMARKS.md#can-importing-a-library-change-the-memory-result)
   had three higher and three lower memory peaks. The narrow loads still
   used more extra memory. `cargo xtask profile-summary` shows starting
   RSS, and `fitted_copy --split-pickle` measures saves and loads separately.
+
+### Known limits
+
+Use the same package version to save and restore. For incremental Ridge,
+start with `partial_fit` on dense, unweighted, single-target data.
+Keep `fit_intercept=True` and use a finite, positive `alpha`.
+Other model families are still being added. Thanks to @wevonosky for
+the examples in [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161).
 
 ## 0.2.0 — 2026-12-16
 
