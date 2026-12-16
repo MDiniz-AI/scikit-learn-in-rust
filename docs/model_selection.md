@@ -139,6 +139,15 @@ not to the underlying estimator. Stacking still needs exactly one
 validation prediction per row; cross-fitted target encoding also
 requires complementary training sets.
 
+**When does a fold become fixed?** A splitter can fill the same two work
+arrays on each iteration. We snapshot both sides before requesting the
+next pair. Otherwise two complementary folds could silently become two
+copies of the last one. In the [six-row Ridge example](../tests/test_native_cv.py),
+that changes the selected penalty from `10` to `0.1`. Scikit-learn 1.10.0
+also retains the reused buffers in its search wrapper, so the comparison
+passes it independent copies. Python keeps masks as masks and preserves
+integer index widths; native estimators copy into their Rust split plan.
+
 Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../tests/test_native_cv.py)
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.

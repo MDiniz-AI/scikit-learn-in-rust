@@ -4,7 +4,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import covariance, linear_model as lm
-from sklearn.model_selection import GroupKFold, KFold, TimeSeriesSplit
+from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, TimeSeriesSplit
 
 import sklearn_rust as rust
 
@@ -173,3 +173,99 @@ def test_group_routing_for_search_stacking_and_encoding(data):
     assert_allclose(fit, expected)
     with pytest.raises(ValueError, match="group"):
         rust.RidgeCV(cv=GroupKFold(3)).fit(x, y, groups=groups[:-1])
+
+
+def _reuse_folds(masks=False):
+    train, test = np.zeros((2, 6 if masks else 3), dtype=bool if masks else np.intp)
+    for start in (0, 3):
+        if masks:
+            train[:] = np.arange(6) // 3 == start // 3
+            test[:] = ~train
+        else:
+            train[:] = np.arange(3) + start
+            test[:] = np.arange(3) + 3 - start
+        yield train, test
+
+
+@pytest.mark.parametrize("masks", [False, True])
+@pytest.mark.parametrize("randomized", [False, True])
+def test_search_owns_each_fold_before_resuming_the_splitter(masks, randomized):
+    x = np.arange(6.)[:, None]
+    y = np.array([0., 1., 3., 2., 4., 3.])
+    groups = np.arange(6) // 3
+    grid = {"alpha": [.1, 1., 10.]}
+    query = [[-1.], [6.]]
+    explicit = [(a.copy(), b.copy()) for a, b in _reuse_folds(masks)]
+    # The pinned search also aliases the generator, so give it independent rows.
+    expected = GridSearchCV(lm.Ridge(), grid, cv=explicit).fit(x, y)
+    assert expected.best_params_ == {"alpha": 10.}
+    assert expected.best_score_ == pytest.approx(-1.12946, abs=5e-6)
+
+    class Splitter:
+        calls = 0
+
+        def split(self, X, target, *, groups):
+            self.calls += 1
+            assert X is x and target is y
+            assert_array_equal(groups, [0, 0, 0, 1, 1, 1])
+            return _reuse_folds(masks)
+
+    splitter = Splitter()
+    for cv in (explicit, _reuse_folds(masks), splitter):
+        if randomized:
+            search = rust.RandomizedSearchCV(rust.Ridge(), grid, cv=cv, n_iter=3, random_state=0)
+        else:
+            search = rust.GridSearchCV(rust.Ridge(), grid, cv=cv)
+        search.fit(x, y, groups=groups if cv is splitter else None)
+        assert search.best_params_ == expected.best_params_
+        order = [grid["alpha"].index(p["alpha"]) for p in search.cv_results_["params"]]
+        assert_allclose(search.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"][order])
+        assert_allclose(search.predict(query), expected.predict(query), atol=1e-13)
+    assert splitter.calls == 1
+
+
+def test_search_keeps_strided_row_order_and_omitted_rows():
+    seen = []
+
+    class Trace(rust.Ridge):
+        def fit(self, x, y):
+            seen.append(x[:, 0].tolist())
+            return super().fit(x, y)
+
+        def score(self, x, y):
+            seen.append(x[:, 0].tolist())
+            return super().score(x, y)
+
+    def gaps():
+        indices = np.empty((2, 3), dtype=np.int32)
+        for start in (0, 1):
+            indices[:] = np.arange(6).reshape(2, 3) + start
+            yield indices[0, ::-1], indices[1, :0:-1]
+        indices.fill(0)  # Even the last pair must be owned before exhaustion.
+
+    x = np.arange(8.)[:, None]
+    rust.GridSearchCV(Trace(), {"alpha": [1.]}, cv=gaps(), refit=False).fit(x, x[:, 0])
+    assert seen == [[2, 1, 0], [5, 4], [3, 2, 1], [6, 5]]
+
+
+@pytest.mark.parametrize("masks", [False, True])
+def test_cross_fitted_target_means_use_the_original_partition(masks):
+    x = np.array([["a"], ["b"], ["a"]] * 2)
+    y = np.array([1., 2., 3., 7., 8., 9.])
+    model = rust.TargetEncoder(cv=_reuse_folds(masks), target_type="continuous", smooth=0.)
+    assert_allclose(model.fit_transform(x, y)[:, 0], [8., 8., 8., 2., 2., 2.])
+    assert_allclose(model.transform([["a"], ["b"]])[:, 0], [5., 5.])
+
+
+@pytest.mark.parametrize("bad", [
+    [], [None], [([1],)], [(0, 1, 2)], [([], [2])], [([0], [])],
+    [([0], [True])], [([0], [False] * 6)], [([1.5], [2])], [([-1], [2])], [([0], [6])],
+])
+def test_search_rejects_invalid_external_folds_before_fitting(bad):
+    class NeverFit(rust.Ridge):
+        def fit(self, x, y):
+            pytest.fail("invalid folds must be rejected before any training")
+
+    with pytest.raises(ValueError):
+        rust.GridSearchCV(NeverFit(), {"alpha": [1.]}, cv=iter(bad), refit=False).fit(
+            np.arange(6.)[:, None], np.arange(6.))
