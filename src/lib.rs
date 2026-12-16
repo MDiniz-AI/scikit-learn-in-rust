@@ -44,6 +44,8 @@ mod lbfgs;
 pub mod linear_model;
 mod logit;
 pub mod manifold;
+#[cfg(feature = "serde")]
+mod matrix_state;
 pub mod metrics;
 pub mod mixture;
 pub mod model_selection;
