@@ -36,6 +36,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   when the input provides a length. Python reads the same fitted records
   directly from a byte slice. In the [repeated-load study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-new-ridge-reader-save),
   wide Ridge loads took less time and memory. Narrow peaks varied.
+- Fitted neighbor searches and Ridge now plan the initial buffer for
+  larger matrices from the saved length. In [matched neighbor reloads](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#what-does-one-extra-training-row-cost),
+  all 24 pairs at 64 features used less peak memory and loaded faster.
+  At 4 features, 8 of 12 pairs loaded more slowly.
 
 ### Fixed
 

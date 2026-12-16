@@ -115,9 +115,15 @@ different visit order preserves rank when the same distance and row ID
 pairs are considered. The [restart tests](../tests/test_neighbor_state.py)
 also return a fitted index from a separate worker.
 
+How much memory does one more row need? With 64 features per row,
+16,384 rows fill 8 MiB. Adding 512 bytes can force a full buffer to
+grow. The [reload experiment](../BENCHMARKS.md#what-does-one-extra-training-row-cost)
+shows why starting with **less** space can help when the next allocation
+doubles the capacity.
+
 Run `cargo test --locked --features serde --test neighbor_state` to
-try duplicate rows and malformed records. `cargo xtask reference
-neighbor_restart_reference` compares restored 3- and 33-feature searches
+try duplicate rows and malformed records.
+`cargo xtask reference neighbor_restart_reference` compares restored 3- and 33-feature searches
 with scikit-learn's brute-force results.
 
 ## What does an empty indicator block mean?
