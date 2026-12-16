@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
+  after a label delay. Trace each forecast to its fold and row, check
+  group balance and score one-vs-rest `ClassificationStats::specificity`.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
