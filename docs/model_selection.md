@@ -159,13 +159,25 @@ values still occupy distinct positions. For example, `[1, 1, 10]` gives
 `1` two chances on the first draw.
 
 Rust's `sample_parameter_indices` and both `RandomizedSearchCV` paths use
-the same seeded sampler for finite grids. Pass an integer seed to compare
-draws with scikit-learn. Python sorts parameter names and decodes only
-the selected positions: with `alpha` first and `fit_intercept` last,
+the same native sampler for finite grids with an integer seed. Python
+sorts parameter names and decodes only the selected positions: with
+`alpha` first and `fit_intercept` last,
 position 3 selects the second penalty and second intercept choice.
-For small budgets the sampler tracks the positions already drawn instead
-of shuffling the whole grid. If any Python parameter supplies `rvs`, the
-search draws with replacement and spends the full budget.
+For small budgets the sampler tracks positions already drawn instead
+of shuffling the whole grid.
+
+**What happens to the next random draw?** Give Python a shared
+`RandomState` and search all six positions. They come back in grid
+order, so even one seed draw would advance the stream too far. With a
+budget of two, the sampler shuffles six positions and takes the first
+two. Refit the search with the same `RandomState` and the shuffle
+continues from there. An integer seed restarts it instead.
+
+If any parameter supplies `rvs`, the search samples with replacement
+and spends its full budget. Each draw chooses a dictionary and visits
+its keys in sorted order. A distribution can use several random numbers,
+so it receives the same stream as the next parameter. The [comparison](../tests/test_search_stream.py)
+checks both candidate order and the next Gaussian and integer draws.
 
 ## When does a shorter history help?
 

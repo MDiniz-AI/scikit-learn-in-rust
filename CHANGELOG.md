@@ -28,6 +28,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Both searches warn and select the first candidate when every mean
   score is NaN. Empty grids fail before training
   ([#299](https://github.com/dmoliveira/scikit-learn-in-rust/issues/299)).
+- Python `RandomizedSearchCV` now advances a shared NumPy stream by
+  the actual draws and passes it to distributions in sorted key order.
+  Searches using `rvs` may select different candidates with the same
+  seed ([#301](https://github.com/dmoliveira/scikit-learn-in-rust/issues/301)).
 
 ## 0.1.1 — 2026-12-16
 
