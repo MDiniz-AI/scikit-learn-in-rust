@@ -52,11 +52,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
 - Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
-  entry per tree per row. Pass `sparse_output=False` for the previous
-  dense NumPy result. Input is still dense.
+  entry per tree per row. Pass `sparse_output=False` **before fitting** for
+  the previous dense NumPy result. Input is still dense. For the number
+  of leaf columns use `n_features_out_` instead of `n_outputs_`, which
+  counts forest responses and is 1.
 
 ### Fixed
 
+- Python `RandomTreesEmbedding` accepts a fractional `min_samples_split`,
+  rounded up against the training size. Changing `sparse_output` takes
+  effect on the next successful fit
+  ([#375](https://github.com/dmoliveira/scikit-learn-in-rust/issues/375)).
 - Python `ColumnTransformer` now fits an estimator passed as `remainder`
   instead of silently dropping unselected columns. Empty selections are skipped
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
