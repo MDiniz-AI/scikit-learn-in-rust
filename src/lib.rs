@@ -53,6 +53,8 @@ pub mod multioutput;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod neural_network;
+#[cfg(feature = "serde")]
+mod nullable;
 mod parallel;
 mod patience;
 pub mod pipeline;

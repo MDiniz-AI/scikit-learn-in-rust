@@ -16,8 +16,22 @@ use sklearn_rust::{
     naive_bayes::{BernoulliNB, CategoricalNB, ComplementNB, DiscreteOptions, MultinomialNB},
 };
 
+#[path = "continuation_reference/numeric.rs"]
+mod numeric;
 #[path = "continuation_reference/unsupervised.rs"]
 mod unsupervised;
+
+#[test]
+#[ignore = "requires pinned scikit-learn"]
+fn saved_numeric_steps_keep_training_columns_and_units() -> PyResult<()> {
+    reference(numeric::pipeline)
+}
+
+#[test]
+#[ignore = "requires pinned scikit-learn"]
+fn extrema_change_after_reloading_a_constant_feature() -> PyResult<()> {
+    reference(numeric::extrema)
+}
 
 #[test]
 #[ignore = "requires pinned scikit-learn"]

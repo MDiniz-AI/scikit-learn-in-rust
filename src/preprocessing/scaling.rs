@@ -1,14 +1,20 @@
 use super::quantile;
 use crate::{Matrix, Result, Vector, check};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 fn nonzero(span: f64) -> f64 {
     if span < 10. * f64::EPSILON { 1. } else { span }
 }
 
 /// Column extrema map training values to [0, 1]. Test values are not clipped.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MinMaxScaler {
     min: Vector,
     max: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
     scale: Vector,
 }
 
@@ -35,13 +41,17 @@ impl MinMaxScaler {
             lo.zip_mut_with(&row, |a, b| *a = a.min(*b));
             hi.zip_mut_with(&row, |a, b| *a = a.max(*b));
         }
-        let span = &hi - &lo;
-        if span.iter().any(|v| !v.is_finite()) {
+        *self = Self::from_extrema(lo, hi)?;
+        Ok(())
+    }
+
+    fn from_extrema(min: Vector, max: Vector) -> Result<Self> {
+        let mut scale = &max - &min;
+        if scale.iter().any(|&v| !v.is_finite() || v < 0.) {
             return Err("feature range overflow");
         }
-        self.scale = span.mapv(|v| 1. / nonzero(v));
-        (self.min, self.max) = (lo, hi);
-        Ok(())
+        scale.mapv_inplace(|v| 1. / nonzero(v));
+        Ok(Self { min, max, scale })
     }
 
     pub fn data_min(&self) -> &Vector {
@@ -64,6 +74,8 @@ impl MinMaxScaler {
 }
 
 /// Divide by each column's maximum absolute value without shifting zero.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MaxAbsScaler {
     max_abs: Vector,
 }
@@ -100,6 +112,8 @@ impl MaxAbsScaler {
 }
 
 /// Subtract the median, then divide by the empirical interquartile range.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RobustScaler {
     center: Vector,
     scale: Vector,

@@ -1,7 +1,7 @@
 use super::{
     X,
     features::{MissingInput, Storage, output},
-    invalid,
+    invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
@@ -21,10 +21,19 @@ fn strategy(name: &str) -> PyResult<Strategy> {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Impute(Imputation);
 #[pymethods]
 impl Impute {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, name: &str, keep_empty_features: bool) -> PyResult<Self> {
         let strategy = strategy(name)?;
@@ -51,11 +60,20 @@ impl Impute {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Chain(ChainedImputation);
 
 #[pymethods]
 impl Chain {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn fit<'py>(
         py: Python<'py>,
@@ -124,11 +142,20 @@ impl Chain {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct NeighborFill(NeighborImputation);
 
 #[pymethods]
 impl NeighborFill {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -156,11 +183,20 @@ impl NeighborFill {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Indicator(MissingIndicator);
 
 #[pymethods]
 impl Indicator {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, all: bool, strict: bool) -> PyResult<Self> {
         let x = x.as_array().to_owned();
@@ -180,10 +216,19 @@ impl Indicator {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Variance(VarianceMask);
 #[pymethods]
 impl Variance {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: &MissingInput, threshold: f64) -> PyResult<Self> {
         let rule = VarianceThreshold(threshold);
@@ -257,9 +302,11 @@ pub fn row_transform<'py>(
     Ok(x.into_pyarray(py))
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Scaler(Kind);
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Kind {
     Range(MinMaxScaler),
     MaxAbs(MaxAbsScaler),
@@ -268,6 +315,14 @@ enum Kind {
 
 #[pymethods]
 impl Scaler {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, kind: &str) -> PyResult<Self> {
         let x = x.as_array().to_owned();

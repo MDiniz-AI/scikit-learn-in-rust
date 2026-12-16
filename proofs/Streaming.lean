@@ -38,6 +38,18 @@ theorem ridge_resume_gap (w a b d : Int) (slope : 0 < w)
   have gap := Int.mul_pos (Int.mul_pos slope (Int.sub_pos_of_lt less)) added
   constructor <;> grind
 
+-- Two nonnegative columns start at zero. One was constant, so a scaler
+-- substituted the unit span u. The other really spanned u. Append a
+-- positive reading a < u: q / a now exceeds q / u for any positive q.
+theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
+    (reading : 0 < a) (inside : a < u) :
+    let span := fun hi : Int => if hi = 0 then u else hi
+    span 0 = span u ∧ q * span (max 0 a) < q * span (max u a) := by
+  have positive := Int.lt_trans reading inside
+  simp only [Int.max_eq_right (Int.le_of_lt reading), Int.max_eq_left (Int.le_of_lt inside),
+    if_pos rfl, if_neg (Int.ne_of_gt reading), if_neg (Int.ne_of_gt positive)]
+  exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
+
 -- For GaussianNB, append x to n earlier observations with sum s and
 -- sum of squares q. The centered sum of squares was (n*q-s*s)/n.
 -- Updating it adds n/(n+1) times the squared gap to the old mean.

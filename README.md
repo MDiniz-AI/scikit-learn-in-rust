@@ -255,8 +255,8 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 ### Save and resume training
 
 Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
-`GaussianNB`, `DiscreteModel`, `CategoricalModel`, `MiniBatchClusters`,
-`SgdRegressorFit`, `SgdClassifierFit`,
+`MinMaxScaler`, `MaxAbsScaler`, `GaussianNB`, `DiscreteModel`,
+`CategoricalModel`, `MiniBatchClusters`, `SgdRegressorFit`, `SgdClassifierFit`,
 `SgdOutlierFit`, `RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
 Each supports `partial_fit` after loading. [Online classification](docs/streams/online.md#7-what-survives-a-restart)
 preserves the class order and every binary solver’s learning clock.
@@ -264,6 +264,8 @@ preserves the class order and every binary solver’s learning clock.
 saves the last iterate separately from the prediction average.
 Mini-batch clustering saves the random generator and effective
 center weights so reassignment can resume with the same sequence of draws.
+See [why the scaler saves its extrema](docs/fitted-state.md#what-does-a-scale-of-one-mean)
+and which preprocessing steps can be saved with a model.
 For lossless JSON round trips enable
 `serde_json`’s `float_roundtrip` feature. [Round-trip checks](tests/checkpoints.rs)
 include resumed predictions and rejection of inconsistent shapes and counts.

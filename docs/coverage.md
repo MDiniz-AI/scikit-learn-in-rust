@@ -23,6 +23,12 @@ can resume from a checked fitted state, including the averaging counters.
 retain their [prediction routes and distances](fitted-state.md#why-save-the-intermediate-centers).
 `DiscreteModel` and `CategoricalModel` resume with the original counts
 and [reserved category widths](fitted-state.md#does-an-unused-category-matter).
+`MinMaxScaler` and `MaxAbsScaler` resume from [the training extrema](fitted-state.md#what-does-a-scale-of-one-mean).
+`Imputation`, `MissingIndicator`, `NeighborImputation`, `ChainedImputation`,
+`VarianceMask` and `RobustScaler` restore their fitted transforms.
+The [numeric reference checks](../benchmarks/tests/continuation_reference/numeric.rs)
+compare a reloaded three-step pipeline and both incremental scalers on
+independent rows with `cargo xtask reference continuation_reference`.
 The [ordered CSV commands](streams/checkpoints/) also save outstanding
 questions, their original predictions and the score summaries. The separate
 [versioned workflow](native-workflow.md) saves fitted mixed preprocessing
