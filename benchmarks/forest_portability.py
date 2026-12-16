@@ -1,5 +1,6 @@
 """Check tree structure and predictions on one byte-identical housing split."""
 import argparse
+from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import scipy
 import sklearn
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.tree import DecisionTreeRegressor
 from threadpoolctl import threadpool_limits
 
 from forest_gap import housing, rmse
@@ -26,6 +28,46 @@ def inputs():
 
 def digest(a, dtype):
     return sha256(np.asarray(a, dtype=dtype).tobytes()).hexdigest()
+
+
+def three_rows(x, y, q):
+    """Reduce the exchanged seed-42 tree 5, path RRRRLRLR, to two columns."""
+    ids = [4033, 4453, 8807]
+    features = x[ids, :2]
+    targets = y[ids]
+    weights = [3, 3, 2]
+
+    # For these three distinct feature values the candidate cuts move one
+    # row at a time. Compare two legal roundings of the weighted left sum.
+    def best(col, fused):
+        def add(acc, i):
+            product = weights[i] * Fraction(float(targets[i]))
+            if not fused:
+                product = Fraction(float(product))
+            return float(Fraction(acc) + product)
+
+        total = 0.
+        for i in range(3):
+            total = add(total, i)
+        left, mass = 0., 0
+        scores = []
+        for i in np.argsort(features[:, col])[:-1]:
+            left = add(left, i)
+            mass += weights[i]
+            right = total - left
+            scores.append(left * left / mass + right * right / (sum(weights) - mass))
+        return max(scores).hex()
+
+    stumps = []
+    for seed in [0, 2]:
+        tree = DecisionTreeRegressor(max_depth=1, random_state=seed)
+        tree.fit(features, targets, sample_weight=weights)
+        leaves = tree.apply(features)
+        np.testing.assert_array_equal(leaves == leaves[1], [False, True, False])
+        stumps.append(dict(seed=seed, feature=int(tree.tree_.feature[0]),
+                           prediction=float(tree.predict(q[1:2, :2])[0])))
+    return dict(separate=[best(i, False) for i in range(2)],
+                fused=[best(i, True) for i in range(2)], stumps=stumps)
 
 
 def record(output):
@@ -65,7 +107,7 @@ def record(output):
                 structure_sha256=structure.hexdigest(),
                 predictions_sha256=digest(guesses, "<f8"), rmse=rmse(guesses, truth),
             ))
-        result[name] = dict(targets_sha256=digest(response, "<f8"),
+        result[name] = dict(targets_sha256=digest(response, "<f8"), probe=three_rows(x, response, q),
                             max_change=float(abs(response - y).max()), trials=trials)
     for a, b in zip(result["original"]["trials"], result["rounded"]["trials"], strict=True):
         if a["draws_sha256"] != b["draws_sha256"]:
