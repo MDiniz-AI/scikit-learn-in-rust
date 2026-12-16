@@ -48,7 +48,11 @@ class LinearRegression(_Linear):
 
 
 class HuberRegressor(_Linear):
-    """Huber regression with an estimated noise scale and bounded residual influence."""
+    """Huber regression with an estimated noise scale and bounded residual influence.
+
+    Positive scalar weights multiply the data loss, leaving ``alpha``
+    unchanged. A weight vector must be nonnegative with positive mass.
+    """
     _sparse_input = True
     _params = ("epsilon", "max_iter", "alpha", "warm_start", "fit_intercept", "tol")
 
@@ -61,12 +65,13 @@ class HuberRegressor(_Linear):
         x = _features(X)
         previous = getattr(self, "_model", None) if self.warm_start else None
         settings = (self.epsilon, self.alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.tol)
-        w = None if sample_weight is None else _array(sample_weight)
+        w = _weight_vector(sample_weight, x.shape[0])
         result = _native.huber(x, _targets(y, single=True)[0], settings, w, previous)
+        # Warnings can raise. Keep the diagnostics with the accepted model.
+        if not result[4] and result[3] == self.max_iter:
+            warnings.warn("Huber regression reached max_iter", RuntimeWarning, stacklevel=2)
         (model, self.scale_, self.outliers_, self.n_iter_, self.converged_,
          self.gradient_norm_, self.loss_) = result
-        if not self.converged_ and self.n_iter_ == self.max_iter:
-            warnings.warn("Huber regression reached max_iter", RuntimeWarning, stacklevel=2)
         return self._linear(model, x)
 
 

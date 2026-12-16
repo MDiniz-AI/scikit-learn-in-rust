@@ -1,5 +1,6 @@
 """Independent weighted least-squares and robust regression comparisons."""
 import pickle
+import warnings
 
 import numpy as np
 import pytest
@@ -127,6 +128,50 @@ def test_huber_scale_influence_and_restart(noisy, eps, intercept):
         before = model.loss_
         model.fit(data, y, sample_weight=w)
         assert model.loss_ <= before + 1e-10
+
+
+@pytest.mark.parametrize("layout", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("weight", [1, np.float64(2.)])
+def test_huber_scalar_changes_penalty_relative_to_the_data(layout, weight):
+    x = layout([[0.], [0.], [1.]])
+    y = [1., -1., 8.]
+    options = dict(fit_intercept=False, epsilon=1.5, alpha=1., tol=1e-9)
+    expected = ref.HuberRegressor(**options).fit(x, y, sample_weight=weight)
+    constant = rust.HuberRegressor(**options).fit(x, y, sample_weight=np.full(3, weight))
+    model = rust.HuberRegressor(**options).fit(x, y, sample_weight=weight)
+    query = [[2.]]
+    assert_allclose(model.predict(query), [3. * weight], atol=1e-9)
+    assert_allclose(model.predict(query), expected.predict(query), atol=1e-7)
+    assert_allclose(model.scale_, expected.scale_, atol=1e-7)
+    assert_array_equal(model.outliers_, [False, False, True])
+    assert_array_equal(model.coef_, constant.coef_)
+    assert model.scale_ == constant.scale_ and model.loss_ == constant.loss_
+
+
+@pytest.mark.parametrize("layout", [np.asarray, sparse.csr_matrix])
+def test_huber_rejected_refit_keeps_diagnostics_with_the_model(noisy, layout):
+    x, y, w = noisy
+    x = layout(x)
+    model = rust.HuberRegressor(warm_start=True).fit(x, y[:, 0], sample_weight=w)
+    query = x[:7]
+    prediction = model.predict(query)
+    mask = model.outliers_.copy()
+    diagnostics = model.scale_, model.loss_, model.n_iter_, model.converged_, model.gradient_norm_
+    for bad in [0., -1., np.nan, np.inf, np.zeros(len(w)), np.r_[-1., w[1:]]]:
+        with pytest.raises(ValueError):
+            model.fit(x, y[:, 1], sample_weight=bad)
+    model.set_params(max_iter=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with pytest.raises(RuntimeWarning, match="max_iter"):
+            model.fit(x, y[:, 1], sample_weight=w)
+    assert_array_equal(model.predict(query), prediction)
+    assert_array_equal(model.outliers_, mask)
+    assert diagnostics == (model.scale_, model.loss_, model.n_iter_, model.converged_, model.gradient_norm_)
+    with pytest.warns(RuntimeWarning, match="max_iter"):
+        model.fit(x, y[:, 1], sample_weight=w)
+    assert not model.converged_ and model.n_iter_ == 1
+    assert_array_equal(model.outliers_, np.abs(y[:, 1] - model.predict(x)) > model.epsilon * model.scale_)
 
 
 @pytest.mark.parametrize("q", [.08, .5, .93])
