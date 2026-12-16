@@ -3,7 +3,8 @@ use sklearn_rust::{
     dummy::DummyClassifier,
     linear_model::{LogisticRegression, RidgeClassifier},
     multiclass::{
-        BinaryModel, ClassifierModel, OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier,
+        BinaryModel, ClassifierModel, OneVsOneClassifier, OneVsRestClassifier,
+        OutputCodeClassifier, PairwiseVotes,
     },
     neighbors::KNeighborsClassifier,
 };
@@ -22,8 +23,19 @@ fn rest_binary_threshold_multiclass_tie_and_singleton() -> Result<()> {
     let multi = ovr.fit(&x, &array![7, 9, 1, 2])?;
     assert_eq!(multi.classes(), [1, 2, 7, 9]);
     assert_eq!(multi.predict_proba(&q)?, Matrix::from_elem((1, 4), 0.25));
-    assert_eq!(multi.predict(&q)?, array![9]);
+    assert_eq!(multi.predict(&q)?, array![1]);
     assert_eq!(multi.score(&x, &array![1, 2, 7, 9])?, 0.25);
+
+    // A partial tie that excludes the first class still goes to the
+    // first of the tied maxima (7, not 9), and a unique maximum wins.
+    let partial = ovr.fit(
+        &array![[0.], [1.], [2.], [3.], [4.]],
+        &array![1, 7, 7, 9, 9],
+    )?;
+    assert_eq!(partial.classes(), [1, 7, 9]);
+    assert_eq!(partial.predict(&q)?, array![7]);
+    let unique = ovr.fit(&x, &array![7, 9, 9, 1])?;
+    assert_eq!(unique.predict(&q)?, array![9]);
 
     // At the origin all four logits are zero, so independent .5
     // probabilities must be normalized to .25.
@@ -89,6 +101,25 @@ fn pairwise_cycle_broken_by_signed_confidences() -> Result<()> {
         array![[1. + 2. / 9., 1. + 1. / 6., 0.75]]
     );
     assert_eq!(model.predict(&q)?, array![10]);
+    Ok(())
+}
+
+#[test]
+fn streamed_votes_validate_pairs_before_accepting_them() -> Result<()> {
+    assert!(PairwiseVotes::new(1, 1).is_err());
+    assert!(PairwiseVotes::new(usize::MAX, 2).is_err());
+    let mut votes = PairwiseVotes::new(1, 2)?;
+    assert!(votes.push(array![2].view(), array![1.].view()).is_err());
+    assert!(votes.push(array![1].view(), array![0., 1.].view()).is_err());
+    votes.push(array![0].view(), array![0.5].view())?;
+    assert!(votes.push(array![1].view(), array![1.].view()).is_err());
+    assert_eq!(votes.finish()?, array![[1. / 9.]]);
+    let mut missing = PairwiseVotes::new(1, 3)?;
+    missing.push(array![1].view(), array![1.].view())?;
+    assert!(missing.finish().is_err());
+    let mut invalid = PairwiseVotes::new(1, 2)?;
+    invalid.push(array![0].view(), array![f64::NAN].view())?;
+    assert!(invalid.finish().is_err());
     Ok(())
 }
 

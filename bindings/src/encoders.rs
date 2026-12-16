@@ -268,14 +268,13 @@ impl LabelBin {
     fn inverse<'py>(
         &self,
         py: Python<'py>,
-        y: X<'_>,
+        y: &Input,
         threshold: Option<f64>,
     ) -> PyResult<Bound<'py, PyList>> {
-        let y = y.as_array().to_owned();
         let vals = py
             .detach(|| match threshold {
-                Some(t) => self.0.inverse_at(&y, t),
-                None => self.0.inverse_transform(&y),
+                Some(t) => self.0.inverse_at(y.view(), t),
+                None => self.0.inverse_transform(y.view()),
             })
             .map_err(invalid)?;
         cats_to_py(py, &vals)

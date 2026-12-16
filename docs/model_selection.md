@@ -15,6 +15,15 @@ and the order of the columns in each branch determine the feature order.
 With `full`, earlier integrations are available via `compose::backend`,
 `pipeline::backend` and `model_selection::backend`.
 
+**Does a sparse branch make the whole result sparse?** In Python, four
+different IDs give four one-hot columns with four stored entries in 16
+cells. At the default `sparse_threshold=0.3`, `ColumnTransformer` chooses
+CSR because `4/16 < 0.3`. Pass through a dense column of zeros and all
+four of its cells count as stored: `8/20` now gives a dense result.
+The fitted `sparse_output_` decision applies to later queries, even if
+every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
+sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
+
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
 expanding time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures
@@ -130,6 +139,15 @@ not to the underlying estimator. Stacking still needs exactly one
 validation prediction per row; cross-fitted target encoding also
 requires complementary training sets.
 
+**When does a fold become fixed?** A splitter can fill the same two work
+arrays on each iteration. We snapshot both sides before requesting the
+next pair. Otherwise two complementary folds could silently become two
+copies of the last one. In the [six-row Ridge example](../tests/test_native_cv.py),
+that changes the selected penalty from `10` to `0.1`. Scikit-learn 1.10.0
+also retains the reused buffers in its search wrapper, so the comparison
+passes it independent copies. Python keeps masks as masks and preserves
+integer index widths; native estimators copy into their Rust split plan.
+
 Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../tests/test_native_cv.py)
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
@@ -174,6 +192,23 @@ reversed class columns, probabilities and margins. Rust's
 responses. [Lean checks the signed correction](../proofs/Coordinate.lean)
 used to evaluate the smoothed loss. Run `cargo xtask reference calibration_reference`
 for the independent Rust comparison.
+
+## What if every class gets one vote?
+
+In a one-vs-one classifier, the pairs `(10, 20)`, `(10, 30)` and
+`(20, 30)` might report margins `−0.412`, `+1.382` and `−0.043`.
+A positive margin favors the larger label. The winners are `10`, `30`
+and `20`: a three-way tie. Subtract each margin from the smaller label's
+total and add it to the larger label's. Class `30` now has the largest
+total, `1.382 − 0.043 = 1.339`.
+
+Rust and Python add `s / (3 × (|s| + 1))` to the vote count for a class
+with total `s`. The adjustment breaks this tie in favor of `30`, but
+[cannot reverse a one-vote lead](../proofs/Baselines.lean). A probability-only
+model contributes the larger label's probability directly; its predicted
+label still determines the vote. The [shared reducer](../src/multiclass/votes.rs)
+consumes one pair at a time. [Compare all three decisions](../tests/test_multiclass.py)
+or run `cargo xtask reference multi_reference`.
 
 ## One pipeline per label column
 

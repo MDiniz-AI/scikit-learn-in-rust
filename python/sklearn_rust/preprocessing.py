@@ -410,10 +410,12 @@ class LabelBinarizer(_Transformer):
         return self.fit(y).transform(y)
 
     def inverse_transform(self, Y, threshold=None):
-        arr = _array(Y)
-        if arr.ndim == 1:
-            arr = arr[:, None]
-        out = self._fitted().inverse(arr, None if threshold is None else float(threshold))
+        """Decode dense or sparse scores, counting absent entries as zero."""
+        if not hasattr(Y, "tocsr"):
+            Y = _array(Y)
+            if Y.ndim == 1:
+                Y = Y[:, None]
+        out = self._fitted().inverse(_features(Y), None if threshold is None else float(threshold))
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
