@@ -8,6 +8,13 @@ builds must match a full sort of **every neighbor ID and distance in the
 top five**, as well as the vote. Comparing accuracy alone could miss two
 different neighbors with the same label.
 
+**At 360 queries**, the final scan beat the original Rust panel in all
+ten paired rounds on each of three hosts: **3.19×** on the M5 Pro,
+**1.92×** on an EPYC 9V74 and **2.11×** on a Xeon 6973P-C. In separate
+comparisons scikit-learn still predicted faster on all three. The
+[same-host experiment](#did-the-instructions-or-the-host-make-the-difference)
+shows why the first Linux result led to a code change.
+
 ## Which change makes the speedup disappear?
 
 Divide all pixels by 16. Distances shrink by an exact power of two, so
@@ -102,6 +109,42 @@ Ubuntu, compiler and Python versions and thread limits, with OpenBLAS
 selecting SkylakeX rather than Haswell. The CPU changed between jobs.
 Comparing their absolute times cannot isolate the effect of the new loop.
 
+### Did the instructions or the host make the difference?
+
+Run **all three builds on the same CPU**. On one Intel Xeon 6973P-C the
+first loop lost to the panel in **all ten** 32-query pairs; the revised
+scan won **all ten** against each of them. This reproduces the reversal
+without switching machines. At 360 queries the revised scan was 1.71×
+faster than the first loop. Both check and pack the same inputs.
+
+| Queries | Panel / first loop | First loop / revised | Panel / revised |
+|---|---:|---:|---:|
+| 1 | 0.976 [0.963, 0.992] | 1.033 [1.029, 1.041] | 1.007 [0.996, 1.009] |
+| 32 | 0.942 [0.939, 0.954] | 1.467 [1.416, 1.492] | 1.384 [1.352, 1.392] |
+| 360 | 1.271 [1.259, 1.279] | 1.706 [1.693, 1.708] | 2.107 [2.102, 2.123] |
+| 4,096 | 1.262 [1.254, 1.271] | 1.744 [1.736, 1.760] | 2.223 [2.211, 2.231] |
+| 360, divided by 16 | 0.994 [0.988, 1.007] | 1.002 [0.992, 1.013] | 1.002 [0.998, 1.018] |
+
+Raw comparisons: [panel / first](profiles/digits-scan-xeon-first.json) ·
+[first / revised](profiles/digits-scan-xeon-kernels.json) ·
+[panel / revised](profiles/digits-scan-xeon.json) ·
+[scikit-learn](profiles/digits-reference-xeon.json)
+
+Each column is a separate paired experiment, so ratios need not multiply.
+The last column's 360-query medians were **6.0880 → 2.8860 ms**, with
+peak RSS **5.48 → 5.46 MiB**, growth **0.10 → 0.16 MiB**. The reference
+run gave **2.8676 / 2.1874 ms** for Rust / scikit-learn. All 360 labels
+matched. The one-query control bypasses both byte loops yet moved by up
+to 3.3% between builds. Don't attribute such small movements to the kernel.
+
+The [Linux job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49740565923)
+used merge `94247b59b7d94343a57726c8851197426c9e2831` from head
+`6b0a164`, the same software versions and thread limits as the 9V74 run
+and SkylakeX OpenBLAS. No hosted thermal data was available. Each of the
+three distinct executable hashes appears in two comparisons. Across all
+six archives, **600 fresh workers** agreed on the input and ordered graph
+digests for every corresponding case.
+
 ## Why is the shortcut exact?
 
 The [scan](../src/neighbors/search/bytes.rs) checks that **every** value in
@@ -142,6 +185,11 @@ uses the digits file in the pinned scikit-learn wheel. The following
 commands save the original worker once, then use it after switching commits.
 Choose new paths for each run. Keep the build directories separate so
 Cargo cannot reuse the other checkout's library.
+
+The [Linux workflow](../.github/workflows/digits-scan.yml) also saves a
+worker at `5cf0d4b43aff4621a0c269190199d8bd10557bb1` for the first byte
+loop. Repeat the paired command with that executable as the baseline to
+isolate the kernel change, or as the runner to reproduce the initial loss.
 
 ```sh
 # At 011c6ad8d01d7cb7fa30378f3afbd7a1f8d1d96b
