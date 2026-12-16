@@ -70,6 +70,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
+  `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
+  and [out-of-bag votes](#when-does-zero-mean-no-votes).
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
@@ -94,6 +97,44 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## When does zero mean no votes?
+
+Train eight regression trees on three rows. Give only the middle row a
+positive sampling weight. Every bootstrap draw picks that row, so every
+tree predicts its target, **0**. A tree may vote on a training row only
+when it left that row out of its draw.
+
+| Row | Target | Weight | Out-of-bag votes | Stored prediction |
+|---|---:|---:|---:|---:|
+| 0 | 4 | 0 | 8 | 0 |
+| 1 | 0 | 1 | 0 | 0 |
+| 2 | 9 | 0 | 8 | 0 |
+
+Which prediction looks perfect? Row 1 has zero error on paper, but no
+tree voted on it. Check `oob_counts_` before interpreting `oob_prediction_`.
+The [Python test](../tests/test_tree_state.py) saves both arrays, changes
+no draws and reads the vote counts back from the restored forest.
+
+### How does a leaf keep its number?
+
+`apply` returns a node's position in the tree. In a seven-node tree with
+two levels of splits, the root is **0**, its left subtree occupies **1–3**
+and its right subtree occupies **4–6**. If node 1 points to node 4, the
+index is inside the tree but outside its own subtree. The reader checks
+each subtree's range using a stack. The [Lean proof](../proofs/Baselines.lean)
+`preorder_span` shows why these ranges cover each position exactly once.
+
+A split can also separate **2, 2, missing, missing**. A cutoff at 2 would
+send an unseen 3 the wrong way. The tree uses positive infinity for the
+cutoff and a separate rule for missing values: every finite reading goes
+left and every missing reading goes right.
+
+- `cargo test --locked --features serde --test tree_state` tries a shared
+  child, a missing-only split and a path 8,192 levels deep.
+- `cargo xtask reference sensor_reference` reloads a depth-two classifier
+  and five unbagged regression trees. At two chronological cutoffs, it
+  checks the leaf IDs on later readings against scikit-learn.
 
 ## Can identical dictionaries learn differently?
 
