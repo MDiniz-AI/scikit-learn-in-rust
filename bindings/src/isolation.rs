@@ -1,4 +1,7 @@
-use super::{X, invalid, state};
+use super::{
+    features::{MissingInput, Storage},
+    invalid, state,
+};
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::{FittedIsolationForest, IsolationForest};
@@ -12,20 +15,20 @@ impl Isolation {
     #[new]
     fn new(
         py: Python<'_>,
-        x: X<'_>,
+        x: &MissingInput,
         n_estimators: usize,
         max_samples: Option<usize>,
         contamination: Option<f64>,
         seed: u64,
     ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| {
-            IsolationForest::new()
-                .with_n_estimators(n_estimators)
-                .with_max_samples(max_samples)
-                .with_contamination(contamination)
-                .with_random_state(seed)
-                .fit_with_replacement(&x)
+        let config = IsolationForest::new()
+            .with_n_estimators(n_estimators)
+            .with_max_samples(max_samples)
+            .with_contamination(contamination)
+            .with_random_state(seed);
+        py.detach(|| match &x.0 {
+            Storage::Dense(x) => config.fit_with_replacement(x),
+            Storage::Sparse(x) => config.fit_sparse_with_replacement(x),
         })
         .map(Self)
         .map_err(invalid)
@@ -39,13 +42,18 @@ impl Isolation {
         state::reduce(py, self)
     }
 
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<isize>>> {
-        let x = x.as_array().to_owned();
+    fn predict<'py>(
+        &self,
+        py: Python<'py>,
+        x: &MissingInput,
+    ) -> PyResult<Bound<'py, PyArray1<isize>>> {
         Ok(py
             .detach(|| {
-                self.0
-                    .predict(&x)
-                    .map(|labels| labels.mapv_into_any(|v| v as isize))
+                match &x.0 {
+                    Storage::Dense(x) => self.0.predict(x),
+                    Storage::Sparse(x) => self.0.predict_sparse(x),
+                }
+                .map(|labels| labels.mapv_into_any(|v| v as isize))
             })
             .map_err(invalid)?
             .into_pyarray(py))
@@ -54,19 +62,27 @@ impl Isolation {
     fn decision_function<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &MissingInput,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
         Ok(py
-            .detach(|| self.0.decision_function(&x))
+            .detach(|| match &x.0 {
+                Storage::Dense(x) => self.0.decision_function(x),
+                Storage::Sparse(x) => self.0.decision_function_sparse(x),
+            })
             .map_err(invalid)?
             .into_pyarray(py))
     }
 
-    fn score_samples<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
+    fn score_samples<'py>(
+        &self,
+        py: Python<'py>,
+        x: &MissingInput,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(py
-            .detach(|| self.0.score_samples(&x))
+            .detach(|| match &x.0 {
+                Storage::Dense(x) => self.0.score_samples(x),
+                Storage::Sparse(x) => self.0.score_samples_sparse(x),
+            })
             .map_err(invalid)?
             .into_pyarray(py))
     }

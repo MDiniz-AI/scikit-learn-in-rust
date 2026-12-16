@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
+from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _features, _fresh_estimator,
                     _input_names, _integer, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
@@ -409,9 +409,14 @@ class StackingClassifier(_Stacking, _Classifier):
 
 
 class IsolationForest(_Estimator):
-    """Dense random partitions. Draw rows with replacement and save NaN routes."""
+    """Random partitions of dense or sparse observations.
+
+    Rows are sampled with replacement. Stored NaNs take a fitted route;
+    unstored entries count as observed zeros.
+    """
     _estimator_type = "outlier_detector"
     _allow_nan = True
+    _sparse_input = True
     _params = ("n_estimators", "max_samples", "contamination", "random_state")
 
     def __init__(self, *, n_estimators=100, max_samples="auto", contamination="auto", random_state=None):
@@ -422,9 +427,7 @@ class IsolationForest(_Estimator):
 
     @staticmethod
     def _input(X, width=None):
-        if hasattr(X, "tocsr"):
-            raise ValueError("Sparse input is not supported by IsolationForest")
-        x = np.asarray(X)
+        x = X if hasattr(X, "tocsr") else np.asarray(X)
         if np.iscomplexobj(x):
             raise ValueError("Complex data not supported")
         if x.ndim != 2:
@@ -435,7 +438,7 @@ class IsolationForest(_Estimator):
             raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
         if width is not None and x.shape[1] != width:
             raise ValueError(f"X has {x.shape[1]} features, but IsolationForest is expecting {width} features as input")
-        return _array(x)
+        return _features(x, allow_nan=True)
 
     def fit(self, X, y=None):
         x = self._input(X)
