@@ -202,11 +202,33 @@ split preparation. Compare `GridSearchCV(cv=k)` with the same unshuffled
 `TimeSeriesSplit(gap=3)`; it excludes the gap and future rows, so compare
 it only with its own baseline. [Work through one fold](docs/model_selection.md#how-many-indices-does-a-fold-need).
 
-**Five folds, 200,003 rows, four features.** The eager integer plan held
+**The compact integer plan lowered peak and extra search RSS in 8/8
+pairs. Search time was mixed.** We used 200,003 rows and four features.
+Each cell below compares eager → compact medians; paired time is the
+median difference within rounds.
+
+| Folds · raw trials | Whole search ms | Paired ms | Faster pairs | Search peak MiB | Search extra MiB |
+|---|---:|---:|---:|---:|---:|
+| [5](docs/profiles/cv-binding-five.json) | 62.93 → 61.14 | −4.69 | 3/4 | 154.59 → 148.32 | 28.49 → 22.44 |
+| [20](docs/profiles/cv-binding-twenty.json) | 459.79 → 600.39 | +17.89 | 1/4 | 184.23 → 158.79 | 57.91 → 32.06 |
+
+| Folds | Prepare ms | Iterate ms | Gather ms | Fold fits ms | Separate refit ms |
+|---|---:|---:|---:|---:|---:|
+| 5 | 0.2867 → 0.0013 | 0.0002 → 0.1094 | 9.40 → 7.87 | 46.53 → 39.80 | 2.97 → 2.96 |
+| 20 | 3.7338 → 0.0020 | 0.0007 → 2.7514 | 62.25 → 66.74 | 440.95 → 571.34 | 5.19 → 5.62 |
+
+Preparation got faster and bare iteration got slower in all eight pairs.
+The eager version only looks up array handles during iteration. The new
+one builds each pair again for each penalty. That alone doesn't explain
+the 20-fold timing difference: even the fit-only clocks varied widely
+under competing load. The four eager search times ranged from 424 to
+1,715 ms. Keep the memory finding separate from a speed claim.
+
+**Who owns the indices?** At five folds the eager integer plan held
 `5 × 200,003 × 8 = 8,000,120` bytes of indices. The compact plan held
 zero **index arrays** between traversals. It still generates 8,000,120
-bytes per traversal. The [five-fold report](docs/profiles/cv-binding-five.json)
-shows why peak and extra RSS answer different questions:
+bytes per traversal, or 32,000,480 at 20 folds. Here are the five-fold
+controls using the same candidate wrapper:
 
 | Plan · candidate wrapper | Prepare ms | Search ms | Search RSS MiB · start / peak / extra |
 |---|---:|---:|---:|
@@ -229,7 +251,10 @@ selecting a winner would hide the difference. Workers check ordered
 indices, the digest of every separately fitted fold score, the search
 means, the first winning penalty and the prediction digest against each
 equivalent plan. A standalone full-data fit must reproduce the search
-predictions exactly.
+predictions exactly. All 128 workers passed. Both ordinary searches and
+the five-fold gap chose `0.1` (holdout R² `0.97385492`). The 20-fold
+gap chose `1` (`0.97385517`). Always predicting the training mean gave
+`−0.00083560`.
 
 **What the clocks cover.** One process prepares the plan, traverses it
 once without gathering data, then traverses it again gathering features
@@ -245,12 +270,21 @@ counts a list held before measurement, and `traversal_bytes` counts every
 index yielded on one pass. None includes Python objects, allocator
 overhead, feature copies or the model. The search worker inspects a fresh
 plan **after** timing, so inspection cannot raise the search peak.
+`rows_per_second` normalizes each phase by input rows, even when
+the phase visits those rows several times.
 
 Medians across four rounds, reversing both job and build order, three
 timed calls per phase per worker. Each RSS column has its own median.
 On 16 December 2026: Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1
 release, CPython 3.12.16, scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1,
 one Rayon thread and BLAS thread limits set to one.
+
+```sh
+cargo xtask profile-summary docs/profiles/cv-binding-five.json docs/profiles/cv-binding-twenty.json
+```
+
+Only `wrapper_sha256` and, for integer CV, `retained_bytes` should change
+in the evidence. The shared package hash includes the extension.
 
 **Reproduce.** Provision the [pinned environment](benchmarks/requirements.txt)
 with `cargo xtask reference selection_reference` in each checkout. Run the
