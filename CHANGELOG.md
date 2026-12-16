@@ -53,6 +53,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   on the same answered questions in three recordings. Explore both horizons
   and transitions, replay delayed labels with River and verify the paired
   errors offline with `cargo xtask streams verify`.
+- Start a [daily recorder](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#how-do-i-record-a-utc-day)
+  before midnight with `streams capture --utc-day YYYY-MM-DD`. It keeps
+  polls in their UTC slots and reports counts during collection.
 - Append missing-value flags in training column order with Python
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.
