@@ -23,6 +23,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   transformers without losing [duplicate rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-neighbor-is-me).
   Local outlier scores, kernel densities, class centroids and learned
   neighborhood projections also survive a Python restart.
+- Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
+  in one-vs-rest and voting with `WithResponses`. Voting and stacking can
+  also fit dense regressors through `regressor_trainer`.
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
