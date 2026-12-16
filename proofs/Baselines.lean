@@ -19,6 +19,16 @@ theorem dictionary_known_entries {Key Value : Type} (row : List (Key × Value))
     | none => simp [h, ih]
     | some j => simp [h, trained e.1 j h, ih]
 
+-- Two equal-width vocabularies can swap the columns of a fitted linear
+-- predictor. The score changes exactly when both counts and weights differ.
+theorem swapped_word_gap (x y a b : Int) :
+    (a*x + b*y) - (a*y + b*x) = (a-b)*(x-y) ∧
+    (a*x + b*y = a*y + b*x ↔ a = b ∨ x = y) := by
+  have gap : (a*x + b*y) - (a*y + b*x) = (a-b)*(x-y) := by grind
+  refine ⟨gap, ?_⟩
+  have zero := Int.mul_eq_zero (a := a-b) (b := x-y)
+  omega
+
 -- The one-based nearest rank for a nonempty P95 sample covers at least
 -- 19/20 of the data, and a rank one smaller would miss that threshold.
 theorem p95_rank (n : Nat) (positive : n > 0) :

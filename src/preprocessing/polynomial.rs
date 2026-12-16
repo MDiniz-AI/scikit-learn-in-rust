@@ -27,6 +27,7 @@ impl Default for PolynomialFeatures {
 }
 
 /// The fitted plan stores one column range per degree, not per monomial.
+#[derive(Clone)]
 pub struct PolynomialMap {
     width: usize,
     output: usize,
@@ -35,11 +36,51 @@ pub struct PolynomialMap {
     groups: Vec<Group>,
 }
 
+#[derive(Clone)]
 struct Group {
     degree: usize,
     offset: usize,
     count: usize,
     universe: usize,
+}
+
+// Keep one entry per degree. Recompute offsets and counts rather than
+// trusting saved indices or allocating a dense width-by-output table.
+#[cfg(feature = "serde")]
+impl serde::Serialize for PolynomialMap {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let degrees: Vec<_> = self.groups.iter().map(|g| g.degree).collect();
+        (self.width, self.bias, self.distinct, degrees).serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for PolynomialMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let (width, include_bias, interaction_only, degrees) =
+            <(usize, bool, bool, Vec<usize>)>::deserialize(d)?;
+        let min_degree = degrees.first().copied().unwrap_or(0);
+        let degree = degrees.last().copied().unwrap_or(0);
+        if width == 0
+            || (interaction_only && degree > width)
+            || degrees.first() == Some(&0)
+            || degrees
+                .windows(2)
+                .any(|w| w[0].checked_add(1) != Some(w[1]))
+        {
+            return Err(serde::de::Error::custom(
+                "invalid polynomial degree sequence",
+            ));
+        }
+        PolynomialFeatures {
+            degree,
+            min_degree,
+            interaction_only,
+            include_bias,
+        }
+        .plan(width)
+        .map_err(serde::de::Error::custom)
+    }
 }
 
 fn choose(n: usize, k: usize) -> Option<usize> {
@@ -83,7 +124,10 @@ impl PolynomialFeatures {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<PolynomialMap> {
         let x = x.into();
         x.validate(|_| true)?;
-        let width = x.shape().1;
+        self.plan(x.shape().1)
+    }
+
+    fn plan(&self, width: usize) -> Result<PolynomialMap> {
         let mut output = usize::from(self.include_bias);
         let mut groups = vec![];
         if self.min_degree > self.degree {

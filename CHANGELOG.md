@@ -9,6 +9,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Save or copy fitted text, dictionary and polynomial transforms. Keep
+  [the original column order and term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-if-the-columns-trade-places)
+  when sending a pipeline to another process.
+- Choose `norm`, `use_idf`, `smooth_idf` and `sublinear_tf` in both TF-IDF
+  estimators. With `use_idf=False`, a sparse count matrix needs no
+  per-column weight table. In Rust use `TfidfOptions` and `fit_with_options`.
 - Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
   with `cargo xtask profile-summary`. The Rust summary checks the recorded
   worker order before resampling two-round blocks.
