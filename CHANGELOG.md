@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Save fitted Python `Ridge`, `StandardScaler` and `GaussianNB` models
+  with `pickle` or `joblib` and continue training after reload. Several
+  linear models also support `deepcopy` and saved predictions. See the
+  [supported models and restart example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md).
+
 ## 0.2.0 — 2026-12-16
 
 If you're comparing models, you can now see which folds decided the
