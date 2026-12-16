@@ -18,8 +18,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - `copy.deepcopy` now copies supported fitted Rust models directly. All
   [18 Ridge copies](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
-  were faster. The separate pickle control used more extra process memory
-  ([#307](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307)).
+  were faster in both runs.
+
+### Fixed
+
+- Extension benchmarks now hash and install libraries in 64 KiB chunks.
+  With this change, the [wide pickle control](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-importing-a-library-change-the-memory-result)
+  had three higher and three lower memory peaks. The narrow loads still
+  used more extra memory. `cargo xtask profile-summary` shows starting
+  RSS, and `fitted_copy --split-pickle` measures saves and loads separately.
 
 ## 0.2.0 — 2026-12-16
 

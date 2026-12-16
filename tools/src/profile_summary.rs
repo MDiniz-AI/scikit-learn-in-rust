@@ -208,6 +208,11 @@ fn summarize(report: &Value) -> Result<String> {
         rounds = rounds.max(round);
         let mut job = run.get("job").unwrap_or(&report["job"]).clone();
         ensure!(job.is_object(), "missing job settings");
+        if report["artifact"] == "driver" {
+            // This hash is part of the case key, so changing the extension
+            // cannot form a matched pair between two different drivers.
+            sha256(&job["extension_sha256"]).context("checking fixed extension")?;
+        }
         for key in WIDTHS {
             if let Some(width) = run.get(key) {
                 ensure!(job.get(key).is_none_or(|v| v == width), "conflicting {key}");
@@ -229,6 +234,8 @@ fn summarize(report: &Value) -> Result<String> {
     if report["artifact"] == "extension" {
         let runner = sha256(&report["runner_sha256"]).context("checking extension driver")?;
         write!(text, " (extensions) · shared driver `{}`", &runner[..12])?;
+    } else if report["artifact"] == "driver" {
+        text.push_str(" (drivers) · fixed extension per case");
     }
     if let Some(threads) = report["threads"].as_u64() {
         let unit = if threads == 1 { "thread" } else { "threads" };
@@ -373,6 +380,20 @@ mod tests {
         data["runner_sha256"] = json!("c".repeat(64));
         assert!(summarize(&data)?.contains("(extensions) · shared driver `cccccccccccc`"));
         data["builds"][1]["sha256"] = data["builds"][0]["sha256"].clone();
+        assert!(summarize(&data).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn driver_pairs_hold_the_measured_extension_fixed() -> Result<()> {
+        let mut data = report();
+        data["artifact"] = json!("driver");
+        assert!(summarize(&data).is_err());
+        for run in data["runs"].as_array_mut().unwrap() {
+            run["job"]["extension_sha256"] = json!("d".repeat(64));
+        }
+        assert!(summarize(&data)?.contains("(drivers) · fixed extension per case"));
+        data["runs"][1]["job"]["extension_sha256"] = json!("e".repeat(64));
         assert!(summarize(&data).is_err());
         Ok(())
     }
