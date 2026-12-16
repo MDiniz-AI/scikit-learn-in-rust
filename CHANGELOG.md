@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Explore [fit and prediction costs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md)
+  across image and linear workloads. Change batch size or reuse one fit
+  for more predictions. Repeat the comparisons on matched input bytes
+  with balanced process order and independent checks of the answers.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
