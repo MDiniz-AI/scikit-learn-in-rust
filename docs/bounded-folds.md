@@ -15,6 +15,60 @@ The cap includes temporary fold results waiting to merge. Shared inputs,
 full-data solver state and final outputs such as `store_paths` still need
 separate memory. Concurrent fits each have their own cap.
 
+## Python job limits
+
+`n_jobs` counts different things depending on where you set it. For
+[coordinate and logistic CV](../python/sklearn_rust/linear_model.py),
+count fold workspaces per fit (`F` folds). For [voting](../python/sklearn_rust/_voting.py),
+count concurrent member fits (`M` estimators after removing `"drop"`).
+Let `C` be `os.cpu_count()` or 1 if unavailable.
+
+| `n_jobs` | LassoCV, ElasticNetCV, their MultiTask variants and LogisticRegressionCV | VotingClassifier and VotingRegressor |
+|---|---|---|
+| `None` | Up to `min(2, F)` folds | One member at a time |
+| `1` | One fold at a time | One member at a time |
+| Positive `k` | Up to `min(k, F)` folds | Up to `min(k, M)` members |
+| `-1` | All `F` folds allowed | Up to `min(C, M)` members |
+| Below `-1` | Rejected | Up to `min(M, max(1, C + 1 + n_jobs))` members |
+| `0` | Rejected | Rejected |
+
+With `cv=5`, the default fold batches are `[0, 1]`, `[2, 3]`, `[4]`.
+One workspace follows a penalty path through its fold. The older
+`LogisticRegressionCV(parallel_folds=2)` sets the same limit as
+`n_jobs=2`. `parallel_folds` takes positive integers only; leave
+`n_jobs=None` when using it.
+
+Try nesting three five-fold fits inside one voter:
+
+```pycon
+>>> import numpy as np
+>>> from sklearn_rust import LassoCV, VotingRegressor
+>>> x = np.arange(20.)[:, None]
+>>> y = 2 * x[:, 0] + 1
+>>> members = [(str(i), LassoCV(cv=5, alphas=[a, a / 2]))
+...            for i, a in enumerate([0.1, 1., 10.])]
+>>> serial = VotingRegressor(members).fit(x, y)
+>>> pair = VotingRegressor(members, n_jobs=2).fit(x, y)
+>>> pair.transform([[20.]]).shape
+(1, 3)
+>>> np.testing.assert_array_equal(pair.predict([[20.]]), serial.predict([[20.]]))
+
+```
+
+The default voter runs one member at a time, allowing up to two fold
+workspaces. The second voter permits two active members and thus up to
+four fold workspaces. On an eight-CPU host, `n_jobs=-1` on the voter
+would allow all three members, each still limited to two folds. Voting
+keeps fitted members in declaration order; its `n_jobs` applies to fit,
+not prediction.
+
+These limits don't cap total threads or RAM. Voting uses Python worker
+threads; a native fit can itself use Rayon. Set `RAYON_NUM_THREADS` before
+starting the process to size its default Rayon pool. BLAS libraries can
+also have their own pools. Each member needs space for inputs and fitted
+state beyond its temporary fold buffers. Compare the [measured fit widths](#does-fitting-more-members-at-once-help)
+before increasing both levels of concurrency.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature

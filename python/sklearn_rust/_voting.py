@@ -144,7 +144,11 @@ class _Voting(_Transformer):
 
 
 class VotingClassifier(_Classifier, _Voting):
-    """Hard votes in encoded class space or a weighted mean of probabilities."""
+    """Hard votes in encoded class space or a weighted mean of probabilities.
+
+    n_jobs limits simultaneous member fits. None and 1 fit one at a time.
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _params = _Voting._params + ("voting", "flatten_transform")
 
     def __init__(self, estimators, *, voting="hard", weights=None, n_jobs=None,
@@ -217,7 +221,11 @@ class VotingClassifier(_Classifier, _Voting):
 
 
 class VotingRegressor(_Regressor, _Voting):
-    """Average the predictions of independently fitted regressors."""
+    """Average the predictions of independently fitted regressors.
+
+    n_jobs limits simultaneous member fits. None and 1 fit one at a time.
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
 
     def fit(self, X, y, *, sample_weight=None):
         target = _array(y)
