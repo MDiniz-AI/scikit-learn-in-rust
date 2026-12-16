@@ -359,7 +359,7 @@ on the [same Mac and two extensions](#does-copying-a-fitted-model-need-a-file-fo
 At 8 features the post-drop readings stayed flat from drop 8 through
 128 in all 12 runs. At 128 features the largest range over that interval
 was 320 KiB. A dead wrapper tells us about object lifetime. RSS also
-counts memory available for reuse. [What accounts for the increase?](https://github.com/dmoliveira/scikit-learn-in-rust/issues/318)
+counts memory available for reuse. [What accounts for the increase?](#can-a-buffer-reproduce-the-increase)
 
 **What did the next call cost?** Fresh workers profiled loads 1, 2 and
 129 with the 0.5 ms sampler. At 1,024 features, median extra RSS on load
@@ -379,6 +379,49 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p
 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --load-after 0,1,128 --rounds 6 --repeats 7 --threads 1 --output target/fitted-load-drops.json
 cargo xtask profile-summary docs/profiles/fitted-load-drops.json
 ```
+
+### Can a buffer reproduce the increase?
+
+Yes. A Rust vector that grew from 1 to 8 MiB reproduced most of the
+increase **without decoding a model**. Reserving 8 MiB up front gave
+zero post-drop growth in all 12 wide buffer controls. Both vectors
+received the same 1,048,576 numbers in the same order.
+
+Why start at 1 MiB? The saved Ridge scatter matrix contains a sequence
+of `f64` values. The ordinary `Vec` reader in serde 1.0.230
+[caps its initial reservation](https://docs.rs/crate/serde_core/1.0.230/source/src/private/size_hint.rs)
+at 1 MiB, even when the sequence announces its length. The two paths
+use the same reservation at 8 and 128 features. Neither narrow buffer
+control grew by more than 144 KiB.
+
+In the [control run](docs/profiles/fitted-drop-controls.json), each worker
+kept the original Ridge and saved bytes resident. **Growth** is the
+change from the start to just after drop 128, calculated within each
+worker. **Next peak** samples one subsequent `pickle.loads` in that
+worker, regardless of which control ran first. Values are medians in
+MiB over six rounds at 1,024 features.
+
+| Released 128 times | Earlier growth | Newer growth | Earlier next peak | Newer next peak |
+|---|---:|---:|---:|---:|
+| Loaded model | 480.73 | 480.63 | 575.35 | 575.47 |
+| Deep copy | 506.73 | 0.05 | 600.94 | 102.97 |
+| Growing buffer | 468.56 | 468.63 | 575.55 | 576.34 |
+| Fully reserved buffer | 0 | 0 | 102.77 | 102.87 |
+
+The two extensions differ in [how they deep-copy a model](#does-copying-a-fitted-model-need-a-file-format).
+Only the earlier one encodes and decodes the matrix for a deep copy.
+The buffer experiment isolates the reservation choice on this host.
+RSS alone cannot identify the owner of every remaining page.
+
+**Repeat.** Build `fitted_copy` at `5f685bc`. Use the same two libraries
+and command as above, replacing `--load-after 0,1,128` with
+`--load-after 128 --drop-controls` and choosing a fresh output path.
+All 144 workers matched the earlier inputs, saved bytes and predictions
+on both sides of the update. The 18,432 drops included 9,216 model
+wrappers, all released. The 1,008 timed calls measure loads only.
+Read the **Total Δ MiB** column in
+`cargo xtask profile-summary docs/profiles/fitted-drop-controls.json`
+on current `main`.
 
 ### What does a validation plan cost during fit?
 

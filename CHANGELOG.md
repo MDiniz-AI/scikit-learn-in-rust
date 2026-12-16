@@ -18,6 +18,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Trace memory before and after releasing each fitted copy with
   `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
   shows how memory can level off far above its starting point.
+- Compare model loads with deep copies and plain Rust buffers using
+  `--drop-controls`. `cargo xtask profile-summary` now shows the
+  [total memory change](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-a-buffer-reproduce-the-increase) since the first reading.
 
 ### Fixed
 
