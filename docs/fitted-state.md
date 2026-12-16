@@ -48,6 +48,12 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 
 - `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
   labels declared before their first observation survive the restart.
+- `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
+  retain their learning clocks. If averaging is paused, the next call can
+  [resume the average](../tests/test_fitted_state.py) after loading.
+- `MiniBatchKMeans` keeps effective center weights and the random
+  generator used to replace low-count centers. `KMeans` and
+  `BisectingKMeans` keep predictions and distances.
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
@@ -64,3 +70,24 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## Why save the intermediate centers?
+
+Fit `BisectingKMeans` to `0, 0, 4, 4, 20, 20`. Suppose the first
+split gives centers **2** and **20**. The left group splits again,
+leaving three centers: **0**, **4** and **20**.
+
+Now try **11.5**. Which center gets it?
+
+- `predict` starts at the original split. The midpoint of 2 and 20 is
+  11, so the point goes to the group at 20.
+- `transform` gives distances to all three final centers. The nearest
+  is 4, at distance 7.5. The group at 20 is 8.5 away.
+
+Saving only the three final centers would silently change predictions
+between 11 and 12. The [Lean proof](../proofs/Streaming.lean)
+`bisect_route_gap` covers the open interval between the two midpoints.
+Double the coordinates to use integers: `left=4`, `leaf=8`, `right=40`,
+`q=23`. The [native checks](../tests/online_state.rs) also try a cycle,
+two parents sharing a child and a leaf that disagrees with its center.
+Run them with `cargo test --locked --features serde --test online_state`.

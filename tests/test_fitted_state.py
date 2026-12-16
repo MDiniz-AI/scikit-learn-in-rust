@@ -168,3 +168,70 @@ def test_process_workers_can_send_fitted_models_back_to_the_caller():
         model.partial_fit(X[49:], Y[49:])
         control.partial_fit(X[49:], Y[49:])
         assert_array_equal(model.predict(QUERY), control.predict(QUERY))
+
+
+@pytest.mark.parametrize("estimator, params, targets", [
+    (rust.SGDRegressor, dict(average=3, penalty="elasticnet"), Y),
+    (rust.SGDClassifier, dict(average=3, loss="log_loss"), np.where(Y > 0., "hot", "cold")),
+    (rust.SGDClassifier, dict(average=120, loss="log_loss"), np.digitize(Y, [-.5, .5])),
+    (rust.Perceptron, {}, np.digitize(Y, [-.5, .5])),
+    (rust.SGDOneClassSVM, dict(average=3, fit_intercept=False), None),
+    (rust.SGDOneClassSVM, dict(average=120, nu=.3), None),
+])
+def test_stochastic_restart_keeps_the_hidden_iterate_and_shuffle_stream(restore, estimator, params, targets):
+    line = estimator(**params, max_iter=3, tol=None, random_state=np.random.RandomState(17))
+    line.fit(X[:31], None if targets is None else targets[:31])
+    for a, b, average in [(31, 43, False), (43, 56, 4), (56, 65, 170), (65, 73, 2)]:
+        resumed = restore(line)
+        assert resumed.t_ == line.t_
+        assert resumed.random_state is not line.random_state
+        before = line.coef_.copy()
+        assert_array_equal(resumed.predict(QUERY), line.predict(QUERY))
+        for model in (resumed, line):
+            if estimator is not rust.Perceptron:
+                model.set_params(average=average, fit_intercept=a != 31)
+            batch = csr_matrix(X[a:b]) if a in (31, 56) else X[a:b]
+            model.partial_fit(batch, None if targets is None else targets[a:b],
+                              sample_weight=np.linspace(.1, 1.5, b - a))
+            if model is resumed:
+                assert_array_equal(line.coef_, before)
+        assert line.t_ == resumed.t_ == 3 * 31 + b - 31 + 1
+        assert_array_equal(resumed.coef_, line.coef_)
+        assert_array_equal(resumed.predict(QUERY), line.predict(QUERY))
+        for method in ["decision_function", "predict_proba", "score_samples"]:
+            if hasattr(line, method):
+                assert_array_equal(getattr(resumed, method)(QUERY), getattr(line, method)(QUERY))
+        assert resumed.random_state.randint(100000) == line.random_state.randint(100000)
+
+
+def test_mini_batch_keeps_the_next_random_center_reassignment(restore):
+    model = rust.MiniBatchKMeans(3, init=[[0.], [10.], [500.]], batch_size=6,
+                                 random_state=42, reassignment_ratio=.9)
+    model.partial_fit([[0.], [1.], [2.], [3.], [4.], [10.]])
+    resumed = restore(model)
+    for i in range(13):
+        batch = csr_matrix([[0.], [0.], [1.], [float(i)]])
+        old = model.transform(batch)
+        resumed.partial_fit(batch)
+        assert_array_equal(model.transform(batch), old)
+        model.partial_fit(batch)
+        assert_array_equal(resumed.cluster_centers_, model.cluster_centers_)
+        assert_array_equal(resumed.labels_, model.labels_)
+        assert_array_equal(resumed._counts, model._counts)
+        assert resumed.n_steps_ == model.n_steps_
+
+
+@pytest.mark.parametrize("estimator", [rust.KMeans, rust.BisectingKMeans])
+@pytest.mark.parametrize("k", [1, 3])
+def test_centroids_keep_the_parent_route_as_well_as_leaf_distances(restore, estimator, k):
+    x = csr_matrix([[0.], [0.], [4.], [4.], [20.], [20.]])
+    model = estimator(k, n_init=4, random_state=0).fit(x)
+    resumed = restore(model)
+    query = [[11.5]]
+    assert_array_equal(resumed.cluster_centers_, model.cluster_centers_)
+    assert_array_equal(resumed.predict(query), model.predict(query))
+    assert_array_equal(resumed.transform(query), model.transform(query))
+    assert resumed.score(query) == model.score(query)
+    if estimator is rust.BisectingKMeans and k == 3:
+        assert resumed.predict(query)[0] == model.labels_[4]
+        assert resumed.transform(query).argmin() == model.labels_[2]

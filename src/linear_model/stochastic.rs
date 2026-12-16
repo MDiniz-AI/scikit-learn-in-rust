@@ -626,6 +626,7 @@ impl SgdClassifierFit {
 /// Online linear novelty detection. `nu` takes the place of alpha and
 /// sets the offset drift. The slopes always use the L2 penalty.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SGDOneClassSVM {
     pub nu: f64,
     pub options: SgdOptions,
@@ -639,7 +640,10 @@ impl Default for SGDOneClassSVM {
     }
 }
 
+/// The saved solver retains the last offset as well as the prediction
+/// average. Its internal intercept is `1 - offset`, initially one.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SgdOutlierFit {
     config: SGDOneClassSVM,
     state: State,
@@ -662,14 +666,7 @@ impl SGDOneClassSVM {
     ) -> Result<SgdOutlierFit> {
         self.train(x.into(), w, None, true)
     }
-    fn train(
-        &self,
-        x: Features<'_>,
-        w: Option<&Vector>,
-        old: Option<&SgdOutlierFit>,
-        partial: bool,
-    ) -> Result<SgdOutlierFit> {
-        validate(x, w)?;
+    fn solver_options(&self) -> Result<SgdOptions> {
         let options = SgdOptions {
             alpha: self.nu,
             penalty: SgdPenalty::L2,
@@ -681,6 +678,17 @@ impl SGDOneClassSVM {
             return Err("expected nu in (0,1] and a one-class learning rate");
         }
         options.validate(SgdLoss::Hinge, true)?;
+        Ok(options)
+    }
+    fn train(
+        &self,
+        x: Features<'_>,
+        w: Option<&Vector>,
+        old: Option<&SgdOutlierFit>,
+        partial: bool,
+    ) -> Result<SgdOutlierFit> {
+        validate(x, w)?;
+        let options = self.solver_options()?;
         let solver = Solver {
             options,
             loss: SgdLoss::Hinge,
@@ -695,7 +703,7 @@ impl SGDOneClassSVM {
         )?;
         Ok(SgdOutlierFit {
             state,
-            config: *self,
+            config: Self { options, ..*self },
         })
     }
 }

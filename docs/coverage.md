@@ -15,9 +15,12 @@ Run `cargo xtask reference NAME` with the last column below, or omit `NAME`
 to run the full independent comparison suite. These are Rust integration
 tests using a pinned scikit-learn interpreter. Inputs are dense `f64` unless
 specified. **Persistence:** support for incremental updates alone does
-not imply a reloadable model. With `serde`, [SGD regression](streams/README.md#resume-an-online-model)
-and [SGD classification](streams/online.md#7-what-survives-a-restart)
+not imply a reloadable model. With `serde`, [SGD regression](streams/README.md#resume-an-online-model),
+[SGD classification](streams/online.md#7-what-survives-a-restart)
+and [one-class SGD](../benchmarks/tests/continuation_reference.rs)
 can resume from a checked fitted state, including the averaging counters.
+`MiniBatchClusters` can also resume; `Clusters` and `BisectingClusters`
+retain their [prediction routes and distances](fitted-state.md#why-save-the-intermediate-centers).
 The [ordered CSV commands](streams/checkpoints/) also save outstanding
 questions, their original predictions and the score summaries. The separate
 [versioned workflow](native-workflow.md) saves fitted mixed preprocessing
@@ -70,7 +73,7 @@ matrix. The reference suites below compare against scikit-learn.
 | MultiTaskLasso, MultiTaskElasticNet | Shared feature selection across responses, with weight-zero rows excluded from centering. Compare slopes with a local-coordinate fit. | Dense and CSR, including a mix of fully observed sensors and sparse indicators | `coordinate_reference` |
 | SGDRegressor | Single target, weighted updates, [arithmetic or reference averaging](streams/online.md#which-sgd-average), opt-in Serde for `SgdRegressorFit`. Restore between changes of penalty, intercept and averaging settings. | Dense and CSR; sparse intercept step is 0.01× the dense step | `solver_reference`, `stream_reference`, `continuation_reference` |
 | SGDClassifier | Declare all classes before the first online update. Sorted probability columns for log loss and modified Huber; opt-in Serde for `SgdClassifierFit`. The binary compatibility path uses the reference intercept. Multiclass keeps the arithmetic intercept mean. | Dense and CSR batches; borrowed single rows are dense | `online_classifier_reference`, `online_class_updates_reference`, `online_classifier_restart_reference`, `stream_reference`, `continuation_reference` |
-| SGDOneClassSVM | Change `nu`, pause averaging and freeze the offset; check signed decision scores | Dense then CSR | `solver_reference`, `continuation_reference` |
+| SGDOneClassSVM | Reload `SgdOutlierFit` before and during an averaging pause, change `nu` and freeze the offset; check signed decision scores | Dense → CSR → dense | `solver_reference`, `continuation_reference` |
 | GaussianNB | Empirical class priors, new classes during updates, opt-in Serde. Smoothing uses **all** rows seen, so compare with fresh prefix fits rather than scikit-learn’s last-batch smoothing | Dense | `online_gaussian_reference`, `stream_reference`, `moment_reference` |
 | BernoulliNB, MultinomialNB, ComplementNB, CategoricalNB | [Declare distinct classes in any order](../benchmarks/tests/declared_classes_reference.rs). Count rows and probability columns use sorted order. [Keep counts across changes of cutoff and smoothing](streams/online.md#what-survives-a-change-of-settings), including older category codes. | Dense and CSR, except dense-only CategoricalNB | `declared_classes_reference`, `continuation_reference` |
 | Birch | Existing nodes keep their merge limits. Compare aligned leaf centers and labels across changes of radius and capacity with global clustering disabled. | Dense check; also accepts CSR | `continuation_reference` |

@@ -204,6 +204,17 @@ theorem bisect_sse (a b left right u v old x y : Int)
     grind
   omega
 
+-- After the left cluster splits, a point between the old and new
+-- midpoints still routes right, even though a left leaf is now nearer.
+-- Thus the leaf coordinates alone cannot reconstruct the fitted route.
+theorem bisect_route_gap (left leaf right q : Int)
+    (a : left < right) (b : leaf < right)
+    (lo : left + right < 2*q) (hi : 2*q < leaf + right) :
+    (q-right)^2 < (q-left)^2 ∧ (q-leaf)^2 < (q-right)^2 := by
+  have parent := Int.mul_pos (Int.sub_pos_of_lt a) (Int.sub_pos_of_lt lo)
+  have child := Int.mul_pos (Int.sub_pos_of_lt b) (Int.sub_pos_of_lt hi)
+  constructor <;> grind
+
 -- Mean shift maximizes a sum of positive parts max(0, h² - distance²).
 -- On the old neighborhood, taking its mean increases the unclipped sum;
 -- dropping newly negative terms and adding new neighbors can only help.

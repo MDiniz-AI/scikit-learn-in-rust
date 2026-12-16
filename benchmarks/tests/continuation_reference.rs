@@ -350,7 +350,7 @@ fn averaged_steps_across_reconfigured_batches_and_restarts() -> PyResult<()> {
 fn one_class_freezes_offset_then_promotes_average() -> PyResult<()> {
     let mut rng = StdRng::seed_from_u64(205);
     let mut data = |n| Matrix::from_shape_fn((n, 9), |_| rng.random_range(-1.0..1.));
-    let (a, b, q) = (data(1024), data(3072), data(1025));
+    let (a, b, q, c) = (data(1024), data(3072), data(1025), data(513));
     reference(|py| {
         let cfg = SGDOneClassSVM {
             nu: 0.125,
@@ -373,6 +373,7 @@ fn one_class_freezes_offset_then_promotes_average() -> PyResult<()> {
             .call((), Some(&params))?;
         model.call_method1("partial_fit", (a.to_pyarray(py),))?;
         let mut fit = cfg.partial_fit(&a, None).unwrap();
+        fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
         let offset = fit.offset();
         let mut next = cfg;
         next.nu = 0.25;
@@ -387,6 +388,18 @@ fn one_class_freezes_offset_then_promotes_average() -> PyResult<()> {
         assert_eq!(fit.offset(), offset);
         assert_eq!(fit.samples_seen(), 4096);
         close(&[offset], &model.getattr("offset_")?, 1e-10)?;
+        close(fit.coef(), &model.getattr("coef_")?, 1e-10)?;
+        // Restart during the pause. Resuming the average needs both the
+        // visible slopes and the last iterate from before the pause.
+        fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        next.options.average = Some(13);
+        next.options.fit_intercept = true;
+        model.setattr("average", 13)?;
+        model.setattr("fit_intercept", true)?;
+        model.call_method1("partial_fit", (c.to_pyarray(py),))?;
+        fit.partial_fit_with_config(&c, None, &next).unwrap();
+        assert_eq!(fit.samples_seen(), 4609);
+        close(&[fit.offset()], &model.getattr("offset_")?, 1e-10)?;
         close(fit.coef(), &model.getattr("coef_")?, 1e-10)?;
         close(
             &fit.decision_function(&q).unwrap(),

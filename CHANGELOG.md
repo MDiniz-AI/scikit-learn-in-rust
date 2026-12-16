@@ -13,6 +13,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   with `pickle` or `joblib` and continue training after reload. Several
   linear models also support `deepcopy` and saved predictions. See the
   [supported models and restart example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md).
+- Resume Python SGD, `Perceptron` and `MiniBatchKMeans` after saving.
+  `KMeans` and `BisectingKMeans` also keep their
+  [predictions and distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-save-the-intermediate-centers).
+  Rust's `serde` feature now checks `SgdOutlierFit`, `Clusters` and
+  `BisectingClusters` on load.
 
 ### Changed
 
