@@ -15,6 +15,7 @@ const HELP: &str = "\
 Usage: cargo xtask <command>
 
   catalog [--write]                 Compile imports and check or refresh the inventory
+  ci-openblas                       Install OpenBLAS from the Ubuntu runner's signed archive
   site                              Stage Rust documentation and the Three.js playbook
   serve [PORT]                      Preview target/site on loopback (default 8000)
   lessons                           Run Rust lessons and check the interactive viewer
@@ -52,6 +53,31 @@ fn run(command: &mut Command) -> Result<()> {
         .with_context(|| format!("starting {command:?}"))?;
     ensure!(status.success(), "{command:?} failed: {status}");
     Ok(())
+}
+
+// The hosted Ubuntu image also adds unrelated vendor package feeds. Use
+// the distribution's own mirrors and keyring for both APT operations.
+fn ci_openblas() -> Result<()> {
+    let sources = "/etc/apt/sources.list.d/ubuntu.sources";
+    ensure!(Path::new(sources).is_file(), "missing {sources}");
+    let apt = || {
+        let mut cmd = Command::new("sudo");
+        cmd.args(["-n", "apt-get"])
+            .args(["-o", &format!("Dir::Etc::sourcelist={sources}")])
+            .args(["-o", "Dir::Etc::sourceparts=-"])
+            .args(["-o", "APT::Get::List-Cleanup=false"])
+            .args(["-o", "Acquire::Retries=3"])
+            .args(["-o", "Acquire::http::Timeout=20"])
+            .args(["-o", "Acquire::https::Timeout=20"]);
+        cmd
+    };
+    run(apt().args(["update", "--error-on=any", "-qq"]))?;
+    run(apt().args([
+        "install",
+        "-y",
+        "--no-install-recommends",
+        "libopenblas-dev",
+    ]))
 }
 
 fn project(name: &str, dependency: &str) -> Result<tempfile::TempDir> {
@@ -107,6 +133,7 @@ fn main() -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
+        ["ci-openblas"] => ci_openblas(),
         ["catalog"] => catalog::check(false),
         ["catalog", "--write"] => catalog::check(true),
         ["terrain"] | ["terrain", "--write"] => terrain::render(args.len() == 2),
