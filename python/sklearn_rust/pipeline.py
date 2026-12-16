@@ -34,7 +34,11 @@ def _final_method(method):
 
 
 class Pipeline(_Estimator):
-    """Sequentially apply a list of transforms and a final estimator."""
+    """Apply transforms and a final estimator in sequence.
+
+    Pass fit arguments to a named step, e.g. ``ridge__sample_weight=w``.
+    A separate ``score(..., sample_weight=v)`` weights only the final score.
+    """
     _params = ("steps",)
 
     def __init__(self, steps):
@@ -116,19 +120,43 @@ class Pipeline(_Estimator):
             raise ValueError("Provide input_features for an all-passthrough pipeline")
         return np.asarray(names, dtype=object)
 
-    def _fit_transform_steps(self, X, y=None):
+    def _route_fit_params(self, fit_params):
+        if not self.steps:
+            raise ValueError("Cannot fit an empty pipeline")
+        routed = {}
+        for name, _ in self.steps:
+            if (not isinstance(name, str) or not name or "__" in name
+                    or name in self._params or name in routed):
+                raise ValueError(f"Invalid or duplicate step name: {name!r}")
+            routed[name] = {}
+        steps = self.named_steps
+        for key, value in fit_params.items():
+            name, _, param = key.partition("__")
+            if not param:
+                raise ValueError(f"Use step__parameter for fit arguments, got {key!r}")
+            if name not in steps or steps[name] in (None, "passthrough"):
+                raise ValueError(f"Unknown or disabled step for {key!r}")
+            routed[name][param] = value
+        # Validate nested destinations before an outer prefix can be refitted.
+        for name, params in routed.items():
+            if params and isinstance(steps[name], Pipeline):
+                steps[name]._route_fit_params(params)
+        return routed
+
+    def _fit_transform_steps(self, X, y, fit_params):
+        routed = self._route_fit_params(fit_params)
         Xt = X
-        for _, step in self.steps[:-1]:
+        for name, step in self.steps[:-1]:
             if step is None or step == "passthrough":
                 continue
-            Xt = _fit_transform(step, Xt, y)
-        return Xt
+            Xt = _fit_transform(step, Xt, y, **routed[name])
+        return Xt, routed[self.steps[-1][0]]
 
-    def fit(self: _PipelineT, X: Any, y: Any = None) -> _PipelineT:
-        Xt = self._fit_transform_steps(X, y)
+    def fit(self: _PipelineT, X: Any, y: Any = None, **fit_params: Any) -> _PipelineT:
+        Xt, params = self._fit_transform_steps(X, y, fit_params)
         final = self.steps[-1][1]
         if final is not None and final != "passthrough":
-            final.fit(Xt, y)
+            final.fit(Xt, y, **params)
         return self
 
     def _transform_prefix(self, X):
@@ -162,14 +190,15 @@ class Pipeline(_Estimator):
         return Xt if final in (None, "passthrough") else final.transform(Xt)
 
     @_final_method
-    def fit_transform(self, X, y=None):
-        Xt = self._fit_transform_steps(X, y)
+    def fit_transform(self, X, y=None, **fit_params):
+        Xt, params = self._fit_transform_steps(X, y, fit_params)
         final = self.steps[-1][1]
-        return Xt if final in (None, "passthrough") else _fit_transform(final, Xt, y)
+        return Xt if final in (None, "passthrough") else _fit_transform(final, Xt, y, **params)
 
     @_final_method
-    def score(self, X, y=None):
-        return self.steps[-1][1].score(self._transform_prefix(X), y)
+    def score(self, X, y=None, sample_weight=None):
+        params = {} if sample_weight is None else {"sample_weight": sample_weight}
+        return self.steps[-1][1].score(self._transform_prefix(X), y, **params)
 
 
 class FeatureUnion(_Transformer):

@@ -222,12 +222,12 @@ def _stack_names(blocks: list[tuple[str, NDArray[np.object_]]], verbose: Any) ->
     return np.asarray(output, dtype=object)
 
 
-def _fit_transform(step: Any, x: Any, y: Any) -> Any:
+def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     """Keep cross-fitted training values; frozen steps omit the combined call."""
     combined = getattr(step, "fit_transform", None)
     if combined is not None:
-        return combined(x, y)
-    return step.fit(x, y).transform(x)
+        return combined(x, y, **fit_params)
+    return step.fit(x, y, **fit_params).transform(x)
 
 
 def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
@@ -503,8 +503,8 @@ class _Estimator:
 
 
 class _Transformer(_Estimator):
-    def fit_transform(self, X: Any, y: Any = None) -> Any:
-        return self.fit(X, y).transform(X)
+    def fit_transform(self, X: Any, y: Any = None, **fit_params: Any) -> Any:
+        return self.fit(X, y, **fit_params).transform(X)
 
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().transform(_array(X))
@@ -548,5 +548,5 @@ class _Classifier(_Estimator):
         classes: NDArray[Any] = getattr(self, "classes_")
         return classes[codes]
 
-    def score(self, X: ArrayLike, y: ArrayLike) -> float:
-        return metrics.accuracy_score(y, self.predict(X))
+    def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        return metrics.accuracy_score(y, self.predict(X), sample_weight=sample_weight)
