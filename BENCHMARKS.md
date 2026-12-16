@@ -319,8 +319,9 @@ the median of the six paired differences in growth, in KiB.
 
 **Compare down the rows instead.** At 1,024 features the second load
 started and peaked higher in all 12 same-extension comparisons. Median
-paired peak increases were 8.05 and 9.13 MiB. Two calls can't tell us
-[whether that continues](https://github.com/dmoliveira/scikit-learn-in-rust/issues/314).
+paired peak increases were 8.05 and 9.13 MiB. The
+[longer run](#does-memory-keep-growing-after-a-copy-is-dropped) follows
+the same payload through 128 drops.
 Zero measured growth can mean reuse or a missed short peak. The wide
 timings went both ways; neither extension changed its pickle code.
 
@@ -330,6 +331,54 @@ with a fresh output path. Run `cargo xtask profile-summary docs/profiles/fitted-
 to check the archive. All 72 fresh workers matched the earlier input,
 saved bytes and predictions before and after the next batch. Worker and
 case order reversed each round. All 504 timed calls are included.
+
+### Does memory keep growing after a copy is dropped?
+
+**It leveled off, but only after a large increase.** At 1,024 features,
+post-drop RSS grew from about 94 MiB to 579 MiB by drop 64. In each of
+the 12 long runs, every reading from drop 64 through 128 fell within a
+4 MiB band. Each ended 4 MiB below its own reading at drop 64.
+
+The [recorded traces](docs/profiles/fitted-load-drops.json) follow one
+process at a time. The original Ridge and its 9,473,599-byte pickle stay
+in memory. **Live** is a reading just before releasing a loaded copy.
+**After drop** is a second reading after a weak reference confirms that
+the Python wrapper is gone. Each column shows the median of six workers
+on the [same Mac and two extensions](#does-copying-a-fitted-model-need-a-file-format).
+
+| Copy | Earlier live MiB | Earlier after drop MiB | Newer live MiB | Newer after drop MiB |
+|---:|---:|---:|---:|---:|
+| Before loading | — | 94.58 | — | 94.31 |
+| 1 | 102.91 | 102.92 | 102.84 | 102.85 |
+| 2 | 111.69 | 111.69 | 111.19 | 111.19 |
+| 8 | 160.98 | 160.98 | 160.52 | 160.52 |
+| 32 | 354.94 | 354.94 | 353.94 | 353.94 |
+| 64 | 587.39 | 579.39 | 586.49 | 578.49 |
+| 128 | 575.39 | 575.39 | 574.49 | 574.49 |
+
+At 8 features the post-drop readings stayed flat from drop 8 through
+128 in all 12 runs. At 128 features the largest range over that interval
+was 320 KiB. A dead wrapper tells us about object lifetime. RSS also
+counts memory available for reuse. [What accounts for the increase?](https://github.com/dmoliveira/scikit-learn-in-rust/issues/318)
+
+**What did the next call cost?** Fresh workers profiled loads 1, 2 and
+129 with the 0.5 ms sampler. At 1,024 features, median extra RSS on load
+129 was zero for both extensions, although their median peaks were still
+575.43 and 574.55 MiB. In 11 of 12 worker pairs, the median of seven
+subsequent calls was slower after 128 drops than after one. Across rounds,
+median times rose from 15.29 to 16.16 ms and from 15.07 to 16.52 ms.
+
+**Repeat.** Keep both [frozen libraries](#does-copying-a-fitted-model-need-a-file-format)
+and build the driver at `1528b5c`. Six rounds alternated case and
+extension order. All 108 workers matched the earlier input, pickle and
+predictions before and after the next batch. All 4,644 weak references
+cleared without forced collection. The 756 timed calls exclude tracing.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-bench --features reference --example fitted_copy
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --load-after 0,1,128 --rounds 6 --repeats 7 --threads 1 --output target/fitted-load-drops.json
+cargo xtask profile-summary docs/profiles/fitted-load-drops.json
+```
 
 ### What does a validation plan cost during fit?
 

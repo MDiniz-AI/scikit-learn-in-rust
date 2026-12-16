@@ -8,6 +8,8 @@ use std::{
     fs,
 };
 
+mod loads;
+
 pub fn show(paths: &[&str]) -> Result<()> {
     ensure!(
         !paths.is_empty(),
@@ -77,6 +79,7 @@ const WIDTHS: [&str; 2] = ["parallel_fits", "parallel_predictions"];
 struct Case<'a> {
     workers: BTreeSet<(u64, usize)>,
     phases: BTreeMap<&'a str, BTreeMap<u64, Pair>>,
+    traces: [Vec<loads::Trace>; 2],
     sizes: [Option<BTreeMap<&'a str, u64>>; 2],
     evidence: Option<Evidence<'a>>,
     changed: BTreeSet<&'a str>,
@@ -97,6 +100,9 @@ impl<'a> Case<'a> {
         let mut evidence = BTreeMap::new();
         let mut sizes = BTreeMap::new();
         let mut measured = false;
+        if let Some(trace) = loads::read(&job["method"], result.get("load_trace"))? {
+            self.traces[build].push(trace);
+        }
         for (key, value) in result {
             if value.get("trials_ms").is_some() {
                 let pair = self
@@ -116,7 +122,7 @@ impl<'a> Case<'a> {
                 pair[build] =
                     Some(measurement(value).with_context(|| format!("{key} in round {round}"))?);
                 measured = true;
-            } else if !matches!(key.as_str(), "round" | "build" | "job")
+            } else if !matches!(key.as_str(), "round" | "build" | "job" | "load_trace")
                 && !WIDTHS.contains(&key.as_str())
             {
                 if key.ends_with("_bytes") {
@@ -199,7 +205,7 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 
 fn summarize(report: &Value) -> Result<String> {
     let hashes = worker_hashes(report)?;
-    let mut cases = BTreeMap::<String, Case>::new();
+    let mut cases = BTreeMap::<(u64, u64, String), Case>::new();
     let runs = report["runs"].as_array().context("expected matched runs")?;
     let mut rounds = 0;
     for run in runs {
@@ -219,8 +225,14 @@ fn summarize(report: &Value) -> Result<String> {
                 job[key] = width.clone();
             }
         }
+        // Keep a load series in numeric order (1, 2, 128) without
+        // discarding any job settings from the matching key.
+        let order = job["method"]["AfterDrops"]
+            .as_u64()
+            .map(|n| (job["features"].as_u64().unwrap_or(0), n))
+            .unwrap_or_default();
         cases
-            .entry(job.to_string())
+            .entry((order.0, order.1, job.to_string()))
             .or_default()
             .record(run, round, &job)?;
     }
@@ -246,7 +258,7 @@ fn summarize(report: &Value) -> Result<String> {
     }
     text.push_str("\n\n");
     writeln!(text, "### Cases and per-worker evidence\n")?;
-    for (index, (job, case)) in cases.iter().enumerate() {
+    for (index, ((_, _, job), case)) in cases.iter().enumerate() {
         let check = if !case.changed.is_empty() {
             format!(
                 "**changed**: {}",
@@ -254,6 +266,8 @@ fn summarize(report: &Value) -> Result<String> {
             )
         } else if case.evidence.as_ref().is_none_or(BTreeMap::is_empty) {
             "no per-worker evidence".to_owned()
+        } else if !case.traces[0].is_empty() {
+            "identical non-measurement fields".to_owned()
         } else {
             "identical non-timing fields".to_owned()
         };
@@ -328,6 +342,7 @@ fn summarize(report: &Value) -> Result<String> {
             }
         }
     }
+    loads::append(&mut text, cases.values().map(|case| &case.traces))?;
     Ok(text)
 }
 
@@ -450,6 +465,34 @@ mod tests {
                 .0
                 .contains("2.0000 | 3.0000 | +1.0000 | 1 / 0 / 2")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn compare_drops_within_a_worker_and_check_intermediate_readings() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            run["job"]["method"] = json!({"AfterDrops": 3});
+            let i = run["round"].as_u64().unwrap() as usize - 1;
+            let (start, first) = [(10, 20), (20, 30), (30, 10)][i];
+            run["result"]["load_trace"] = json!({
+                "start_mib": start, "live_mib": [40, 40, 40], "dropped_mib": [first, 24, 22]
+            });
+        }
+        let text = summarize(&data)?;
+        // The two medians agree at 20 but two of three workers grew by 10.
+        assert!(text.contains("baseline | 1 | 40.0000 | 20.0000 | +10.0000 | 1 / 0 / 2"));
+        assert!(text.contains("current | 3 | 40.0000 | 22.0000 | -2.0000 | 3 / 0 / 0"));
+        assert!(!text.contains("**changed**"));
+        for invalid in [json!([40, 40]), json!([40, -1, 40])] {
+            data["runs"][0]["result"]["load_trace"]["live_mib"] = invalid;
+            assert!(summarize(&data).is_err());
+        }
+        data["runs"][0]["result"]
+            .as_object_mut()
+            .unwrap()
+            .remove("load_trace");
+        assert!(summarize(&data).is_err());
         Ok(())
     }
 
