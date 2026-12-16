@@ -442,12 +442,22 @@ the reservation already fit, 15 of 18 pairs took longer too.
 | 1 | 111.99 → 95.40 | 12.34 → 14.94 | 1 |
 | 128 | 575.17 → 94.56 | 12.19 → 14.83 | 1 |
 
+**Was the I/O adapter the bottleneck?** A [second experiment](docs/profiles/fitted-gram-slice.json)
+used the reservation with `ciborium`'s default features disabled, so
+it read directly from a byte slice. In this comparison with the same
+frozen original, all 18 pairs at 128 features and all 18 at 1,024
+features were slower. After 128 drops, the wide peak fell from 575.24
+to 94.27 MiB but time rose from 11.16 to 14.31 ms. We dropped this
+variant. Compare within each experiment: the baseline timings moved too.
+
 **Repeat.** Use the [snapshot build](#does-copying-a-fitted-model-need-a-file-format)
 at `5946934` and `3c1ff56`. Save each extension under its own name with
 `--save-worker`. Keep the [load driver and arguments](#does-memory-keep-growing-after-a-copy-is-dropped)
 from `1528b5c` and substitute these files for `--baseline` and `--extension`.
+For the adapter experiment, rebuild the second extension with
+`ciborium = { version = "0.2", default-features = false }` in `bindings/Cargo.toml`.
 The driver samples the peak on a separate call before timing seven more
-loads. Each of the 108 workers reproduced the earlier inputs, protocol-5
+loads. Each experiment's 108 workers reproduced the earlier inputs, protocol-5
 bytes and held-out predictions before and after the next batch.
 
 ### What does a validation plan cost during fit?
