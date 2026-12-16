@@ -3,15 +3,40 @@
 use super::{CUTOFF, scan};
 use crate::cache::MOVIELENS;
 use anyhow::{Result, ensure};
+use clap::Parser;
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{builds::hex, profile};
-use std::{collections::BTreeMap, io::Read, process::Command, time::Instant};
+use sklearn_bench::{
+    builds::{hex, system},
+    profile,
+};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{Read, Write},
+    path::PathBuf,
+    process::Command,
+    time::Instant,
+};
 
 const K: usize = 10;
 const RANK: usize = 16;
+const BOOTSTRAPS: usize = 1000;
+const TRAIN_SEED: u64 = 42;
+const SAMPLE_SEED: u64 = 43;
 type Factors = [f32; RANK];
+
+#[derive(Parser)]
+#[command(
+    name = "cargo xtask movie-ranking",
+    about = "Predict the next eligible four-star like after 2019-01-01 UTC. Requires the verified MovieLens 25M cache."
+)]
+struct Options {
+    /// Write aggregate results to a new JSON file instead of standard output.
+    #[arg(long)]
+    output: Option<PathBuf>,
+}
 
 #[derive(Default)]
 struct User {
@@ -134,7 +159,7 @@ fn dot(a: &Factors, b: &Factors) -> f32 {
 // Pairwise logistic matrix factorization. Sampling is a training operation
 // only. Every unobserved movie competes at retrieval, including long-tail IDs.
 fn factorize(data: &Data) -> (Vec<Factors>, Vec<Factors>) {
-    let mut random = StdRng::seed_from_u64(42);
+    let mut random = StdRng::seed_from_u64(TRAIN_SEED);
     let mut init = || std::array::from_fn(|_| random.random_range(-0.05..0.05));
     let mut items: Vec<Factors> = data.movies.iter().map(|_| init()).collect();
     let mut people = vec![[0.; RANK]; data.users.len()];
@@ -190,10 +215,13 @@ fn top(scores: &mut [f32], seen: &[usize]) -> Vec<usize> {
     ids
 }
 
-fn metrics(ids: &[usize], target: usize) -> [f64; 3] {
+fn metrics(ids: &[usize], target: usize) -> (usize, [f64; 3]) {
     match ids.iter().position(|&movie| movie == target) {
-        Some(i) => [1. / ids.len() as f64, 1., 1. / ((i + 2) as f64).log2()],
-        None => [0.; 3],
+        Some(i) => (
+            i + 1,
+            [1. / ids.len() as f64, 1., 1. / ((i + 2) as f64).log2()],
+        ),
+        None => (0, [0.; 3]),
     }
 }
 
@@ -202,9 +230,9 @@ fn average(rows: &[[f64; 3]]) -> [f64; 3] {
 }
 
 fn intervals(rows: &[[f64; 3]]) -> Vec<[f64; 2]> {
-    let mut rng = StdRng::seed_from_u64(43);
+    let mut rng = StdRng::seed_from_u64(SAMPLE_SEED);
     let mut samples = Vec::new();
-    for _ in 0..1000 {
+    for _ in 0..BOOTSTRAPS {
         let draw: Vec<_> = (0..rows.len())
             .map(|_| rows[rng.random_range(0..rows.len())])
             .collect();
@@ -213,7 +241,10 @@ fn intervals(rows: &[[f64; 3]]) -> Vec<[f64; 2]> {
     (0..3)
         .map(|j| {
             samples.sort_unstable_by(|a, b| a[j].total_cmp(&b[j]));
-            [samples[24][j], samples[974][j]]
+            [
+                samples[BOOTSTRAPS / 40 - 1][j],
+                samples[BOOTSTRAPS * 39 / 40 - 1][j],
+            ]
         })
         .collect()
 }
@@ -222,7 +253,9 @@ fn evaluate(data: &Data) -> Result<Value> {
     let start = Instant::now();
     let (people, items) = factorize(data);
     let mut result = json!({"split":data.summary, "factor_fit_s":start.elapsed().as_secs_f64(),
-        "metrics":["precision@10","recall@10","ndcg@10"],"seed":42,"rank":RANK,"epochs":3});
+        "metrics":["precision@10","recall@10","ndcg@10"],"seed":TRAIN_SEED,"rank":RANK,"epochs":3,
+        "bootstrap":{"unit":"user","resamples":BOOTSTRAPS,"seed":SAMPLE_SEED},
+        "k":K, "relevance_stars":4, "candidates":"all unseen training movies"});
     let popularity: Vec<_> = data.fans.iter().map(|fans| fans.len() as f32).collect();
     let mut baseline = Vec::new();
     for method in ["popularity", "item_cosine", "pairwise"] {
@@ -231,6 +264,9 @@ fn evaluate(data: &Data) -> Result<Value> {
         let mut times = Vec::new();
         let mut rows = Vec::new();
         let mut warm = Vec::new();
+        let mut fallback = Vec::new();
+        let mut ordered = Sha256::new();
+        let mut rank_counts = [0_usize; K + 1];
         for &(i, target) in &data.queries {
             let user = &data.users[i];
             let clock = Instant::now();
@@ -259,10 +295,18 @@ fn evaluate(data: &Data) -> Result<Value> {
                 ids.len() == K.min(items.len() - user.seen.len()),
                 "invalid candidate count"
             );
-            let score = metrics(&ids, target);
+            let (rank, score) = metrics(&ids, target);
+            // Compare complete ordered lists without publishing user histories.
+            ordered.update((ids.len() as u32).to_le_bytes());
+            for &id in &ids {
+                ordered.update(data.movies[id].to_le_bytes());
+            }
+            rank_counts[rank] += 1;
             rows.push(score);
             if user.last.is_some() {
                 warm.push(score);
+            } else {
+                fallback.push(score);
             }
             for j in ids {
                 covered[j] = true;
@@ -278,10 +322,15 @@ fn evaluate(data: &Data) -> Result<Value> {
             .collect();
         times.sort_unstable_by(f64::total_cmp);
         let count = covered.iter().filter(|&&v| v).count();
+        let gained = delta.iter().filter(|d| d[1] > 0.).count();
+        let lost = delta.iter().filter(|d| d[1] < 0.).count();
         result[method] = json!({
             "macro":average(&rows), "user_ci95":intervals(&rows),
             "paired_minus_popularity_ci95":intervals(&delta),
+            "gained_hits":gained, "lost_hits":lost, "rank_counts":rank_counts,
+            "ordered_sha256":hex(ordered),
             "warm":(!warm.is_empty()).then(|| average(&warm)), "warm_users":warm.len(),
+            "no_past_likes":(!fallback.is_empty()).then(|| average(&fallback)),
             "coverage":count as f64/items.len() as f64,"recommended_items": count,
             "query_ms_p50_p95":[times[times.len()/2],times[times.len()*95/100]],
         });
@@ -290,17 +339,38 @@ fn evaluate(data: &Data) -> Result<Value> {
 }
 
 pub fn run() -> Result<()> {
+    let args = Options::parse_from(env::args().skip(1));
+    if let Some(path) = &args.output {
+        ensure!(
+            !path.try_exists()?,
+            "choose a new report file: {}",
+            path.display()
+        );
+    }
     MOVIELENS.verify()?;
+    let revision = Command::new("git").args(["rev-parse", "HEAD"]).output()?;
+    ensure!(revision.status.success(), "revision unavailable");
+    let start = Instant::now();
     let (mut result, baseline, peak) = profile(|| {
         let mut archive = zip::ZipArchive::new(MOVIELENS.open(0)?)?;
         let data = load(archive.by_name("ml-25m/ratings.csv")?, 25_000_095)?;
         evaluate(&data)
     })?;
-    let revision = Command::new("git").args(["rev-parse", "HEAD"]).output()?;
-    ensure!(revision.status.success(), "revision unavailable");
+    result["elapsed_s"] = json!(start.elapsed().as_secs_f64());
+    result["dataset"] = json!(MOVIELENS);
+    result["system"] = json!(system()?);
+    result["worker_sha256"] = json!(hex(
+        Sha256::new().chain_update(fs::read(env::current_exe()?)?)
+    ));
     result["revision"] = json!(std::str::from_utf8(&revision.stdout)?.trim());
-    result["rss_mib"] = json!({"baseline":baseline as f64/1048576., "peak":peak as f64/1048576.});
-    println!("{}", serde_json::to_string_pretty(&result)?);
+    result["rss_mib"] = json!({"baseline":baseline as f64/1048576., "peak":peak as f64/1048576.,
+                               "growth":(peak-baseline) as f64/1048576.});
+    let report = serde_json::to_string_pretty(&result)?;
+    if let Some(path) = args.output {
+        writeln!(fs::File::create_new(path)?, "{report}")?;
+    } else {
+        println!("{report}");
+    }
     Ok(())
 }
 
@@ -321,9 +391,67 @@ mod tests {
         assert_eq!(data.summary["future_likes_outside_catalog"], 1);
         let ids = top(&mut [100., 1., 2.], &data.users[0].seen);
         assert_eq!(ids, [2, 1]);
-        assert_eq!(metrics(&ids, 1), [0.5, 1., 1. / 3f64.log2()]);
+        assert_eq!(metrics(&ids, 1), (2, [0.5, 1., 1. / 3f64.log2()]));
         assert_eq!(top(&mut [0.; 12], &[0]), (1..=10).collect::<Vec<_>>());
-        assert_eq!(metrics(&ids, 0), [0.; 3]);
+        assert_eq!(metrics(&ids, 0), (0, [0.; 3]));
+        Ok(())
+    }
+
+    #[test]
+    fn hand_ranked_users_keep_short_lists_and_both_kinds_of_fallback() -> Result<()> {
+        let input = b"userId,movieId,rating,timestamp\n\
+            1,10,5,1\n1,40,1,2\n1,30,4,1546300800\n1,20,4,1546300800\n\
+            2,10,4,1\n2,20,5,2\n2,40,5,3\n3,30,4,1\n4,30,5,2\n5,30,4,1\n\
+            6,10,5,1546300800\n7,30,2,2\n7,20,5,1546300800\n8,30,3,1546300802\n";
+        let data = load(input.as_slice(), 14)?;
+        assert_eq!(data.queries, [(0, 1), (5, 0), (6, 1)]);
+        assert_eq!(data.summary["no_target"], 1);
+        let result = evaluate(&data)?;
+        // Popularity order is 30,10,20,40. After prior ratings are removed
+        // the three lists have lengths 2,4,3. All three hits are second.
+        let discount = 1. / 3f64.log2();
+        assert_eq!(result["popularity"]["rank_counts"][2], 3);
+        let precision = (0.5 + 0.25 + 1. / 3.) / 3.;
+        for method in ["popularity", "item_cosine", "pairwise"] {
+            assert_eq!(result[method]["macro"][0], precision);
+            assert_eq!(result[method]["macro"][1], 1.);
+            assert_eq!(result[method]["warm_users"], 1);
+            assert_eq!(
+                result[method]["no_past_likes"],
+                json!([(0.25 + 1. / 3.) / 2., 1., discount])
+            );
+            assert_eq!(result[method]["recommended_items"], 4);
+            assert_eq!(
+                result[method]["paired_minus_popularity_ci95"][1],
+                json!([0., 0.])
+            );
+        }
+        // Only user 1 has an anchor, and only movie 20 shares a fan with
+        // that anchor among the candidates. Its rank improves from 2 to 1.
+        assert_eq!(result["popularity"]["warm"][2], discount);
+        assert_eq!(result["item_cosine"]["warm"][2], 1.);
+        assert_eq!(result["item_cosine"]["rank_counts"][1], 1);
+        assert_eq!(result["item_cosine"]["rank_counts"][2], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn future_only_users_and_changed_targets_cannot_perturb_training_draws() -> Result<()> {
+        let train = "userId,movieId,rating,timestamp\n\
+            2,6,5,1\n2,7,4,1\n4,8,4,2\n4,9,4,3\n6,9,5,2\n";
+        let a = load(format!("{train}2,8,5,{CUTOFF}\n").as_bytes(), 6)?;
+        let b = load(
+            format!("{train}1,9,4,{CUTOFF}\n2,9,5,{CUTOFF}\n3,99,5,{CUTOFF}\n").as_bytes(),
+            8,
+        )?;
+        assert_eq!(a.summary["train_sha256"], b.summary["train_sha256"]);
+        assert_eq!(a.summary["catalog_sha256"], b.summary["catalog_sha256"]);
+        assert_ne!(a.summary["queries_sha256"], b.summary["queries_sha256"]);
+        assert_eq!(a.users[0].last, Some((1, 1)));
+        let (people, items) = factorize(&a);
+        let (other, changed) = factorize(&b);
+        assert_eq!(items, changed);
+        assert_eq!(people, [other[1], other[3], other[4]]);
         Ok(())
     }
 }
