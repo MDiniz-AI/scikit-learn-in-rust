@@ -291,6 +291,9 @@ coordinates on the same build. For independent fits, the small kernel
 examples allow `1e-10` absolute error for rounding and sparse PCA allows
 `3e-6` for differences in the iterative dictionary solver. Equal nonzero
 eigenvalues can give different bases for the same subspace on a fresh fit.
+On a larger holdout, `cargo xtask reference projection_restart_reference`
+checks all 97 sampled row IDs and projects 521 new rows. The centered RBF
+case checks the learned inverse too.
 
 ## Can identical dictionaries learn differently?
 
@@ -513,6 +516,11 @@ Fit nine landmarks to eight readings. Two adjacent landmarks equal `2`,
 at ranks `2/8` and `3/8`. The fitted transformer uses their midpoint,
 `0.3125`. A reading above the largest landmark gets rank `1`.
 
+Why the midpoint? Count in sixteenths. The extreme ranks are `4` and `6`.
+Picking `5` is at most one step from either end. Picking either end puts
+you two steps from the other. The [Lean proof](../proofs/Baselines.lean)
+`tied_rank_center` shows this for any interior tie interval.
+
 ```python
 import pickle
 from sklearn_rust import QuantileTransformer
@@ -531,6 +539,8 @@ keep their implicit zeros. A fitted `PowerTransformer` instead saves
 one exponent per feature and, when standardized, its log origin, mean
 and scale. The [restart checks](../tests/test_marginals.py) include a
 worker that applies a power fitted on negatives to a positive reading.
+The [larger comparison](../benchmarks/tests/projection_restart_reference.rs)
+checks both directions on 17 columns with continuous and rounded readings.
 
 ## What does a scale of one mean?
 
