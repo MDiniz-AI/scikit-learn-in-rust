@@ -18,6 +18,10 @@ name = "cv_binding"
 required-features = ["reference"]
 
 [[example]]
+name = "fitted_copy"
+required-features = ["reference"]
+
+[[example]]
 name = "ordinal_binding"
 required-features = ["reference"]
 

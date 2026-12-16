@@ -10,7 +10,7 @@ use std::{
     fs::File,
     io::{self, Write},
     num::NonZeroUsize,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -27,6 +27,9 @@ pub struct Options {
     rounds: NonZeroUsize,
     #[command(flatten)]
     builds: Builds,
+    /// Compare two native libraries using a single fixed worker executable.
+    #[arg(skip)]
+    pub extension: Option<PathBuf>,
 }
 
 pub fn worker<J: DeserializeOwned, T: Serialize>(run: fn(J) -> Result<T>) -> Result<bool> {
@@ -62,9 +65,16 @@ impl Options {
         mut report: Value,
         mut check: impl FnMut(&str, usize, &J, &T) -> Result<()>,
     ) -> Result<()> {
-        let Some(builds) = self.builds.prepare()? else {
+        let runner = env::current_exe()?;
+        let current = self.extension.as_ref().unwrap_or(&runner);
+        let Some(builds) = self.builds.prepare_artifact(current.canonicalize()?)? else {
             return Ok(());
         };
+        let runner_hash = || hashes(&[("runner", runner.clone())]);
+        if self.extension.is_some() {
+            report["runner_sha256"] = runner_hash()?[0]["sha256"].clone();
+            report["artifact"] = json!("extension");
+        }
         let before = hashes(&builds)?;
         if let [baseline, current] = before.as_slice() {
             ensure!(
@@ -74,11 +84,15 @@ impl Options {
         }
         let mut runs = Vec::new();
         let mut cases: Vec<_> = jobs.iter().collect();
-        let mut order: Vec<_> = builds.iter().collect();
+        let mut order: Vec<_> = builds.iter().zip(&before).collect();
         for round in 1..=self.rounds.get() {
             for &job in &cases {
-                for (build, path) in &order {
-                    let result = trial(path, self.threads, job)?;
+                for ((build, path), identity) in &order {
+                    let result = if self.extension.is_some() {
+                        trial(&runner, self.threads, &(path, &identity["sha256"], job))?
+                    } else {
+                        trial(path, self.threads, job)?
+                    };
                     check(build, round, job, &result)?;
                     runs.push(json!({"round":round, "build":build, "job":job, "result":result}));
                 }
@@ -88,8 +102,14 @@ impl Options {
         }
         ensure!(
             before == hashes(&builds)?,
-            "a worker executable changed during the run"
+            "a measured build changed during the run"
         );
+        if self.extension.is_some() {
+            ensure!(
+                report["runner_sha256"] == runner_hash()?[0]["sha256"],
+                "runner changed"
+            );
+        }
         if let Some(path) = &self.builds.output {
             report["builds"] = json!(before);
             report["threads"] = json!(self.threads);

@@ -14,6 +14,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   linear models also support `deepcopy` and saved predictions. See the
   [supported models and restart example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md).
 
+### Changed
+
+- `copy.deepcopy` now copies supported fitted Rust models directly. All
+  [18 Ridge copies](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
+  were faster. The separate pickle control used more extra process memory
+  ([#307](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307)).
+
 ## 0.2.0 — 2026-12-16
 
 If you're comparing models, you can now see which folds decided the

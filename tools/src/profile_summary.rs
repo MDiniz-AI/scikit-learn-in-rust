@@ -158,6 +158,15 @@ fn side(build: &Value) -> Result<usize> {
     }
 }
 
+fn sha256(value: &Value) -> Result<&str> {
+    let hash = value.as_str().context("missing SHA-256")?;
+    ensure!(
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid SHA-256"
+    );
+    Ok(hash)
+}
+
 fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
     let mut hashes = ["", ""];
     for build in report["builds"]
@@ -166,12 +175,7 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
     {
         let slot = &mut hashes[side(build)?];
         ensure!(slot.is_empty(), "duplicate build");
-        let hash = build["sha256"].as_str().context("missing worker SHA-256")?;
-        ensure!(
-            hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid SHA-256"
-        );
-        *slot = hash;
+        *slot = sha256(&build["sha256"])?;
     }
     ensure!(
         !hashes.contains(&""),
@@ -214,6 +218,10 @@ fn summarize(report: &Value) -> Result<String> {
         &hashes[0][..12],
         &hashes[1][..12]
     );
+    if report["artifact"] == "extension" {
+        let runner = sha256(&report["runner_sha256"]).context("checking extension driver")?;
+        write!(text, " (extensions) · shared driver `{}`", &runner[..12])?;
+    }
     if let Some(threads) = report["threads"].as_u64() {
         let unit = if threads == 1 { "thread" } else { "threads" };
         write!(text, " · {threads} Rayon {unit}")?;
@@ -349,6 +357,18 @@ mod tests {
         assert!(table.contains("5.0000 | 5.0000 | +0.0000 | 0 / 3 / 0"));
         data["runs"][1]["result"]["outcome"]["score"] = json!(0.6);
         assert!(summarize(&data)?.contains("**changed**: outcome"));
+        Ok(())
+    }
+
+    #[test]
+    fn extensions_need_two_distinct_libraries_and_one_identified_driver() -> Result<()> {
+        let mut data = report();
+        data["artifact"] = json!("extension");
+        assert!(summarize(&data).is_err());
+        data["runner_sha256"] = json!("c".repeat(64));
+        assert!(summarize(&data)?.contains("(extensions) · shared driver `cccccccccccc`"));
+        data["builds"][1]["sha256"] = data["builds"][0]["sha256"].clone();
+        assert!(summarize(&data).is_err());
         Ok(())
     }
 

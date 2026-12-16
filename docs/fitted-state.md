@@ -54,6 +54,11 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - A pipeline or search can be saved when **every** component supports it.
   A frozen step shared within a search stays shared within the copy.
 
+To compare two possible next batches in memory, use `copy.deepcopy(line)`
+and call `partial_fit` on each branch. The copy gets its own statistics
+without encoding a byte stream. [Measure the difference](../BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
+on a narrow and a wide table.
+
 Python keeps the parameters and labels. Rust saves the fitted values in
 a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).

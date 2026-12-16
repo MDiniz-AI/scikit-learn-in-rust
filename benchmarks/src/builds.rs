@@ -45,7 +45,7 @@ pub fn system() -> Result<String> {
 
 #[derive(clap::Args)]
 pub struct Builds {
-    /// Optional earlier build of this command to run alongside this one.
+    /// Earlier executable (or extension for extension comparisons).
     #[arg(long)]
     baseline: Option<PathBuf>,
     /// Copy this build to a new file for a future --baseline, then exit.
@@ -59,7 +59,10 @@ pub struct Builds {
 impl Builds {
     /// `None` means the caller requested a snapshot instead of a run.
     pub fn prepare(&self) -> Result<Option<Vec<Build>>> {
-        let current = env::current_exe()?;
+        self.prepare_artifact(env::current_exe()?)
+    }
+
+    pub fn prepare_artifact(&self, current: PathBuf) -> Result<Option<Vec<Build>>> {
         if let Some(path) = &self.save_worker {
             let mut src = File::open(current)?;
             let mut dst = File::create_new(path)?;

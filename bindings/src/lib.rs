@@ -79,6 +79,10 @@ fn invalid(reason: &'static str) -> PyErr {
 struct Scale(StandardScaler);
 #[pymethods]
 impl Scale {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }
@@ -129,6 +133,10 @@ impl Scale {
 struct NormalEquations(RidgeStats);
 #[pymethods]
 impl NormalEquations {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }
@@ -171,6 +179,10 @@ impl TryFrom<LinearModel> for Linear {
 
 #[pymethods]
 impl Linear {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }
@@ -222,6 +234,10 @@ impl Linear {
 struct Bayes(GaussianNB);
 #[pymethods]
 impl Bayes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }

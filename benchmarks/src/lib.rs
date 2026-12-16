@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "reference")]
+pub mod binding;
 pub mod builds;
 pub mod criteo;
 mod data;
