@@ -24,12 +24,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
+- Fit `MaxAbsScaler`, `MinMaxScaler` and `RobustScaler` on observed
+  values when some readings are NaN. See how [an all-missing batch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-missing-batch-change-the-next-answer)
+  affects the next update after a restart.
 - Use `MaxAbsScaler` with [sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
   in Rust and Python. Mix dense and CSR batches after a reload and scale
-  sparse one-hot columns without filling in the zeros. `MaxAbsScaler`,
-  `MinMaxScaler` and `RobustScaler` skip NaNs during fitting and preserve
-  [undefined columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-missing-batch-change-the-next-answer)
-  across restarts.
+  sparse one-hot columns without filling in the zeros.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical
