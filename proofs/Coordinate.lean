@@ -443,6 +443,16 @@ theorem sgd_prediction_step (score next optimum y m lambda eta d : Int)
   have := congrArg (fun a => eta*a) stationary
   grind
 
+-- Two visits to the same squared-error example, with effective steps
+-- a/d and -a/d, no clipping, penalty or intercept. The second visit
+-- acts on the updated residual, leaving a quadratic rather than zero change.
+theorem sgd_opposite_steps (score middle next y a d : Int)
+    (first : d*(middle-score) = a*(y-score))
+    (second : d*(next-middle) = -a*(y-middle)) :
+    d*d*(next-score) = a*a*(y-score) := by
+  have := congrArg (fun v => a*v) first
+  grind
+
 -- A CSR prediction skips implicit zeros. Removing zero-valued terms
 -- preserves each binary classifier's dot product in exact arithmetic.
 theorem sparse_topic_score (terms : List (Int × Int)) :
