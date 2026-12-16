@@ -65,6 +65,80 @@ def test_multilabel_reads_each_row_before_requesting_the_next():
     assert model.inverse_transform(z) == [(3,), (1,), (2,)]
 
 
+@pytest.mark.parametrize("labels", [["dog", "cat", "dog"], ["dog", "cat", "pig"], [42, 42]])
+def test_sparse_label_binarizer_round_trip_and_new_labels(labels):
+    from sklearn.preprocessing import LabelBinarizer
+
+    model = sr.LabelBinarizer(sparse_output=True)
+    z = model.fit_transform(labels)
+    assert z.format == "csr"
+    np.testing.assert_array_equal(model.inverse_transform(z), labels)
+    ref = LabelBinarizer(sparse_output=True).fit(labels)
+    query = [labels[-1], "unknown" if isinstance(labels[0], str) else 17, labels[0]]
+    expected = ref.inverse_transform(ref.transform(query))
+    new = model.transform(query)
+    for scores in (new, new.tocsc(), new.toarray()):
+        np.testing.assert_array_equal(model.inverse_transform(scores), expected)
+
+
+@pytest.mark.parametrize("threshold", [-.5, 0., .5, None])
+def test_sparse_label_binarizer_strict_binary_threshold(threshold):
+    from scipy import sparse
+    from sklearn.preprocessing import LabelBinarizer
+
+    labels = [13, 7]
+    model = sr.LabelBinarizer().fit(labels)
+    ref = LabelBinarizer().fit(labels)
+    values = np.array([-.5, 0., .5, .75])
+    expected = ref.inverse_transform(values[:, None], threshold=threshold)
+    for scores in (values, sparse.csr_array(values[:, None]), sparse.csc_matrix(values[:, None])):
+        np.testing.assert_array_equal(model.inverse_transform(scores, threshold), expected)
+
+
+def test_sparse_label_binarizer_considers_first_implicit_and_stored_zero():
+    from scipy import sparse
+    from sklearn.preprocessing import LabelBinarizer
+
+    labels = ["red", "gold", "blue", "mint"]
+    model = sr.LabelBinarizer().fit(labels)
+    # All missing, negative prefix, stored zero before and after a gap,
+    # fully stored negatives, two equal positive maxima.
+    scores = sparse.csr_matrix((
+        [-2., -1., 0., -2., 0., -5., -2., -2., -3., 7., 7.],
+        [0, 1, 0, 0, 2, 0, 1, 2, 3, 1, 3],
+        [0, 0, 2, 3, 5, 9, 11],
+    ), shape=(6, 4))
+    expected = LabelBinarizer().fit(labels).inverse_transform(scores.toarray())
+    np.testing.assert_array_equal(expected, ["blue", "mint", "blue", "gold", "gold", "gold"])
+    np.testing.assert_array_equal(model.inverse_transform(scores), expected)
+    assert scores.nnz == 11
+    with pytest.raises(ValueError):
+        model.inverse_transform(scores[:, :3])
+
+
+def test_wide_label_binarizer_inverse_does_not_expand_scores(monkeypatch):
+    from scipy import sparse
+
+    def forbid_dense(*args, **kwargs):
+        raise AssertionError("expanded the sparse score matrix")
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", forbid_dense)
+    labels = np.arange(8192)[::-1]
+    model = sr.LabelBinarizer(sparse_output=True)
+    scores = model.fit_transform(labels)
+    assert scores.nnz == len(labels)
+    np.testing.assert_array_equal(model.inverse_transform(scores), labels)
+
+
+def test_dense_label_binarizer_inverse_needs_no_scipy(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "scipy", None)
+    monkeypatch.setitem(sys.modules, "scipy.sparse", None)
+    model = sr.LabelBinarizer().fit(["b", "a"])
+    np.testing.assert_array_equal(model.inverse_transform([.5, .6]), ["a", "b"])
+
+
 def test_label_and_categorical_encoders():
     le = sr.LabelEncoder().fit(["cat", "dog", "cat", "bird"])
     codes = le.transform(["dog", "bird"])
@@ -260,6 +334,117 @@ def test_ferro_trees_and_ensembles():
 
     rte = sr.RandomTreesEmbedding(n_estimators=5, max_depth=3, random_state=0).fit(X)
     assert rte.transform(X).shape[0] == 40
+
+
+def _same_blocks(actual, expected):
+    from scipy import sparse
+
+    assert actual.shape == expected.shape
+    assert sparse.issparse(actual) == sparse.issparse(expected)
+    if sparse.issparse(expected):
+        assert actual.format == "csr"
+        actual, expected = actual.toarray(), expected.toarray()
+    assert actual.dtype.kind != "O"
+    np.testing.assert_allclose(actual, expected, atol=1e-13)
+
+
+@pytest.mark.parametrize("kind", ["one", "mixed", "sparse", "dense"])
+def test_column_transformer_branch_storage_and_held_out_order(kind):
+    from sklearn import preprocessing
+    from sklearn.compose import ColumnTransformer
+
+    def branches(lib):
+        cat = lib.OneHotEncoder(handle_unknown="ignore")
+        if kind == "one":
+            return [("category", cat, [0])]
+        if kind == "dense":
+            return [("number", lib.StandardScaler(), [1]), ("original", "passthrough", [0])]
+        second = lib.StandardScaler() if kind == "mixed" else lib.OneHotEncoder(handle_unknown="ignore")
+        return [("category", cat, [0]), ("second", second, [1])]
+
+    x = np.array([[0, 4], [1, 5], [0, 8]])
+    q = np.array([[1, 8], [7, 4]])
+    model = sr.ColumnTransformer(branches(sr))
+    ref = ColumnTransformer(branches(preprocessing))
+    _same_blocks(model.fit_transform(x), ref.fit_transform(x))
+    assert model.sparse_output_ == ref.sparse_output_
+    _same_blocks(model.transform(q), ref.transform(q))
+
+
+@pytest.mark.parametrize("threshold", [0., .25, .3, 1.])
+def test_column_transformer_learns_strict_density_cutoff_once(threshold):
+    from sklearn.compose import ColumnTransformer
+    from sklearn.preprocessing import OneHotEncoder
+
+    x = np.arange(4)[:, None]  # Training density is exactly 1/4.
+    q = [[17], [18]]  # Discarded categories make this density zero.
+    model = sr.ColumnTransformer([("a", sr.OneHotEncoder(handle_unknown="ignore"), [0])],
+                                 sparse_threshold=threshold)
+    ref = ColumnTransformer([("a", OneHotEncoder(handle_unknown="ignore"), [0])],
+                            sparse_threshold=threshold)
+    model.fit(x)
+    ref.fit(x)
+    assert model.sparse_output_ == ref.sparse_output_ == (threshold > .25)
+    _same_blocks(model.transform(q), ref.transform(q))
+
+
+def test_column_transformer_counts_dense_zeros_as_stored():
+    x = np.column_stack([np.arange(4), np.zeros(4)])
+    model = sr.ColumnTransformer([("id", sr.OneHotEncoder(), [0])], remainder="passthrough")
+    # Four stored indicators plus four stored dense zeros: 8/20, not 4/20.
+    assert isinstance(model.fit_transform(x), np.ndarray)
+    assert not model.sparse_output_
+    with pytest.raises(ValueError, match="sparse_threshold"):
+        model.set_params(sparse_threshold=1.1).fit(x)
+    np.testing.assert_array_equal(model.transform([[2, 5]]), [[0, 0, 1, 0, 5]])
+
+
+@pytest.mark.parametrize("kind", ["mixed", "sparse", "dense"])
+def test_feature_union_preserves_sparse_outputs_and_weights(kind):
+    from sklearn import preprocessing
+    from sklearn.pipeline import FeatureUnion
+
+    def branches(lib):
+        def cat():
+            return lib.OneHotEncoder(handle_unknown="ignore")
+        return [("left", lib.StandardScaler() if kind == "dense" else cat()),
+                ("right", cat() if kind == "sparse" else lib.StandardScaler())]
+
+    weights = {"left": -2., "right": .5}
+    model = sr.FeatureUnion(branches(sr), transformer_weights=weights)
+    ref = FeatureUnion(branches(preprocessing), transformer_weights=weights)
+    x = np.array([[0, 4], [1, 5], [0, 8]])
+    _same_blocks(model.fit_transform(x), ref.fit_transform(x))
+    q = np.array([[1, 5], [2, 4]])
+    _same_blocks(model.transform(q), ref.transform(q))
+
+
+def test_wide_sparse_branches_stay_compressed(monkeypatch):
+    from scipy import sparse
+
+    def forbid_dense(*args, **kwargs):
+        raise AssertionError("Unexpected dense indicator table")
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", forbid_dense)
+    x = np.arange(4096)[:, None]
+    for model in (sr.ColumnTransformer([("id", sr.OneHotEncoder(), [0])]),
+                  sr.FeatureUnion([("id", sr.OneHotEncoder())])):
+        z = model.fit_transform(x)
+        assert z.shape == (len(x), len(x)) and z.nnz == len(x)
+        np.testing.assert_array_equal(model.transform([[47], [3]]).indices, [47, 3])
+
+
+def test_dense_composition_needs_no_scipy(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "scipy", None)
+    monkeypatch.setitem(sys.modules, "scipy.sparse", None)
+    x = np.array([[2., 3.], [4., 5.]])
+    col = sr.ColumnTransformer([("scaled", sr.StandardScaler(), [0, 1])])
+    union = sr.FeatureUnion([("scaled", sr.StandardScaler())])
+    for model in (col, union):
+        np.testing.assert_array_equal(model.fit_transform(x), [[-1., -1.], [1., 1.]])
+        np.testing.assert_array_equal(model.transform([[3., 4.]]), [[0., 0.]])
 
 
 @pytest.mark.parametrize("method", ["fit", "fit_transform"])

@@ -81,13 +81,40 @@ def _split_source(cv, x, y, groups):
     return cv
 
 
+def _split_pairs(cv, x, y, groups):
+    for pair in _split_source(cv, x, y, groups):
+        try:
+            train, test = pair
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Expected (train, test) index pairs") from exc
+        yield train, test
+
+
 def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
-    """Resolve ``cv`` like ``check_cv``: None means 5 folds."""
+    """Reuse external folds across fits without retaining the splitter's buffers."""
     if cv is None:
         cv = 5
     if isinstance(cv, numbers.Integral) and groups is None:
         return _kfold_splits(len(x), cv, y=y, stratified=classifier)
-    return list(_split_source(cv, x, y, groups))
+    n = x.shape[0] if hasattr(x, "shape") else len(x)
+
+    def snapshot(rows):
+        # One owned array per side, preserving compact masks and narrow indices.
+        rows = np.array(rows, copy=True)
+        if rows.dtype.kind == "b" and rows.shape == (n,) and rows.any():
+            return rows
+        if rows.ndim != 1 or rows.dtype.kind not in "iu" or not rows.size:
+            raise ValueError("Expected nonempty integer row indices or one boolean per row")
+        if rows.min() < 0 or rows.max() >= n:
+            raise ValueError("Split indices out of range")
+        return rows
+
+    # Finish both copies before requesting another pair, even the final
+    # next() call that lets a generator clean up its work arrays.
+    splits = [(snapshot(a), snapshot(b)) for a, b in _split_pairs(cv, x, y, groups)]
+    if not splits:
+        raise ValueError("Expected at least one validation split")
+    return splits
 
 
 def _row_indices(rows, n):
@@ -114,18 +141,9 @@ def _native_cv(cv, x, y, groups, *, default=5):
             return None  # Ridge leave-one-out
         if isinstance(cv, numbers.Integral):
             return _integer(cv, "cv", 2)
-    pairs = _split_source(cv, x, y, groups)
+    pairs = _split_pairs(cv, x, y, groups)
     n = x.shape[0] if hasattr(x, "shape") else len(x)
-
-    def indices():
-        for pair in pairs:
-            try:
-                train, test = pair
-            except (ValueError, TypeError) as exc:
-                raise ValueError("Expected (train, test) index pairs") from exc
-            yield _row_indices(train, n), _row_indices(test, n)
-
-    return _native.Splits(indices())
+    return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
 
 
 class _BaseSearchCV(_Estimator):
