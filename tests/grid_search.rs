@@ -5,7 +5,7 @@ use sklearn_rust::{
     linear_model::Ridge,
     model_selection::{
         Direction, GridSearchCV, SelectRows, Split, TunedThresholdClassifierCV, group_k_fold,
-        stratified_k_fold, time_series_split, walk_forward,
+        k_fold, stratified_k_fold, time_series_split, walk_forward,
     },
     pipeline::Pipeline,
 };
@@ -17,6 +17,33 @@ fn mse(y: &Vector, pred: &Vector) -> sklearn_rust::Result<f64> {
         .map(|(a, b)| (a - b).powi(2))
         .sum::<f64>()
         / y.len() as f64)
+}
+
+#[test]
+fn unshuffled_folds_are_ordered_replayable_and_unequal() {
+    let folds = k_fold(11, 3).unwrap();
+    let mut iter = folds.clone();
+    let first = iter.next().unwrap();
+    let last = iter.next_back().unwrap();
+    assert_eq!(first.test, [0, 1, 2, 3]);
+    assert_eq!(last.test, [8, 9, 10]);
+    assert_eq!(iter.len(), 1);
+    let middle = iter.next().unwrap();
+    assert_eq!(middle.train, [0, 1, 2, 3, 8, 9, 10]);
+    assert_eq!(middle.test, [4, 5, 6, 7]);
+    assert_eq!(folds.collect::<Vec<_>>(), [first, middle, last]);
+    for (rows, count) in [(0, 2), (3, 1), (3, 4), (usize::MAX, 2)] {
+        assert!(k_fold(rows, count).is_err());
+    }
+}
+
+#[test]
+fn leave_one_out_plan_can_skip_to_the_last_split() {
+    // Materializing all pairs here would take 80 GB on a 64-bit host.
+    let n = 100_000;
+    let last = k_fold(n, n).unwrap().nth(n - 1).unwrap();
+    assert_eq!(last.test, [n - 1]);
+    assert!(last.train.into_iter().eq(0..n - 1));
 }
 
 #[test]

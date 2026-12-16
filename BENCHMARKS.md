@@ -194,6 +194,118 @@ cargo run --release --locked -p sklearn-bench --example validation_plans -- --ba
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --sparse --output target/cv-sparse.json
 ```
 
+### What does an integer CV search keep in memory?
+
+The [Ridge study](benchmarks/examples/cv_binding.rs) starts **before**
+split preparation. Compare `GridSearchCV(cv=k)` with the same unshuffled
+`KFold` supplied as an iterator or a list. A fourth control uses
+`TimeSeriesSplit(gap=3)`; it excludes the gap and future rows, so compare
+it only with its own baseline. [Work through one fold](docs/model_selection.md#how-many-indices-does-a-fold-need).
+
+**The compact integer plan lowered peak and extra search RSS in 8/8
+pairs. Search time was mixed.** We used 200,003 rows and four features.
+Each cell below compares eager → compact medians; paired time is the
+median difference within rounds.
+
+| Folds · raw trials | Whole search ms | Paired ms | Faster pairs | Search peak MiB | Search extra MiB |
+|---|---:|---:|---:|---:|---:|
+| [5](docs/profiles/cv-binding-five.json) | 62.93 → 61.14 | −4.69 | 3/4 | 154.59 → 148.32 | 28.49 → 22.44 |
+| [20](docs/profiles/cv-binding-twenty.json) | 459.79 → 600.39 | +17.89 | 1/4 | 184.23 → 158.79 | 57.91 → 32.06 |
+
+| Folds | Prepare ms | Iterate ms | Gather ms | Fold fits ms | Separate refit ms |
+|---|---:|---:|---:|---:|---:|
+| 5 | 0.2867 → 0.0013 | 0.0002 → 0.1094 | 9.40 → 7.87 | 46.53 → 39.80 | 2.97 → 2.96 |
+| 20 | 3.7338 → 0.0020 | 0.0007 → 2.7514 | 62.25 → 66.74 | 440.95 → 571.34 | 5.19 → 5.62 |
+
+Preparation got faster and bare iteration got slower in all eight pairs.
+The eager version only looks up array handles during iteration. The new
+one builds each pair again for each penalty. That alone doesn't explain
+the 20-fold timing difference: even the fit-only clocks varied widely
+under competing load. The four eager search times ranged from 424 to
+1,715 ms. Keep the memory finding separate from a speed claim.
+
+**Who owns the indices?** At five folds the eager integer plan held
+`5 × 200,003 × 8 = 8,000,120` bytes of indices. The compact plan held
+zero **index arrays** between traversals. It still generates 8,000,120
+bytes per traversal, or 32,000,480 at 20 folds. Here are the five-fold
+controls using the same candidate wrapper:
+
+| Plan · candidate wrapper | Prepare ms | Search ms | Search RSS MiB · start / peak / extra |
+|---|---:|---:|---:|
+| Integer | 0.0013 | 61.14 | 125.88 / 148.32 / 22.44 |
+| Streamed `KFold` | 1.3719 | 59.57 | 125.95 / 157.58 / 31.87 |
+| Prebuilt `KFold` list | 0.4303 | 69.87 | 136.32 / 163.22 / 27.09 |
+| Three-row gap | 0.2796 | 46.11 | 125.93 / 170.47 / 44.63 |
+
+The list looks cheaper than the iterator by **extra** RSS. But the list
+already held 8,000,120 caller bytes at the start, and the search snapshots
+both sides of each fold. Its process peaked higher. The gap plan holds
+only 5,333,360 bytes of indices and fits varying training prefixes. Index
+bytes alone cannot predict its process peak.
+
+**Controls.** Both builds use the same dense features and noisy linear
+target (seed 227), Ridge penalties `[0.1, 1, 100]` and 1,024 independent
+holdout rows (seed 228). At five folds the first two ordinary mean R²
+scores differed by only `2.51 × 10⁻¹⁰`. Rounding to six places before
+selecting a winner would hide the difference. Workers check ordered
+indices, the digest of every separately fitted fold score, the search
+means, the first winning penalty and the prediction digest against each
+equivalent plan. A standalone full-data fit must reproduce the search
+predictions exactly. All 128 workers passed. Both ordinary searches and
+the five-fold gap chose `0.1` (holdout R² `0.97385492`). The 20-fold
+gap chose `1` (`0.97385517`). Always predicting the training mean gave
+`−0.00083560`.
+
+**What the clocks cover.** One process prepares the plan, traverses it
+once without gathering data, then traverses it again gathering features
+and targets. `fold_fits` times only the `3 × k` Ridge fits on gathered
+training rows. A fresh process times the **whole search**, including
+preparation, scoring and final refit. It then times a separate full-data
+`refit` at the winning penalty. These phases overlap; don't add them.
+Each phase samples RSS on a separate first pass, including work outside
+the fit timer. Sampling every 0.5 ms can miss short peaks.
+
+`retained_bytes` counts the prepared plan's index payload, `caller_bytes`
+counts a list held before measurement, and `traversal_bytes` counts every
+index yielded on one pass. None includes Python objects, allocator
+overhead, feature copies or the model. The search worker inspects a fresh
+plan **after** timing, so inspection cannot raise the search peak.
+`rows_per_second` normalizes each phase by input rows, even when
+the phase visits those rows several times.
+
+Medians across four rounds, reversing both job and build order, three
+timed calls per phase per worker. Each RSS column has its own median.
+On 16 December 2026: Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1
+release, CPython 3.12.16, scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1,
+one Rayon thread and BLAS thread limits set to one.
+
+```sh
+cargo xtask profile-summary docs/profiles/cv-binding-five.json docs/profiles/cv-binding-twenty.json
+```
+
+Only `wrapper_sha256` and, for integer CV, `retained_bytes` should change
+in the evidence. The shared package hash includes the extension.
+
+**Reproduce.** Provision the [pinned environment](benchmarks/requirements.txt)
+with `cargo xtask reference selection_reference` in each checkout. Run the
+first command at `3ff22a0`, then the rest at `3517ec9`. Keep the frozen
+worker accessible. Both executables embed `model_selection.py` and use
+one candidate extension and the same remaining Python files. Use `.so`
+on Linux. Choose unused output names.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example cv_binding -- --extension target/release/lib_native.dylib --save-worker target/cv-eager
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example cv_binding -- --extension target/release/lib_native.dylib --save-worker target/cv-compact
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 target/cv-compact --baseline target/cv-eager --extension target/release/lib_native.dylib --rows 200003 --folds 5 --threads 1 --repeats 3 --rounds 4 --output target/cv-binding-five.json
+```
+
+Repeat with `--folds 20` and a new path. For a small offline check after
+setup, use `--rows 103 --folds 5 --rounds 1 --repeats 1`. The separate
+[Rust check](benchmarks/examples/cv_binding/check.rs) rejects reordered
+training rows and leaking a gap or future row. The [binding tests](tests/test_cv_splits.py)
+also compare a 53-row Ridge grid and unseen predictions with scikit-learn.
+
 ### Selection inside each fold
 
 [Read the exercises and results](docs/selection.md#which-rows-should-a-selector-hold-out).

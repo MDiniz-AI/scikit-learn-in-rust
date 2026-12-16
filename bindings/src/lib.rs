@@ -315,6 +315,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<topics::Topics>()?;
     m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
+    m.add_class::<folds::PlainFolds>()?;
     m.add_class::<folds::Splits>()?;
     m.add_function(wrap_pyfunction!(folds::sample_parameter_indices, m)?)?;
     m.add_class::<features::MissingInput>()?;

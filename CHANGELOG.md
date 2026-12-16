@@ -7,6 +7,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Rust's [`model_selection::k_fold`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-many-indices-does-a-fold-need)
+  yields one ordered pair at a time. Clone the iterator to replay the
+  remaining folds or skip ahead with `nth`.
+
+### Changed
+
+- Python regression searches with integer `cv` now build indices on
+  demand. [Peak search memory fell in eight matched pairs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
+  Regenerating indices costs time: three of four 20-fold searches slowed down.
+
 ## 0.1.1 — 2026-12-16
 
 This patch speeds up clustering on narrow tables and fixes Python fits

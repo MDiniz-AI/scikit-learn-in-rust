@@ -494,6 +494,24 @@ theorem fold_scatter (start stop n row : Nat)
   · rw [List.getElem?_range' (by omega)]
     simp [Nat.add_sub_of_le lo]
 
+-- An ordinary fold needs exactly n indices while in use. Its training
+-- offset i is unchanged in the prefix, then jumps by the held-out width.
+theorem fold_training_offset (start stop n i : Nat)
+    (ordered : start ≤ stop) (bound : stop ≤ n) (valid : i < n - (stop - start)) :
+    let train := List.range start ++ List.range' stop (n - stop)
+    train.length + (stop - start) = n ∧
+      train[i]? = some (if i < start then i else i + (stop - start)) := by
+  dsimp
+  constructor
+  · simp only [List.length_append, List.length_range, List.length_range']
+    omega
+  · split
+    · rw [List.getElem?_append_left (by simp; omega), List.getElem?_range (by omega)]
+    · rw [List.getElem?_append_right (by simp; omega), List.length_range,
+          List.getElem?_range' (by omega), Nat.one_mul]
+      congr 1
+      omega
+
 -- A fixed candidate sees just the two ordered lists. Changing a gap or
 -- future row cannot change this fold's score. This says nothing about a
 -- candidate grid derived from all observations, or the final full refit.
