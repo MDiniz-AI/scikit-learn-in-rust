@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Changed
+
+- HDBSCAN can now skip edges on narrow dense Euclidean inputs. In the
+  [paired study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-we-skip-edges-without-changing-the-tree)
+  all fits ran faster with identical memberships, at a small cost in memory.
+
 ## 0.1.0 — 2026-12-16
 
 This first source release gives learners a fixed starting point for

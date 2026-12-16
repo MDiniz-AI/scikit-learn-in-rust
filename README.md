@@ -785,8 +785,9 @@ branches with `ClusterSelection::Eom` or fine-grained groups with
 `ClusterSelection::Leaf`. The result includes membership strengths and
 offers `dbscan_clustering(distance, min_size)` to cut the tree without
 border points. Optional centroids and medoids use those strengths as
-weights. The exact spanning-tree pass takes quadratic time and linear
-working space in the row count; it never builds a pairwise distance table.
+weights. The exact spanning-tree pass uses linear working space and takes
+quadratic time in the worst case. For narrow Euclidean inputs it can
+[skip a whole block of points](docs/sparse-distances.md#when-can-hdbscan-skip-an-edge).
 Equal-weight edges keep their insertion order. A different tie order in
 NumPy's default sort can change branch membership or strength at a split.
 
