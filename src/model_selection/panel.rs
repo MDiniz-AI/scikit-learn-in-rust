@@ -47,14 +47,53 @@ pub struct PanelFold {
     pub excluded: Vec<(usize, Exclusion)>,
 }
 
-/// Each fold fits once at the cutoff. A label arriving exactly then is too
-/// late. Test labels need not be available at prediction time. Windows may
-/// overlap; the same test row can be predicted from different fits.
-pub fn panel_folds(
-    rows: &[PanelRow],
-    windows: &[Window<'_>],
+struct Plan {
+    start: i64,
+    end: i64,
+    cohort: BTreeSet<usize>,
     history: History,
-) -> Result<Vec<PanelFold>> {
+}
+
+enum Assignment {
+    Train,
+    Test,
+    Excluded(Exclusion),
+}
+
+impl Plan {
+    fn assign(&self, row: &PanelRow) -> Assignment {
+        if row.time < self.start {
+            if self.history == History::Unseen && self.cohort.contains(&row.group) {
+                Assignment::Excluded(Exclusion::ReservedGroup)
+            } else if row.label_time.is_none_or(|t| t >= self.start) {
+                Assignment::Excluded(Exclusion::UnresolvedAtCutoff)
+            } else {
+                Assignment::Train
+            }
+        } else if row.time >= self.end {
+            Assignment::Excluded(Exclusion::AfterWindow)
+        } else if self.cohort.contains(&row.group) {
+            Assignment::Test
+        } else {
+            Assignment::Excluded(Exclusion::OutsideTestCohort)
+        }
+    }
+
+    fn split(&self, rows: &[PanelRow], mut skip: impl FnMut(usize, Exclusion)) -> Split {
+        let mut train = Vec::new();
+        let mut test = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            match self.assign(row) {
+                Assignment::Train => train.push(i),
+                Assignment::Test => test.push(i),
+                Assignment::Excluded(reason) => skip(row.id, reason),
+            }
+        }
+        Split { train, test }
+    }
+}
+
+fn plans(rows: &[PanelRow], windows: &[Window<'_>], history: History) -> Result<Vec<Plan>> {
     if windows.is_empty() {
         return Err("expected at least one panel window");
     }
@@ -71,40 +110,49 @@ pub fn panel_folds(
             if window.start >= window.end || cohort.is_empty() {
                 return Err("expected a nonempty panel interval and test cohort");
             }
-            let mut train = Vec::new();
-            let mut test = Vec::new();
-            let mut excluded = Vec::new();
-            for (i, row) in rows.iter().enumerate() {
-                let reserved = cohort.contains(&row.group);
-                let reason = if row.time < window.start {
-                    if reserved && history == History::Unseen {
-                        Exclusion::ReservedGroup
-                    } else if row.label_time.is_none_or(|t| t >= window.start) {
-                        Exclusion::UnresolvedAtCutoff
-                    } else {
-                        train.push(i);
-                        continue;
-                    }
-                } else if row.time >= window.end {
-                    Exclusion::AfterWindow
-                } else if !reserved {
-                    Exclusion::OutsideTestCohort
-                } else {
-                    test.push(i);
-                    continue;
-                };
-                excluded.push((row.id, reason));
-            }
-            if train.is_empty() || test.is_empty() {
+            let plan = Plan {
+                start: window.start,
+                end: window.end,
+                cohort,
+                history,
+            };
+            // Validate the entire schedule before the first fit. Only look
+            // for witnesses here; don't retain every fold's row indices.
+            // Skip historical rows before a test-cohort lookup, especially
+            // when an unseen fold has a long training history.
+            if !rows
+                .iter()
+                .any(|row| row.time < plan.start && matches!(plan.assign(row), Assignment::Train))
+                || !rows.iter().any(|row| {
+                    row.time >= plan.start && matches!(plan.assign(row), Assignment::Test)
+                })
+            {
                 return Err("panel restrictions leave an empty training or test partition");
             }
-            Ok(PanelFold {
-                cutoff: window.start,
-                split: Split { train, test },
-                excluded,
-            })
+            Ok(plan)
         })
         .collect()
+}
+
+/// Each fold fits once at the cutoff. A label arriving exactly then is too
+/// late. Test labels need not be available at prediction time. Windows may
+/// overlap; the same test row can be predicted from different fits.
+pub fn panel_folds(
+    rows: &[PanelRow],
+    windows: &[Window<'_>],
+    history: History,
+) -> Result<Vec<PanelFold>> {
+    Ok(plans(rows, windows, history)?
+        .into_iter()
+        .map(|plan| {
+            let mut excluded = Vec::new();
+            PanelFold {
+                cutoff: plan.start,
+                split: plan.split(rows, |id, reason| excluded.push((id, reason))),
+                excluded,
+            }
+        })
+        .collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +167,7 @@ pub struct Prediction<T> {
 /// Call `fit_predict` once per fold. It must return one value per test index,
 /// in order, using features available at that row's prediction time. Do not
 /// refit on answers inside the window. No averaging across repeated row IDs.
+/// Validates every window first, then materializes only one split at a time.
 pub fn out_of_fold<T>(
     rows: &[PanelRow],
     windows: &[Window<'_>],
@@ -126,19 +175,20 @@ pub fn out_of_fold<T>(
     mut fit_predict: impl FnMut(&Split) -> Result<Vec<T>>,
 ) -> Result<Vec<Prediction<T>>> {
     let mut predictions = Vec::new();
-    for (fold, part) in panel_folds(rows, windows, history)?.into_iter().enumerate() {
-        let values = fit_predict(&part.split)?;
-        if values.len() != part.split.test.len() {
+    for (fold, plan) in plans(rows, windows, history)?.into_iter().enumerate() {
+        let split = plan.split(rows, |_, _| {});
+        let values = fit_predict(&split)?;
+        if values.len() != split.test.len() {
             return Err("expected one prediction per panel test row");
         }
         predictions.extend(
-            part.split
+            split
                 .test
                 .into_iter()
                 .zip(values)
                 .map(|(i, value)| Prediction {
                     fold,
-                    cutoff: part.cutoff,
+                    cutoff: plan.start,
                     row_id: rows[i].id,
                     prediction_time: rows[i].time,
                     value,
