@@ -419,6 +419,7 @@ impl Weights {
         self.scale = 1.;
     }
 
+    #[inline]
     fn update(&mut self, x: Features<'_>, i: usize, step: f64, decay: f64, threshold: f64) {
         self.scale *= decay;
         self.l1 *= decay;
@@ -436,8 +437,20 @@ impl Weights {
         if step == 0. && self.truncation.is_none() {
             return;
         }
-        self.budget += threshold;
         let factor = step / self.scale;
+        // Plain L2 and unpenalized updates need neither a truncation
+        // budget nor an average correction. Decide once for the whole row.
+        if self.truncation.is_none() && self.sum.is_none() {
+            let scale2 = self.scale * self.scale;
+            x.visit(i, |j, v| {
+                let old = self.raw[j];
+                let new = old + factor * v;
+                self.l2 += scale2 * (new - old) * (new + old);
+                self.raw[j] = new;
+            });
+            return;
+        }
+        self.budget += threshold;
         x.visit(i, |j, v| {
             let old = self.raw[j];
             let gradient_step = factor * v;
