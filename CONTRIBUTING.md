@@ -106,7 +106,8 @@ uv run --no-project pytest -q tests
 [planner](.github/ci.py) narrows checks for recognized Python, PyO3, Rust
 integration test, guide, notebook and proof changes. For example, a binding
 module runs formatting, Clippy and both Python builds; a change to a Rust
-integration test runs the native job. Exports, shared inputs, uncertain diffs and
+integration test runs the native job. A changelog entry adds the Playbook
+check. Exports, shared inputs, uncertain diffs and
 pushes to `main` get the full set. The required `rust` check verifies every
 planned result. Run `python3 .github/test_ci.py` and `actionlint` when
 changing routing. Playbook deployment requires a successful run on the

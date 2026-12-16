@@ -26,7 +26,7 @@ def jobs_for(paths):
         elif re.fullmatch(r"proofs/\w+\.lean", path):
             # The staged evidence dashboard also checks theorem links.
             jobs.update(("lean", "playbook"))
-        elif path in {"README.md", "CONTRIBUTING.md"} or re.fullmatch(
+        elif path in {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"} or re.fullmatch(
             r"docs/[\w-]+\.(md|html|css|js)|notebooks/[\w-]+\.ipynb", path
         ):
             jobs.add("playbook")

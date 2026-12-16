@@ -22,6 +22,16 @@ class CheckSelection(unittest.TestCase):
         self.assertEqual(jobs_for(["tests/svm_one_class.rs"]), {"native", "benchmarks"})
         self.assertEqual(jobs_for(["bindings/src/svm.rs"]), {"python", "benchmarks"})
 
+    def test_release_notes_add_guide_checks_without_overriding_the_change(self):
+        notes = ["CHANGELOG.md"]
+        self.assertEqual(jobs_for(notes), {"playbook"})
+        self.assertEqual(jobs_for(notes + ["python/sklearn_rust/model_selection.py"]),
+                         {"python", "playbook"})
+        self.assertEqual(jobs_for(notes + ["tests/svm_kernel.rs"]),
+                         {"native", "benchmarks", "playbook"})
+        self.assertEqual(jobs_for(notes + ["Cargo.toml", "Cargo.lock"]), ALL)
+        self.assertEqual(jobs_for(notes + ["tools/src/release_notes.rs"]), ALL)
+
     def test_shared_inputs_override_fast_paths(self):
         for path in (
             "python/sklearn_rust/__init__.py", "bindings/src/lib.rs", "docs/svm.md",
