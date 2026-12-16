@@ -17,6 +17,9 @@ def jobs_for(paths):
             return ALL
         if re.fullmatch(r"python/sklearn_rust/\w+\.py|tests/test_\w+\.py", path):
             jobs.add("python")
+        elif path == "docs/playbook.js":
+            # tests/test_playbook.py executes the embedded Python lessons.
+            jobs.update(("python", "playbook"))
         elif re.fullmatch(r"proofs/\w+\.lean", path):
             # The staged evidence dashboard also checks theorem links.
             jobs.update(("lean", "playbook"))

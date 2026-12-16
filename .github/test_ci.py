@@ -10,6 +10,7 @@ class CheckSelection(unittest.TestCase):
         paths = ["python/sklearn_rust/compose.py", "tests/test_full_coverage.py"]
         self.assertEqual(jobs_for(paths), {"python"})
         self.assertEqual(jobs_for(paths + ["docs/sample-weights.md"]), {"python", "playbook"})
+        self.assertEqual(jobs_for(["docs/playbook.js"]), {"python", "playbook"})
         self.assertEqual(jobs_for(["proofs/Streaming.lean"]), {"lean", "playbook"})
         self.assertEqual(jobs_for(["notebooks/batch-loss.ipynb"]), {"playbook"})
 
