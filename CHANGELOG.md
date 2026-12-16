@@ -12,6 +12,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `StandardScaler` accepts `copy`, `with_mean` and `with_std`.
   Scale dense columns while keeping zero fixed, or center without changing
   units ([#335](https://github.com/dmoliveira/scikit-learn-in-rust/issues/335)).
+- Use Python `LinearRegression(positive=True)` or Rust `solve_positive`
+  for dense least squares with nonnegative slopes and a free intercept.
+  Each target can use different columns. See the [constant-column comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_robust.py)
+  for a case where the intercept can differ ([#337](https://github.com/dmoliveira/scikit-learn-in-rust/issues/337)).
 
 ## 0.5.0 — 2026-12-16
 
