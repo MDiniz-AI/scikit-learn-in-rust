@@ -45,6 +45,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.
 
+### Changed
+
+- Dense quantile transforms reuse each feature's landmarks across a block
+  of rows. The inverse checks the fitted ranks before using a direct lookup.
+  See the [timings and rounding example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-quantile-grid-matter).
+
 ### Fixed
 
 - Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
