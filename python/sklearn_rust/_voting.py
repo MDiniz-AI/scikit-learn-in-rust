@@ -8,7 +8,7 @@ from .preprocessing import LabelEncoder
 
 
 class _Voting(_EnsembleMembers):
-    _params = ("estimators", "weights", "n_jobs", "verbose")
+    _params: tuple[str, ...] = ("estimators", "weights", "n_jobs", "verbose")
 
     def __init__(self, estimators, *, weights=None, n_jobs=None, verbose=False):
         self.estimators = estimators

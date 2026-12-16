@@ -243,14 +243,14 @@ def _stack_predictions(model, x, method, classes, *, fold=False):
 def _stack_columns(blocks, x, passthrough):
     if passthrough:
         if hasattr(x, "tocsr"):
-            from scipy.sparse import hstack
+            from scipy.sparse import hstack  # type: ignore[import-untyped]
             return hstack([*blocks, x], format=x.format)
         blocks = [*blocks, x]
     return np.hstack(blocks)
 
 
 class _Stacking(_EnsembleMembers):
-    _params = ("estimators", "final_estimator", "cv", "n_jobs", "passthrough", "verbose")
+    _params: tuple[str, ...] = ("estimators", "final_estimator", "cv", "n_jobs", "passthrough", "verbose")
     stack_method = "predict"
 
     def __init__(self, estimators, final_estimator=None, *, cv=None, n_jobs=None,

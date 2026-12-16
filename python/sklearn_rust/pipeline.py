@@ -47,8 +47,9 @@ class Pipeline(_Estimator):
             raise AttributeError("Empty pipeline has no classes_")
         return self.steps[-1][1].classes_
 
+    # Unlike estimators that use _store, a pipeline delegates its width and cannot set it.
     @property
-    def n_features_in_(self) -> int:
+    def n_features_in_(self) -> int:  # type: ignore[override]
         """Input width before the first transformation."""
         if not self.steps:
             raise AttributeError("Empty pipeline has no n_features_in_")

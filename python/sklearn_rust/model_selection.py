@@ -218,7 +218,7 @@ class _BaseSearchCV(_Estimator):
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
     _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
-    _params = ("estimator", "cv", "refit")
+    _params: tuple[str, ...] = ("estimator", "cv", "refit")
 
     def _candidate(self, params):
         # A grid may replace a whole pipeline step. Keep the user's original

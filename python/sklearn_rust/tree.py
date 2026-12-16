@@ -41,10 +41,12 @@ def _class_weights(classes, codes, class_weight, sample_weight):
 
 
 class _TreeSettings(_Estimator):
-    _params = ("criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
-               "max_features", "random_state", "min_impurity_decrease")
+    _params: tuple[str, ...] = (
+        "criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
+        "max_features", "random_state", "min_impurity_decrease",
+    )
     _splitter = "best"
-    _features = None
+    _features: str | float | None = None
 
     def __init__(self, *, criterion=None, splitter=None, max_depth=None, min_samples_split=2,
                  min_samples_leaf=1, max_features=..., random_state=None, min_impurity_decrease=0.0):
