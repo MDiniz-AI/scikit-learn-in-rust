@@ -1,5 +1,6 @@
 """Replay saved predictions and align trees by bootstrapped training membership."""
 import argparse
+from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -79,7 +80,28 @@ def load(folder, split, x, y, q, truth):
     return report, draws, trees, predictions
 
 
-def branches(x, q, draws, trees_a, trees_b):
+def exact_scores(x, y, counts, rows, cuts):
+    """Score all distinct midpoints, with exact binary64 targets and integer weights."""
+    weighted = {i: int(counts[i]) * Fraction(float(y[i])) for i in rows}
+    total = sum(weighted.values())
+    mass = int(counts[rows].sum())
+    scores = {}
+    for j in range(x.shape[1]):
+        order = rows[np.argsort(x[rows, j])]
+        left, weight = Fraction(), 0
+        for a, b in zip(order[:-1], order[1:], strict=True):
+            left += weighted[a]
+            weight += int(counts[a])
+            if x[a, j] < x[b, j]:
+                mid = (x[a, j] + x[b, j]) / 2
+                scores[j, mid] = left**2 / weight + (total - left)**2 / (mass - weight)
+    best = max(scores.values())
+    if any(scores.get(tuple(cut)) != best for cut in cuts):
+        raise ValueError("a changed cut is not an exact optimum")
+    return dict(candidates=len(scores), optima=sum(score == best for score in scores.values()))
+
+
+def branches(x, y, q, draws, trees_a, trees_b):
     for i, (a, b) in enumerate(zip(trees_a, trees_b, strict=True)):
         counts = np.bincount(draws[i], minlength=len(x))
         stack = [("", "", 0, 0, np.flatnonzero(counts), np.arange(len(q)), False)]
@@ -101,8 +123,9 @@ def branches(x, q, draws, trees_a, trees_b):
                 raise ValueError(f"tree {i} at {path}: different training partitions")
             aligned = (q[test, fb] <= tb) ^ flipped
             if (fa, ta) != (fb, tb):
+                cuts = [[int(fa), float(ta)], [int(fb), float(tb)]]
                 yield dict(tree=i, paths=[path, path_b], train=len(train), queries=len(test),
-                           cuts=[[int(fa), float(ta)], [int(fb), float(tb)]], nested=nested,
+                           cuts=cuts, exact=exact_scores(x, y, counts, train, cuts), nested=nested,
                            reversed_children=flipped, switched=test[query != aligned].tolist())
                 nested = True
             # A switched query has already left the common path. Count it
@@ -132,7 +155,7 @@ def compare(a, b):
             raise ValueError("unmatched bootstrap rows")
         result[mode] = {key: sum(s[key] != t[key] for s, t in pairs)
                         for key in ["structure_sha256", "predictions_sha256", "rmse"]}
-    cuts = list(branches(x, q, draws, trees_a, trees_b))
+    cuts = list(branches(x, y, q, draws, trees_a, trees_b))
     result["seed42"] = dict(
         changed_predictions=np.flatnonzero(pa != pb).tolist(),
         largest_change=float(abs(pa - pb).max()),

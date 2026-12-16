@@ -60,6 +60,10 @@
             1.1271241903305054
           ]
         ],
+        "exact": {
+          "candidates": 248,
+          "optima": 2
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -85,6 +89,10 @@
             2.134074568748474
           ]
         ],
+        "exact": {
+          "candidates": 24,
+          "optima": 4
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -107,6 +115,10 @@
             1.8852776288986206
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": true,
         "reversed_children": true,
         "switched": []
@@ -129,6 +141,10 @@
             -3.205932855606079
           ]
         ],
+        "exact": {
+          "candidates": 880,
+          "optima": 2
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -154,6 +170,10 @@
             0.8100165128707886
           ]
         ],
+        "exact": {
+          "candidates": 144,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
@@ -178,6 +198,10 @@
             0.29865152575075626
           ]
         ],
+        "exact": {
+          "candidates": 24,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -200,6 +224,10 @@
             -1.136201560497284
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -222,6 +250,10 @@
             1.1657666265964508
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -246,6 +278,10 @@
             0.9354871511459351
           ]
         ],
+        "exact": {
+          "candidates": 32,
+          "optima": 3
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -268,6 +304,10 @@
             1.7766490578651428
           ]
         ],
+        "exact": {
+          "candidates": 56,
+          "optima": 3
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
@@ -292,6 +332,10 @@
             0.06354141980409622
           ]
         ],
+        "exact": {
+          "candidates": 24,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -314,6 +358,10 @@
             0.23753002285957336
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -336,6 +384,10 @@
             -0.45858538895845413
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -358,6 +410,10 @@
             -0.02699093520641327
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -380,6 +436,10 @@
             -0.22507872804999352
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -402,6 +462,10 @@
             0.9662971794605255
           ]
         ],
+        "exact": {
+          "candidates": 24,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -424,6 +488,10 @@
             1.39890518784523
           ]
         ],
+        "exact": {
+          "candidates": 40,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -449,6 +517,10 @@
             -0.4884781837463379
           ]
         ],
+        "exact": {
+          "candidates": 32,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -473,6 +545,10 @@
             2.4233702421188354
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": true,
         "switched": [
@@ -497,6 +573,10 @@
             1.2423662543296814
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": true,
         "reversed_children": true,
         "switched": []
@@ -519,6 +599,10 @@
             -1.4862192869186401
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -541,6 +625,10 @@
             0.8144140169024467
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 5
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -563,6 +651,10 @@
             1.495123267173767
           ]
         ],
+        "exact": {
+          "candidates": 80,
+          "optima": 2
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -585,6 +677,10 @@
             -1.8943437337875366
           ]
         ],
+        "exact": {
+          "candidates": 40,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -607,6 +703,10 @@
             -1.9906557202339172
           ]
         ],
+        "exact": {
+          "candidates": 48,
+          "optima": 2
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
@@ -631,6 +731,10 @@
             -1.0988859832286835
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -653,6 +757,10 @@
             1.8187819123268127
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -675,6 +783,10 @@
             0.522122859954834
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
@@ -700,6 +812,10 @@
             -0.13619612157344818
           ]
         ],
+        "exact": {
+          "candidates": 40,
+          "optima": 2
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -724,6 +840,10 @@
             0.21406985633075237
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -746,6 +866,10 @@
             0.12950497586280107
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -768,6 +892,10 @@
             -0.6799900829792023
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
         "nested": true,
         "reversed_children": false,
         "switched": []
@@ -790,6 +918,10 @@
             -0.054277923656627536
           ]
         ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
         "nested": true,
         "reversed_children": true,
         "switched": []
@@ -812,6 +944,10 @@
             1.1560550332069397
           ]
         ],
+        "exact": {
+          "candidates": 32,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
@@ -836,6 +972,10 @@
             2.0128467082977295
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -858,6 +998,10 @@
             1.5631508827209473
           ]
         ],
+        "exact": {
+          "candidates": 56,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": false,
         "switched": []
@@ -880,6 +1024,10 @@
             1.7282692193984985
           ]
         ],
+        "exact": {
+          "candidates": 104,
+          "optima": 4
+        },
         "nested": false,
         "reversed_children": true,
         "switched": [
@@ -905,6 +1053,10 @@
             0.7482438385486603
           ]
         ],
+        "exact": {
+          "candidates": 24,
+          "optima": 3
+        },
         "nested": false,
         "reversed_children": true,
         "switched": []
@@ -927,6 +1079,10 @@
             -0.18692265450954437
           ]
         ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
         "nested": false,
         "reversed_children": false,
         "switched": [
