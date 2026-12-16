@@ -360,6 +360,14 @@ theorem pairwise_vote_lead (a b x y dx dy : Int) (lead : b < a)
   have upper := Int.mul_nonneg (show 0 ≤ dy-y by omega) (Int.le_of_lt px)
   grind
 
+-- Against words (+1,-1) and (-1,+1), distances distinguish two positive
+-- scores even though their signs are identical. Use integer responses in
+-- common units u to represent exact fractions x/u and y/u.
+theorem output_code_margin (x y u : Int) (unit : 0 < u) (larger : x < y) :
+    (x+u)^2 + (y-u)^2 < (x-u)^2 + (y+u)^2 := by
+  have := Int.mul_pos unit (show 0 < y-x by omega)
+  grind
+
 -- A signed hard vote is a class code and an integer number of weight units.
 -- A code with no votes scores zero, including gaps between observed codes.
 def voteScore (votes : List (Nat × Int)) (code : Nat) :=

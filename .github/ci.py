@@ -34,9 +34,22 @@ def jobs_for(paths):
     return jobs or ALL
 
 
-def plan():
+def references_for(paths):
+    # Only emit known Cargo targets. The complete set runs overnight.
+    inputs = {
+        "svm_reference": ("src/svm.", "src/svm/", "bindings/src/svm.rs", "tests/svm_"),
+        "seed_reference": ("src/mt19937", "src/cluster/centroid.rs", "src/linear_model/robust.rs"),
+        "selection_reference": ("src/compose.", "src/compose/", "src/model_selection"),
+    }
+    return [
+        target for target, prefixes in inputs.items()
+        if any(path.startswith((*prefixes, f"benchmarks/tests/{target}")) for path in paths)
+    ]
+
+
+def changed_files():
     if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
-        return ALL
+        return []
     with open(os.environ["GITHUB_EVENT_PATH"]) as event:
         pr = json.load(event)["pull_request"]
     try:
@@ -44,16 +57,18 @@ def plan():
         # narrowing the suite, including on a re-run after the base moved.
         parents = subprocess.check_output(["git", "rev-parse", "HEAD^1", "HEAD^2"])
         if parents.decode().split() != [pr["base"]["sha"], pr["head"]["sha"]]:
-            return ALL
+            return []
         # Treat moves as deletion + addition, and never interpret file names
         # as shell commands, line breaks or workflow output directives.
         diff = subprocess.check_output(
             ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD", "--"]
         )
     except subprocess.CalledProcessError:
-        return ALL
-    return jobs_for(os.fsdecode(diff).removesuffix("\0").split("\0"))
+        return []
+    return os.fsdecode(diff).removesuffix("\0").split("\0")
 
 
 if __name__ == "__main__":
-    print("jobs=" + json.dumps(sorted(plan())))
+    paths = changed_files()
+    print("jobs=" + json.dumps(sorted(jobs_for(paths))))
+    print("references=" + " ".join(references_for(paths)))

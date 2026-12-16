@@ -2,7 +2,7 @@
 
 import unittest
 
-from ci import ALL, jobs_for
+from ci import ALL, jobs_for, references_for
 
 
 class CheckSelection(unittest.TestCase):
@@ -24,6 +24,19 @@ class CheckSelection(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(jobs_for(["tests/test_robust.py", path]), ALL)
         self.assertEqual(jobs_for([]), ALL)
+
+    def test_affected_references_are_unique_known_cargo_targets(self):
+        paths = [
+            "src/svm/smo/sigmoid.rs", "tests/svm_one_class.rs",
+            "src/cluster/centroid.rs", "benchmarks/tests/selection_reference.rs",
+            "benchmarks/tests/untrusted_reference.rs",
+        ]
+        self.assertEqual(
+            sorted(references_for(paths)),
+            ["seed_reference", "selection_reference", "svm_reference"],
+        )
+        self.assertEqual(references_for(["python/sklearn_rust/compose.py"]), [])
+        self.assertEqual(references_for(["src/mt19937/sampling.rs"]), ["seed_reference"])
 
 
 if __name__ == "__main__":
