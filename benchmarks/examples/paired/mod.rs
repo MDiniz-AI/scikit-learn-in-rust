@@ -1,7 +1,7 @@
 //! Native matched-build experiments. Each measurement is made by a fresh
 //! process; by default case order and build order reverse on alternate rounds.
 use anyhow::{Result, ensure};
-use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 pub use sklearn_bench::builds::hex;
@@ -26,7 +26,7 @@ pub struct Options {
     /// Number of independent worker rounds.
     #[arg(long, default_value = "2")]
     rounds: NonZeroUsize,
-    /// Shuffle cases per round and builds per case instead of alternating.
+    /// Shuffle cases per round and randomize which build starts each pair of rounds.
     #[arg(long)]
     order_seed: Option<u32>,
     #[command(flatten)]
@@ -96,11 +96,13 @@ impl Options {
         for round in 1..=self.rounds.get() {
             if let Some(rng) = &mut rng {
                 cases.shuffle(rng);
+                // Reverse in the second round of each pair so neither build
+                // can always run first on a particular workload.
+                if round % 2 == 1 && rng.random() {
+                    order.reverse();
+                }
             }
             for &job in &cases {
-                if let Some(rng) = &mut rng {
-                    order.shuffle(rng);
-                }
                 for ((build, path), identity) in &order {
                     let result = if self.extension.is_some() {
                         trial(&runner, self.threads, &(path, &identity["sha256"], job))?
@@ -113,8 +115,8 @@ impl Options {
             }
             if rng.is_none() {
                 cases.reverse();
-                order.reverse();
             }
+            order.reverse();
         }
         ensure!(
             before == hashes(&builds)?,
