@@ -128,6 +128,30 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
     return names
 
 
+def _transform_names(name: str, step: Any, inputs: ArrayLike | None) -> NDArray[np.object_]:
+    get_names = getattr(step, "get_feature_names_out", None)
+    if get_names is None:
+        raise AttributeError(f"Transformer {name} ({type(step).__name__}) does not provide get_feature_names_out")
+    return get_names(inputs)
+
+
+def _stack_names(blocks: list[tuple[str, NDArray[np.object_]]], verbose: Any) -> NDArray[np.object_]:
+    """Label parallel outputs in the same order as _stack_blocks."""
+    output: list[str] = []
+    for branch, names in blocks:
+        if callable(verbose):
+            output.extend(verbose(branch, name) for name in names)
+        elif isinstance(verbose, str):
+            output.extend(verbose.format(transformer_name=branch, feature_name=name) for name in names)
+        elif verbose:
+            output.extend(f"{branch}__{name}" for name in names)
+        else:
+            output.extend(names)
+    if isinstance(verbose, (bool, np.bool_)) and not verbose and len(set(output)) != len(output):
+        raise ValueError("Output feature names are not unique. Set verbose_feature_names_out=True to add prefixes")
+    return np.asarray(output, dtype=object)
+
+
 def _fit_transform(step: Any, x: Any, y: Any) -> Any:
     """Keep cross-fitted training values; frozen steps omit the combined call."""
     combined = getattr(step, "fit_transform", None)
