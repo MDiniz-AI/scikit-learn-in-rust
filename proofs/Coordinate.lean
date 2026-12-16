@@ -42,6 +42,20 @@ theorem zero_below_threshold (a b t x : Int)
   · simpa using hi
   · simp [magnitude]
 
+-- A negative weighted column norm can break the assumption a ≥ 0
+-- in coordinate_minimum. If the initial correlation also covers the
+-- threshold, every unit step to the right loses at least one more unit.
+theorem negative_curvature_step (a b t x : Int)
+    (ha : a < 0) (ht : t ≤ b) (hx : 0 ≤ x) :
+    loss a b t (x+1) ≤ loss a b t x - 1 := by
+  have step : loss a b t (x+1) - loss a b t x =
+      2*(a*x) + a + 2*(t-b) := by
+    simp only [loss, magnitude, ite_eq_right (show ¬x < 0 by omega),
+      ite_eq_right (show ¬x+1 < 0 by omega)]
+    grind
+  have := Int.mul_nonpos_of_nonpos_of_nonneg (show a ≤ 0 by omega) hx
+  omega
+
 -- Dictionary learning: for a unit-ball atom w, a ≥ 0 is its code
 -- energy and b its partial correlation. Projection gives b=(a+t)w
 -- with t≥0 only on the boundary. Compare any feasible replacement v.

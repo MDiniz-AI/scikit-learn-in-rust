@@ -26,6 +26,8 @@ duplicates and points exactly on the boundary.
   zero, the mass inside a neighborhood is the negative of the mass outside.
 - **SGD** takes a step for each row. Two opposite weights can sum to zero
   and [still move the model](#do-opposite-sgd-steps-cancel).
+- **Lasso and ElasticNet** divide by total weight. All nonzero weights
+  must [share a sign](#what-if-every-weight-changes-sign).
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -88,6 +90,42 @@ Run `cargo xtask reference solver_reference` to compare the stopping epoch,
 clock and slope against scikit-learn 1.10.0. The
 [binding tests](../tests/test_stochastic.py) resume a saved fit with a
 zero-sum pair, a negative scalar and then ordinary weights.
+
+## What if every weight changes sign?
+
+Fit one slope `b` with no intercept on `(x, y) = (0, 0), (1, 2), (3, 0)`.
+Set `alpha = 1/4` and ask for a prediction at **x = 2**. Both Lasso
+and ElasticNet add a penalty to the weighted mean squared error divided
+by two. The data term is
+
+```text
+             w₁ (2 − b)² + w₂ (3b)²
+error(b) = ──────────────────────────
+                2 (w₀ + w₁ + w₂)
+```
+
+| Weights | Error term | Lasso prediction | ElasticNet prediction (`l1_ratio = ½`) |
+|---|---|---:|---:|
+| `1, 1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `−1, −1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `2, 1, −1` | `((2 − b)² − 9b²) / 4` | No minimum | No minimum |
+
+Changing every sign reverses both numerator and denominator. For the first
+two rows the slopes are 1.5 and 1.4. In the last row the total is still
+positive, but the coefficient of `b²` is −2. Lasso adds `|b| / 4`;
+ElasticNet adds `|b| / 8 + b² / 16`. Neither stops the loss falling
+without bound. Multiply each objective by 16 and drop the constant:
+the [Lean proof](../proofs/Coordinate.lean) `negative_curvature_step`
+applies to `loss (−32) 8 2 b` and `loss (−31) 8 1 b`, respectively.
+
+Run `cargo xtask reference solver_reference` for the [paired check](../benchmarks/tests/solver_reference.rs).
+On the mixed row scikit-learn 1.10.0 warns after 20 sweeps, with a NaN
+dual gap for dense input and a positive gap for CSR. Rust rejects mixed
+signs before scaling. Otherwise it divides by the signed entry of largest
+magnitude first, keeping the sum finite before scaling to mean one.
+The same rule applies to joint fits and validation paths. Each training
+and validation set needs a nonzero weight. In Python a finite scalar,
+including zero, selects an unweighted fit; a vector of zeros is invalid.
 
 ## Can a positive total hide an unbounded loss?
 
