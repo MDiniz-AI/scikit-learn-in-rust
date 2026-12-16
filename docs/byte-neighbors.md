@@ -71,6 +71,37 @@ An [earlier attempt](https://github.com/dmoliveira/scikit-learn-in-rust/actions/
 reused the baseline executable from a shared Cargo target and failed before
 the paired run. Its reference timing is excluded.
 
+### What changed on x86-64?
+
+The revised scan widens groups of 16 bytes to **nonnegative** 16-bit
+values, then uses SSE2 paired multiply-adds via `wide`. Each result
+lane is 32 bits: even `255² + 255²` fits. The last 0–15 products use the
+ordinary loop. Other architectures retain the first byte loop.
+
+On a second Linux runner (**AMD EPYC 9V74**), the revised scan beat the
+original panel even at 32 queries. The two controls bypass packing and
+moved by about 1% in opposite directions.
+
+| Queries | Original ms | Revised ms | Original / revised |
+|---|---:|---:|---:|
+| 1 | 0.0844 | 0.0854 | 0.988 [0.985, 0.997] |
+| 32 | 0.5551 | 0.4305 | 1.292 [1.278, 1.308] |
+| 360 | 6.2244 | 3.2466 | 1.921 [1.912, 1.928] |
+| 4,096 | 70.4940 | 34.8112 | 2.025 [2.023, 2.033] |
+| 360, divided by 16 | 6.2223 | 6.1641 | 1.009 [1.007, 1.011] |
+
+[Raw pairs](profiles/digits-scan-9v74.json) ·
+[Reference run](profiles/digits-reference-9v74.json) ·
+[Linux job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49739084667)
+
+At 360 queries peak RSS was **5.51 → 5.45 MiB**, growth **0.10 → 0.16 MiB**.
+The separate Rust / scikit-learn comparison was **3.2025 / 2.5052 ms**.
+Again, all labels agreed. This run used merge
+`d6bd61cafbee2b0dd94ab26001c94e3c47f6c401` from head `b72e873`, the same
+Ubuntu, compiler and Python versions and thread limits, with OpenBLAS
+selecting SkylakeX rather than Haswell. The CPU changed between jobs.
+Comparing their absolute times cannot isolate the effect of the new loop.
+
 ## Why is the shortcut exact?
 
 The [scan](../src/neighbors/search/bytes.rs) checks that **every** value in
@@ -117,7 +148,8 @@ Cargo cannot reuse the other checkout's library.
 cargo run --locked --release --target-dir target/panel-build \
   -p sklearn-bench --example digits_scan -- \
   --save-worker target/original
-# At 5a83bdd48aa031630def1733ead012cc350d032f
+# At 5a83bdd48aa031630def1733ead012cc350d032f for the original M5 run
+# or b72e873d15cadca3eb9b496fef7a96b47220451c for the revised scan
 cargo xtask benchmark digits --output target/digits/reference
 cargo run --locked --release -p sklearn-bench --example digits_scan -- \
   --baseline target/original --threads 1 --order-seed 729 --rounds 10 \
