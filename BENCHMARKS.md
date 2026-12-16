@@ -1753,7 +1753,9 @@ Times are per batch; memory is sampled peak process RSS.
 - **Forests:** Rust and Python achieved R² of **0.8240** and **0.8221**.
   A shared seed does not produce the same bootstrap draws in different
   random number generators. The RMSE between predictions was 6.87, distinct
-  from either model's RMSE against the test targets.
+  from either model's RMSE against the test targets. [Replaying the same
+  bootstrap rows](docs/forest-draws.md) narrowed that gap to 2.15 while
+  **increasing** Rust's error against the targets.
 
 ### What changed in Rust
 
