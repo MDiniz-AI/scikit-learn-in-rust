@@ -13,6 +13,7 @@ use std::{
 pub mod builds;
 pub mod criteo;
 mod data;
+pub mod hdbscan;
 pub mod online;
 pub mod sparse;
 pub use data::{Case, Job, Request, sigmoid_samples};

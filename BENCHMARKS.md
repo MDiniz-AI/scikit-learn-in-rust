@@ -1432,6 +1432,102 @@ The retained center matrix is dense, so its size depends on the number
 of clusters and features. `compute_labels` is off here. The synthetic
 topics are well separated, and the example does not retain earlier batches.
 
+## When does HDBSCAN disagree?
+
+The same five groups can hide different answers about their edges.
+On 4,000 two-feature points, the two fits disagreed about just **one**
+noise designation. Yet **327** membership probabilities moved by more
+than `1e-10`. To see why, start with the 200-row smoke case, then opt
+into the six larger fits:
+
+```sh
+cargo xtask profile-hdbscan
+cargo xtask profile-hdbscan --scaling --seed 226 --rounds 4 --repeats 5 --output target/density.json
+cargo xtask profile-summary target/density.json
+cargo xtask reference hdbscan_reference
+```
+
+### Matched fit costs
+
+[All trials](docs/profiles/hdbscan-reference.json) · 16 December 2026 ·
+`95a897a` · Apple M5 Pro, 64 GiB, macOS 26.4.1 arm64 · Rust 1.100.1
+release · scikit-learn 1.10.0, CPython 3.12.16, NumPy 2.3.5, SciPy 1.18.1.
+Each cell is **scikit-learn / Rust**. Four rounds alternate worker
+and case order, with a fresh process for each side and one compute
+thread. The table takes the median of four worker medians. Preparation
+generates the shuffled matrix; hashing, NumPy ownership transfer and
+scoring are outside both clocks. Fit includes a fresh estimator and its
+hierarchy, with no center computation or prediction step.
+
+| Rows × features | Prepare (ms) | Fit (ms) | Thousand rows/s |
+|---|---:|---:|---:|
+| 1,000 × 2 | 0.034 / 0.036 | 3.451 / 4.698 | 289.74 / 212.88 |
+| 2,000 × 2 | 0.072 / 0.072 | 9.075 / 17.462 | 220.39 / 114.58 |
+| 4,000 × 2 | 0.151 / 0.160 | 28.488 / 66.069 | 140.41 / 60.55 |
+| 1,000 × 10 | 0.174 / 0.173 | 4.630 / 10.127 | 215.99 / 98.75 |
+| 2,000 × 10 | 0.375 / 0.372 | 13.962 / 40.988 | 143.25 / 48.80 |
+| 4,000 × 10 | 0.815 / 0.872 | 54.363 / 157.596 | 73.61 / 25.38 |
+
+Rust was slower in **24/24** pairs. Quadrupling the rows at ten
+features took about 15.6 times as long in Rust. These widths use the
+nearest-neighbor index for core distances, but the [tree scan](src/cluster/agglomerative.rs)
+still considers `n(n−1)/2` pairs: 499,500 at 1,000 rows and 7,998,000 at
+4,000. It keeps one best incoming edge per remaining row. These are
+whole-fit timings, not separate measurements of the two passes.
+
+### What did the processes retain?
+
+The first call of each phase samples process RSS at entry, about every
+0.5 ms and at return. Five later calls run without the sampler. These
+are medians in MiB, again **scikit-learn / Rust**. Each column is
+aggregated independently. A short peak can fall between samples.
+
+| Rows × features | Before fit | Peak during fit | Extra during fit |
+|---|---:|---:|---:|
+| 1,000 × 2 | 125.844 / 6.734 | 126.578 / 7.406 | 0.750 / 0.672 |
+| 2,000 × 2 | 125.867 / 6.750 | 126.836 / 7.578 | 1.008 / 0.828 |
+| 4,000 × 2 | 125.656 / 6.828 | 127.102 / 7.703 | 1.469 / 0.875 |
+| 1,000 × 10 | 125.820 / 6.828 | 126.602 / 7.562 | 0.742 / 0.734 |
+| 2,000 × 10 | 125.805 / 6.906 | 126.750 / 7.766 | 0.930 / 0.859 |
+| 4,000 × 10 | 126.047 / 7.078 | 127.500 / 8.031 | 1.453 / 0.953 |
+
+Most of the peak difference was already present before fitting: the
+reference worker imports the Python stack. Extra fit RSS was lower in
+22 pairs, equal in one and higher in one. Extra **preparation** RSS was
+higher for Rust in all 24 pairs. Neither figure measures model size.
+
+### Which points changed groups?
+
+The [generator](benchmarks/src/hdbscan.rs) shuffles five equal groups
+and 5% outliers with `StdRng` seed 226. Seed 227 draws Gaussian offsets
+(σ = 0.45) around the origin and four corners `(±5, ±5)`; extra coordinates
+have mean zero. Outliers are uniform on `[−12, 12)` in every coordinate.
+Workers verify identical input hashes. Both use Euclidean distances,
+`min_samples = 5` including the query, `min_cluster_size = 10`, `alpha = 1`
+and excess-of-mass selection. Both found five groups on all six inputs.
+
+Adjusted Rand index (ARI) compares same-group decisions without using
+cluster names. Count noise as its own group and also check the noise
+mask separately. ARI against the generated groups is **0** for the
+one-cluster baseline. These are descriptive training partitions.
+
+| Rows × features | ARI vs generated (pin / Rust) | ARI between fits | Different pairs | Noise rows (pin / Rust) | Membership changes > 1e−10 | Largest change |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 × 2 | 0.96436 / 0.96575 | 0.99858 | 218 | 26 / 27 | 138 | 0.12190 |
+| 2,000 × 2 | 0.96089 / 0.96089 | 1 | 0 | 47 / 47 | 0 | 2.22e−16 |
+| 4,000 × 2 | 0.97204 / 0.97168 | 0.99901 | 2,433 | 126 / 125 | 327 | 0.51733 |
+| 1k, 2k, 4k × 10 | 1 / 1 | 1 | 0 | Both 50, 100, 200 | 0 | 2.22e−16 |
+
+**Why can a tie affect many points?** Several edges can share a
+weight because the same core radius sets their distance. The order in
+which branches split can change the peak density used to normalize an
+entire group's memberships. The [controlled replay](benchmarks/tests/hdbscan_reference.rs)
+rebuilds the pinned edge list once for each two-feature input. Its
+default sort reproduced the public fit exactly. Keeping insertion order
+at equal weights instead matched the Rust partitions, noise masks and
+probabilities within `1e-12` on all 7,000 rows. The table uses the
+public sort. The summary flags even last-bit changes in output hashes.
+
 ## A million sensor readings with BIRCH
 
 ```sh
