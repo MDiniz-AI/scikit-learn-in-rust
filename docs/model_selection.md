@@ -260,9 +260,16 @@ Only [complete windows](../proofs/Baselines.lean) count. A short tail
 is dropped. Stride one here predicts some days twice, from different
 origins: average the window MSEs to weight each **forecast** equally.
 Stride three leaves a day between tests. The [pinned comparison](../benchmarks/tests/selection_reference.rs)
-uses scikit-learn's `TimeSeriesSplit` with a training cap only when
-the first window fits exactly and successive tests touch. Its last
-test ends at the final row; a start-aligned iterator can finish earlier.
+checks scikit-learn's `TimeSeriesSplit` with a training cap. It can
+use an early short fit and aligns its last test to the final row.
+[Adding one row](research/panel.md#compare-row-windows) can shift every
+test in that schedule while leaving `walk_forward` unchanged.
+
+For repeated timestamps or labels that arrive out of order, use
+[`model_selection::panel`](research/panel.md). Decide whether to include
+past visits from the test cohort. On the same 24 future queries, a
+random split got 21 right, but 22 of the 24 selected neighbors had
+labels unavailable at the fit cutoff.
 
 ## When a fold leaves rows out
 
