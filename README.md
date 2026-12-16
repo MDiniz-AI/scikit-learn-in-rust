@@ -255,7 +255,8 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 ### Save and resume training
 
 Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
-`GaussianNB`, `MiniBatchClusters`, `SgdRegressorFit`, `SgdClassifierFit`,
+`GaussianNB`, `DiscreteModel`, `CategoricalModel`, `MiniBatchClusters`,
+`SgdRegressorFit`, `SgdClassifierFit`,
 `SgdOutlierFit`, `RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
 Each supports `partial_fit` after loading. [Online classification](docs/streams/online.md#7-what-survives-a-restart)
 preserves the class order and every binary solver’s learning clock.

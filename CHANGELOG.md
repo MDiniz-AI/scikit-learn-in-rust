@@ -18,6 +18,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   [predictions and distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-save-the-intermediate-centers).
   Rust's `serde` feature now checks `SgdOutlierFit`, `Clusters` and
   `BisectingClusters` on load.
+- Save and resume `BernoulliNB`, `MultinomialNB`, `ComplementNB` and
+  `CategoricalNB` in Python, or `DiscreteModel` and `CategoricalModel`
+  with Rust's `serde` feature. Even [unused category codes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-unused-category-matter)
+  can affect the next prediction.
 
 ### Changed
 

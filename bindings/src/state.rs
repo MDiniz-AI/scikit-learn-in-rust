@@ -3,8 +3,14 @@
 //! For `deepcopy`, the bindings clone their owned Rust values directly.
 //! Python's copy module memoizes each returned object, including shared steps.
 use super::{
-    Bayes, Linear, NormalEquations, Scale, centroid::Centroids, invalid, logistic::Logit,
-    ridge::Margins, robust::Responses, stochastic::Online,
+    Bayes, Linear, NormalEquations, Scale,
+    centroid::Centroids,
+    invalid,
+    logistic::Logit,
+    naive_bayes::{Categories, Discrete},
+    ridge::Margins,
+    robust::Responses,
+    stochastic::Online,
 };
 use pyo3::{
     PyClass,
@@ -76,6 +82,8 @@ pub(super) fn _restore_fitted<'py>(
         Margins,
         Logit,
         Bayes,
+        Categories,
+        Discrete,
         Online,
         Centroids
     );

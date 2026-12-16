@@ -87,6 +87,63 @@ def test_gaussian_keeps_the_declared_but_unseen_class(restore):
     assert_array_equal(restored.predict_proba(QUERY), original.predict_proba(QUERY))
 
 
+@pytest.mark.parametrize("estimator, change", [
+    (rust.MultinomialNB, dict(fit_prior=False)),
+    (rust.BernoulliNB, dict(binarize=2., fit_prior=False)),
+    (rust.ComplementNB, dict(norm=True)),
+])
+def test_discrete_restart_rebuilds_scores_and_counts_only_new_rows(restore, estimator, change):
+    first = csr_matrix([[1., 0., .25], [0., 4., 0.], [0., 0., 0.]])
+    labels = ["wet", "dry", "wet"]
+    model = estimator().partial_fit(first, labels, classes=["wet", "dry", "snow"])
+    q = csr_matrix([[0., 0., 0.], [3., 1., 0.], [0., 0., .5]])
+    assert_array_equal(model.classes_, ["dry", "snow", "wet"])
+    assert np.isneginf(model.class_log_prior_[1])
+    before = model.predict_log_proba(q)
+    # New settings must not re-interpret the old rows on load.
+    model.set_params(alpha=.5, **change)
+    resumed = restore(model)
+    assert_array_equal(resumed.predict_log_proba(q), before)
+    assert_array_equal(resumed.feature_log_prob_, model.feature_log_prob_)
+    assert_array_equal(resumed.class_log_prior_, model.class_log_prior_)
+    assert_array_equal(resumed.feature_count_, model.feature_count_)
+    batch = [[1., 0., 2.], [0., 4., 0.], [0., .5, 1.]]
+    y = ["wet", "dry", "snow"]
+    resumed.partial_fit(batch, y)
+    assert_array_equal(model.predict_log_proba(q), before)
+    assert_array_equal(model.class_count_, [1., 0., 2.])
+    model.partial_fit(batch, y)
+    reloaded = restore(resumed)
+    assert_array_equal(reloaded.class_count_, [2., 1., 3.])
+    assert_array_equal(reloaded.feature_count_, model.feature_count_)
+    assert_array_equal(reloaded.feature_log_prob_, model.feature_log_prob_)
+    assert_array_equal(reloaded.predict_proba(q), model.predict_proba(q))
+    assert_array_equal(reloaded.predict(q.toarray()), model.predict(q))
+    if estimator is rust.BernoulliNB:
+        assert_array_equal(reloaded.feature_count_[2], [1., 0., 1.])
+
+
+def test_category_restart_keeps_old_codes_and_implicit_gaps(restore):
+    big = 1_000_000_000
+    model = rust.CategoricalNB(min_categories=[0, 10]).partial_fit(
+        [[big, 1], [2, 3]], [41, 7], classes=[41, 7, 12])
+    model.set_params(min_categories=4, alpha=.25).partial_fit([[0, 1], [1, 1]], [7, 7])
+    assert_array_equal(model.n_categories_, [4, 4])
+    q = [[big, 1], [big - 1, 9], [0, 1]]
+    before = model.predict_proba(q)
+    resumed = restore(model)
+    assert_array_equal(resumed.n_categories_, [4, 4])
+    assert_array_equal(resumed.predict_proba(q), before)
+    with pytest.raises(ValueError):
+        resumed.predict([[big + 1, 1]])
+    resumed.partial_fit([[big + 1, 0]], [12])
+    assert_array_equal(model.predict_proba(q), before)
+    assert_array_equal(resumed.class_count_, [3., 1., 1.])
+    assert_array_equal(resumed.n_categories_, [big + 2, 4])
+    model.partial_fit([[big + 1, 0]], [12])
+    assert_array_equal(restore(resumed).predict_log_proba(q), model.predict_log_proba(q))
+
+
 @pytest.mark.parametrize("estimator, targets", [
     (rust.LinearRegression, Y),
     (rust.LinearRegression, Y[:, None]),
