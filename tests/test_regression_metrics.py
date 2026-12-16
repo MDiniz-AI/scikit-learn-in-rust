@@ -42,6 +42,21 @@ def test_constant_outputs_and_nonfinite_option(name):
                                 getattr(metrics, name)(y, pred, **kw))
 
 
+@pytest.mark.parametrize("rows", [8, 100_000])
+def test_half_precision_predictions_do_not_limit_the_target_scatter(rows):
+    y = np.tile([-1., 1.], rows // 2)
+    pred = (y / 2).astype(np.float16)
+    # Mean zero, scatter = rows, squared error = rows / 4. Each prediction
+    # is exact in float16, but the larger scatter exceeds its maximum 65504.
+    for metric, expected in [(rust.r2_score, .75), (rust.mean_squared_error, .25)]:
+        with np.errstate(over="raise", invalid="raise"):
+            mixed = metric(y, pred)
+        assert_allclose(mixed, expected, rtol=0, atol=1e-14)
+        assert mixed == metric(y, pred.astype(np.float64))
+        with pytest.raises(ValueError):
+            metric(y, pred[:-1])
+
+
 def test_vector_column_and_invalid_shapes():
     assert rust.r2_score([0., 1.], [[0.], [1.]]) == 1.
     for kw in [dict(sample_weight=[0., 0.]), dict(sample_weight=[1.]),
