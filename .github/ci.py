@@ -17,6 +17,9 @@ def jobs_for(paths):
             return ALL
         if re.fullmatch(r"python/sklearn_rust/\w+\.py|tests/test_\w+\.py", path):
             jobs.add("python")
+        elif path == "docs/playbook.js":
+            # tests/test_playbook.py executes the embedded Python lessons.
+            jobs.update(("python", "playbook"))
         elif re.fullmatch(r"proofs/\w+\.lean", path):
             # The staged evidence dashboard also checks theorem links.
             jobs.update(("lean", "playbook"))
@@ -35,7 +38,7 @@ def references_for(paths):
     # Only emit known Cargo targets. The complete set runs overnight.
     inputs = {
         "svm_reference": ("src/svm.", "src/svm/", "bindings/src/svm.rs", "tests/svm_"),
-        "seed_reference": ("src/cluster/centroid.rs", "src/linear_model/robust.rs"),
+        "seed_reference": ("src/mt19937", "src/cluster/centroid.rs", "src/linear_model/robust.rs"),
         "selection_reference": ("src/compose.", "src/compose/", "src/model_selection"),
     }
     return [

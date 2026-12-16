@@ -16,9 +16,7 @@ concurrency:
 env:
   OPENBLAS_NUM_THREADS: 1
   OMP_NUM_THREADS: 1
-  # Maintainers can measure a warm run on a branch via workflow_dispatch.
-  # Pull requests only restore caches; they never upload a separate copy.
-  SAVE_CACHE: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   plan:
