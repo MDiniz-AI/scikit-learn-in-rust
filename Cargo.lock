@@ -877,7 +877,7 @@ dependencies = [
  "rand_xoshiro",
  "rayon",
  "serde",
- "statrs",
+ "statrs 0.18.0",
  "thiserror 2.0.21",
 ]
 
@@ -958,7 +958,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_distr 0.5.1",
  "sprs",
- "statrs",
+ "statrs 0.18.0",
  "thiserror 2.0.21",
 ]
 
@@ -2482,7 +2482,7 @@ dependencies = [
  "rustfft",
  "serde",
  "serde_json",
- "statrs",
+ "statrs 0.19.1",
 ]
 
 [[package]]
@@ -2732,6 +2732,17 @@ dependencies = [
  "nalgebra 0.33.3",
  "num-traits",
  "rand 0.8.8",
+]
+
+[[package]]
+name = "statrs"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1837f9a1bd13dabbdbb04489c39451482d3cdd35a6e1a0d0f3570dea2b8c8be"
+dependencies = [
+ "approx 0.5.1",
+ "num-traits",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
