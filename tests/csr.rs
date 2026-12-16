@@ -80,6 +80,17 @@ fn unsmoothed_weights_preserve_the_finite_csr_boundary() -> Result<()> {
         },
     )?;
     assert!(scaled.transform(&query).is_err());
+    let tiny = array![[f64::MAX, 0., f64::from_bits(1)]];
+    for norm in [Norm::L1, Norm::L2, Norm::Max] {
+        let weighted = TfidfTransformer::fit_with_options(
+            &counts,
+            TfidfOptions {
+                norm: Some(norm),
+                ..options
+            },
+        )?;
+        assert!(weighted.transform_sparse(&tiny).is_err());
+    }
     let large = CsrMatrix::new(
         (1, 3),
         vec![0, 3],
