@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _parallel_limit, _Regressor, _responses, _seed)
+                    _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
 
@@ -225,6 +225,20 @@ class RidgeCV(_RidgeGrid, _Linear):
         return self._linear(model, x)
 
 
+def _linear_labels(y):
+    """A single-column table is a label vector, never a multi-target fit."""
+    labels = np.asarray(y)
+    if labels.ndim == 2 and labels.shape[1] == 1:
+        try:
+            from sklearn.exceptions import DataConversionWarning
+        except ImportError:
+            DataConversionWarning = UserWarning
+        warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                      "use y.ravel() for a single target.", DataConversionWarning, stacklevel=3)
+        labels = labels[:, 0]
+    return _Classifier._labels(labels)
+
+
 def _linear_weights(classes, codes, class_weight, sample_weight):
     w = None if sample_weight is None else _array(sample_weight)
     if w is not None and w.shape != codes.shape:
@@ -239,8 +253,16 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
 
 class _RidgeLabels(_Classifier, _Estimator):
     def _fit(self, X, y, sample_weight, grid=None):
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        X = self._checked_matrix(X)
+        if sample_weight is not None and not isinstance(sample_weight, Real):
+            sample_weight = np.asarray(sample_weight)
+            if np.iscomplexobj(sample_weight):
+                raise ValueError("Complex data not supported")
+        sample_weight = _weight_vector(sample_weight, X.shape[0])
         x = _features(X)
-        classes, codes = self._labels(y)
+        classes, codes = _linear_labels(y)
         w = _linear_weights(classes, codes, self.class_weight, sample_weight)
         balanced = self.class_weight == "balanced"
         if grid is None:
@@ -253,11 +275,11 @@ class _RidgeLabels(_Classifier, _Estimator):
         return self._store(model, x)
 
     def decision_function(self, X):
-        scores = self._fitted().decision(_features(X))
+        scores = self._fitted().decision(_features(self._checked_matrix(X, self.n_features_in_)))
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X):
-        codes = self._fitted().predict(_features(X))
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
 
