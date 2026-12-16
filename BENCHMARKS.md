@@ -423,6 +423,33 @@ Read the **Total Δ MiB** column in
 `cargo xtask profile-summary docs/profiles/fitted-drop-controls.json`
 on current `main`.
 
+### Can Ridge reserve its matrix in one step?
+
+Yes, provided the reader knows the sequence length and the matrix fits
+the reservation. [The first change](docs/profiles/fitted-gram-reserve.json)
+raised the initial limit for this one array from 1 to 8 MiB. At 1,024
+features, median growth after 128 drops fell from **480.82 to 0.23 MiB**.
+No post-drop sample on the new reader exceeded its worker's starting
+RSS by more than 256 KiB at that width.
+
+There was a speed cost. Although every wide pair had a lower peak,
+the new reader took longer in 14 of 18 pairs. At 128 features, where
+the reservation already fit, 15 of 18 pairs took longer too.
+
+| Prior drops | Peak MiB, original → reserved | Subsequent load ms | Faster / 6 |
+|---:|---:|---:|---:|
+| 0 | 103.38 → 94.26 | 11.66 → 14.92 | 2 |
+| 1 | 111.99 → 95.40 | 12.34 → 14.94 | 1 |
+| 128 | 575.17 → 94.56 | 12.19 → 14.83 | 1 |
+
+**Repeat.** Use the [snapshot build](#does-copying-a-fitted-model-need-a-file-format)
+at `5946934` and `3c1ff56`. Save each extension under its own name with
+`--save-worker`. Keep the [load driver and arguments](#does-memory-keep-growing-after-a-copy-is-dropped)
+from `1528b5c` and substitute these files for `--baseline` and `--extension`.
+The driver samples the peak on a separate call before timing seven more
+loads. Each of the 108 workers reproduced the earlier inputs, protocol-5
+bytes and held-out predictions before and after the next batch.
+
 ### What does a validation plan cost during fit?
 
 The [weighted LassoCV worker](benchmarks/examples/validation_plans.rs)

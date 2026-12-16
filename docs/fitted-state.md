@@ -72,6 +72,14 @@ and call `partial_fit` on each branch. The copy gets its own statistics
 without encoding a byte stream. [Measure the difference](../BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
 on a narrow and a wide table.
 
+A streaming Ridge keeps one square matrix. For `p` input features it
+contains `p × p` doubles, even if the last training batch had one row.
+At `p = 1,024` that's 8 MiB. When the saved sequence gives its length,
+the reader can reserve up to 8 MiB before decoding those numbers.
+Larger matrices and streams without a length can still grow as needed.
+Try the [allocation experiment](../BENCHMARKS.md#can-a-buffer-reproduce-the-increase)
+to see why this matters when reloading the same model many times.
+
 Python keeps the parameters and labels. Rust saves the fitted values in
 a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).

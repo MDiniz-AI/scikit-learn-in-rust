@@ -22,6 +22,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `--drop-controls`. `cargo xtask profile-summary` now shows the
   [total memory change](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-a-buffer-reproduce-the-increase) since the first reading.
 
+### Changed
+
+- Reloading `RidgeStats` now reserves up to 8 MiB for its square matrix
+  when the input provides a length. Existing checkpoints still work.
+
 ### Fixed
 
 - `cargo xtask` now checks the active worktree when multiple checkouts
