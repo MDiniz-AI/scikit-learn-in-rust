@@ -1,14 +1,12 @@
 """Max-absolute scaling: the absence of a CSR entry means zero, not missing."""
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn.preprocessing import MaxAbsScaler
-from sklearn.utils.estimator_checks import (
-    check_estimator_sparse_array,
-    check_estimator_sparse_matrix,
-    check_estimator_sparse_tag,
-)
 
 import sklearn_rust as rust
 
@@ -65,7 +63,19 @@ def test_max_abs_rejects_missing_values_and_wrong_width_before_updating():
             assert_array_equal(model.transform([[1., 2.]]), [[1., 1.]])
 
 
-@pytest.mark.parametrize("scaler", [rust.MaxAbsScaler, rust.MinMaxScaler, rust.RobustScaler])
-def test_sparse_capabilities_match_the_scaler(scaler):
-    for check in (check_estimator_sparse_tag, check_estimator_sparse_array, check_estimator_sparse_matrix):
-        check(scaler.__name__, scaler())
+def test_sparse_capabilities_match_the_scaler():
+    # Importing estimator_checks enables two experimental halving searches
+    # in scikit-learn 1.10. Keep that out of all_estimators() in other tests.
+    subprocess.run([sys.executable, __file__], check=True, timeout=60)
+
+
+if __name__ == "__main__":
+    from sklearn.utils.estimator_checks import (
+        check_estimator_sparse_array,
+        check_estimator_sparse_matrix,
+        check_estimator_sparse_tag,
+    )
+
+    for scaler in (rust.MaxAbsScaler, rust.MinMaxScaler, rust.RobustScaler):
+        for check in (check_estimator_sparse_tag, check_estimator_sparse_array, check_estimator_sparse_matrix):
+            check(scaler.__name__, scaler())
