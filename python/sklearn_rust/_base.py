@@ -1,6 +1,7 @@
 """Shared estimator conventions and dense input conversion."""
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from numbers import Number
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
     from sklearn.utils import Tags  # type: ignore[import-untyped]
 
 _E = TypeVar("_E", bound="_Estimator")
+_Response = TypeVar("_Response", bound=Callable[..., Any])
 
 
 def _array(x: ArrayLike) -> NDArray[np.float64]:
@@ -387,6 +389,15 @@ class _Estimator:
         if not hasattr(self, "_model"):
             raise _not_fitted()
         return self._model
+
+    @staticmethod
+    def _response_name(name: str) -> Callable[[_Response], _Response]:
+        """Scorers look up a delegated method again by name to select the class column."""
+        def expose(method: _Response) -> _Response:
+            method.__name__ = name
+            return method
+
+        return expose
 
     def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
         """Validate shape and dtype before conversion, retaining sparse storage."""

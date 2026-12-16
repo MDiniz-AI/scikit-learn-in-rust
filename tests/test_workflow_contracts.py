@@ -28,6 +28,36 @@ def test_scorers_select_the_requested_column_or_sign_after_scaling():
         assert first(model, query, labels) == pytest.approx((1. + 2 / 3) / 2)
 
 
+def test_optional_responses_survive_wrapping_an_estimator_or_a_pipeline():
+    metrics = pytest.importorskip("sklearn.metrics")
+    x = np.tile([[-3.], [-2.], [-1.], [1.], [2.], [3.]], (2, 1))
+    y = np.tile([3, 3, 3, 41, 41, 41], 2)
+    template = rust.Pipeline([("scale", rust.StandardScaler()), ("end", rust.LogisticRegression())])
+    models = [
+        rust.GridSearchCV(template, {"end__alpha": [.5, 1.]}, cv=2),
+        rust.FixedThresholdClassifier(template),
+        rust.StackingClassifier([("pipe", template)], cv=2),
+        rust.VotingClassifier([("pipe", template)], voting="soft"),
+        rust.SGDClassifier(loss="log_loss", random_state=42),
+    ]
+    if hasattr(rust._native, "FerroSvc"):
+        models.append(rust.SVC(probability=True))
+    for model in models:
+        model.fit(x, y)
+        if hasattr(model, "predict_log_proba"):
+            np.testing.assert_allclose(np.exp(model.predict_log_proba(x)), model.predict_proba(x))
+        for name in ("predict_proba", "decision_function"):
+            if name == "decision_function" and isinstance(model, rust.VotingClassifier):
+                continue  # A soft vote only combines probabilities.
+            # A first-class binary scorer needs column 0 or the negated margin.
+            direct = getattr(model, name)(x)
+            first = direct[:, 0] if direct.ndim == 2 else -direct
+            scorer = metrics.make_scorer(metrics.average_precision_score, response_method=name, pos_label=3)
+            expected = metrics.average_precision_score(y, first, pos_label=3)
+            assert scorer(model, x, y) == pytest.approx(expected), (type(model).__name__, name)
+    assert not hasattr(template, "classes_")
+
+
 def test_pipeline_capabilities_follow_replacement_and_fitted_column_order():
     clone = pytest.importorskip("sklearn.base").clone
     source = rust.Pipeline([("encode", rust.OrdinalEncoder()), ("end", "passthrough")])
