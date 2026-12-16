@@ -221,18 +221,30 @@ impl Landmarks {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Map {
     Fourier(RandomFeatures),
     Polynomial(TensorSketch),
+    // Stateless: AdditiveChi2Sampler builds this temporary from live settings.
+    #[serde(skip)]
     Histogram(AdditiveChi2Sampler),
     Center(KernelCenterer),
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct FeatureMap(Map);
 
 #[pymethods]
 impl FeatureMap {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn sample(
         py: Python<'_>,
