@@ -1548,7 +1548,7 @@ Cortes and Burges contains handwritten digits. [Fashion-MNIST](https://github.co
 by Xiao, Rasul and Vollgraf (Zalando SE, [MIT](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE))
 contains clothing and accessories. The download pins match TensorFlow
 Datasets. Allow about 42 MiB for both downloads and 420 MiB for a full
-temporary split. The [IDX reader](benchmarks/src/real/idx.rs) checks
+temporary split. The [IDX reader](benchmarks/src/idx.rs) checks
 magic numbers, counts, 28 × 28 dimensions, payload lengths and class
 IDs before converting pixels to `f64` divided by 255. [Lean checks the
 distance scaling identity](proofs/Neighbors.lean) in exact arithmetic;
