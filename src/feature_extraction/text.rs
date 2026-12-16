@@ -109,6 +109,24 @@ pub struct TfidfTransformer {
 
 type SparseParts = (Vec<usize>, Vec<usize>, Vec<f64>);
 
+// Independent maxima break the long dependency chain on wide rows.
+// Only the maximum is regrouped, never the floating-point sum of squares.
+fn count_max(row: &[f64]) -> Result<f64> {
+    let (blocks, tail) = row.as_chunks::<4>();
+    let mut high = [0_f64; 4];
+    let mut low = [0_f64; 4];
+    for block in blocks {
+        for j in 0..4 {
+            high[j] = high[j].max(block[j]);
+            low[j] = low[j].min(block[j]);
+        }
+    }
+    if low.iter().chain(tail).any(|&v| v < 0.) {
+        return Err("negative term frequency");
+    }
+    Ok(high.iter().chain(tail).copied().fold(0., f64::max))
+}
+
 impl TfidfTransformer {
     fn from_df(rows: usize, width: usize, df: Vector, options: TfidfOptions) -> Self {
         let smooth = f64::from(options.smooth_idf);
@@ -167,13 +185,7 @@ impl TfidfTransformer {
     fn smoothed_l2(&self, mut x: CsrMatrix) -> Result<CsrMatrix> {
         for i in 0..x.shape().0 {
             let (columns, row) = x.row_mut(i);
-            let mut max = 0_f64;
-            for &v in row.iter() {
-                if v < 0. {
-                    return Err("negative term frequency");
-                }
-                max = max.max(v);
-            }
+            let max = count_max(row)?;
             if max == 0. {
                 continue;
             }
