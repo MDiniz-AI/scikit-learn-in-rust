@@ -478,6 +478,86 @@ fn check_report_recovery(browser: &mut Browser) -> Result<()> {
     Ok(())
 }
 
+// A current index can still point at missing or superseded bytes. Exercise
+// the same lazy, digest-checked reads as a reader, once per distinct report.
+fn check_archived_outputs(browser: &mut Browser, url: &str) -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Panel = (String, String, String, String, bool);
+
+    browser.open(&format!("{url}reliability/"))?;
+    let results = browser.eval(r#"
+        const end=performance.now()+15000;
+        while(!el('cards').children.length && performance.now()<end) await frame();
+        const rows=[...el('cards').querySelectorAll('details[data-fixture]')];
+        if(!rows.length) throw Error('no operations: '+el('matches').textContent);
+        for(const row of rows) row.open=true;
+        const pending = row => {
+            const record=row.querySelector('.record');
+            return record.textContent.startsWith('Loading') ||
+                record.querySelector('.votes')?.textContent.startsWith('Checking');
+        };
+        while(rows.some(pending) && performance.now()<end) await frame();
+        return rows.map(row=>{
+            const {model,revision,fixture}=row.dataset;
+            const panel=row.querySelector('.record');
+            const error=panel.querySelector('[role=status] button')?.parentNode;
+            if(error || !panel.querySelector('table tbody tr') || pending(row))
+                throw Error(`${model} ${revision} ${fixture}: ${(error||panel).textContent.slice(0,200)}`);
+            const report=row.querySelector(':scope > a[href^="runs/"]').getAttribute('href');
+            return [model,revision,fixture,report,!!panel.querySelector('.votes a[href*="trace="]')];
+        });
+    "#)?;
+    let index = super::root()?.join("docs/reliability/evidence.json");
+    let index: Value = serde_json::from_slice(
+        &fs::read(&index).with_context(|| format!("reading {}", index.display()))?,
+    )?;
+    let panels: Vec<Panel> = serde_json::from_value(results)?;
+    let mut expected = BTreeMap::new();
+    for row in index["estimators"]
+        .as_array()
+        .context("missing inventory")?
+    {
+        let module = row["module"].as_str().context("missing module")?;
+        let name = row["name"].as_str().context("missing estimator name")?;
+        for op in row["operations"].as_array().into_iter().flatten() {
+            let report = op["report"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("docs/reliability/"))
+                .context("unexpected report path")?;
+            let key = (
+                format!("{module}.{name}"),
+                op["revision"].as_str().context("missing revision")?,
+                op["fixture_sha256"].as_str().context("missing fixture")?,
+            );
+            let replay = !op["forest_replay"].is_null();
+            ensure!(
+                expected.insert(key, (report, replay)).is_none(),
+                "ambiguous operation link"
+            );
+        }
+    }
+    let count = expected.len();
+    let mut reports = BTreeSet::new();
+    for (model, revision, fixture, report, replay) in &panels {
+        let actual = expected.remove(&(model.clone(), revision, fixture));
+        ensure!(
+            actual == Some((report.as_str(), *replay)),
+            "wrong archive or replay for {model} {revision} {fixture}"
+        );
+        reports.insert(report);
+    }
+    ensure!(
+        expected.is_empty(),
+        "missing operation panels: {:?}",
+        expected.keys().next()
+    );
+    println!(
+        "Opened {count} operation panels from {} reports and checked the linked tree replays",
+        reports.len()
+    );
+    Ok(())
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -839,6 +919,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         check_operation_link(browser, &address, "requested fit or penalty is unavailable")?;
     }
     check_sparse_readings(browser)?;
+    check_archived_outputs(browser, url)?;
     println!(
         "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit and 6 sparse settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
@@ -2392,19 +2473,39 @@ pub fn lessons() -> Result<()> {
     Ok(())
 }
 
+fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+    use sha2::{Digest, Sha256};
+
+    let expected: String =
+        Sha256::digest(fs::read(local).with_context(|| format!("reading {local}"))?)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    let actual = browser
+        .eval(&format!(
+            r#"
+        const r=await fetch({},{{cache:'no-store'}});
+        if(!r.ok) throw Error(`HTTP ${{r.status}} for ${{r.url}}`);
+        const hash=await crypto.subtle.digest('SHA-256',await r.arrayBuffer());
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    "#,
+            json!(filename)
+        ))
+        .with_context(|| format!("fetching published {filename}"))?;
+    ensure!(
+        actual == expected,
+        "published {filename} differs from checkout: SHA-256 {actual}, expected {expected}"
+    );
+    Ok(())
+}
+
 pub fn live() -> Result<()> {
     let mut browser = Browser::launch()?;
     browser.resize(1280, 850, 1.)?;
     browser.open("https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca")?;
     let ids = gallery(&mut browser)?;
-    let local: serde_json::Value = serde_json::from_slice(&fs::read("docs/estimators.json")?)?;
-    let deployed =
-        browser.eval("return (await fetch('estimators.json',{cache:'no-store'})).json()")?;
-    ensure!(
-        deployed == local,
-        "published inventory differs from local checkout"
-    );
     for filename in [
+        "estimators.json",
         "index.html",
         "models.js",
         "playbook.js",
@@ -2489,22 +2590,11 @@ pub fn live() -> Result<()> {
         "streams/optimized/report.json",
         "streams/unpaced/report.json",
     ] {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("docs/{filename}"))?,
-            "published {filename} differs from checkout"
-        );
+        check_published_file(&mut browser, filename, &format!("docs/{filename}"))?;
     }
     for (id, _) in BOOKS {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('notebooks/{id}.ipynb',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("notebooks/{id}.ipynb"))?,
-            "published {id} notebook differs from checkout"
-        );
+        let filename = format!("notebooks/{id}.ipynb");
+        check_published_file(&mut browser, &filename, &filename)?;
     }
     let count = browser.eval("return document.querySelectorAll('.lessons button').length")?;
     ensure!(
@@ -2516,6 +2606,10 @@ pub fn live() -> Result<()> {
         browser.eval("return el('modelResult').value.includes('0.454')")? == true,
         "unexpected ridge prediction"
     );
+    check_archived_outputs(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+    )?;
     check_streams(
         &mut browser,
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
