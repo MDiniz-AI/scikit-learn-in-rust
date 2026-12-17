@@ -14,6 +14,17 @@ fn query_archives_retain_all_trials_and_the_original_controls() -> Result<()> {
 }
 
 #[test]
+fn a_shared_baseline_is_not_a_shared_control() -> Result<()> {
+    // Both runs use the very same baseline wheel, driver, schedule and
+    // answers. The first A/A is still not evidence for the second A/B.
+    let [_, early, _] = triplet("d731c24", "mixed")?;
+    let [pairs, _, current] = triplet("c31f5c0", "mixed")?;
+    let err = check::read(Study::Query, &[pairs, early, current]).unwrap_err();
+    assert!(err.to_string().contains("exact A/B report"));
+    Ok(())
+}
+
+#[test]
 fn an_order_balanced_schedule_may_still_be_a_different_experiment() -> Result<()> {
     let [ab, ..] = triplet("d731c24", "mixed")?;
     let report: Value = serde_json::from_slice(&ab)?;

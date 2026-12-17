@@ -22,6 +22,16 @@ const ARCHIVES: &[(&str, &str, &str)] = &[
         "absent",
         "65b7e717619e0b75fe536ea3b32d8b0b4b5365283b9fc55c54aa9df18cefc729",
     ),
+    (
+        "c31f5c0",
+        "mixed",
+        "047d29a4dd303dfc2914bcfa1a66052828a52b1bdca2bcf0d61a9dfc4b26ee9a",
+    ),
+    (
+        "c31f5c0",
+        "absent",
+        "f3e17eb740af98bd0fd2444070afaadfa4bd6fee8bf0613296085b74eeb3f5f5",
+    ),
 ];
 
 fn triplet(revision: &str, fixture: &str) -> Result<[Vec<u8>; 3]> {
