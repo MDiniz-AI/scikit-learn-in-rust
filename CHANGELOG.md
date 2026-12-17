@@ -36,6 +36,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Follow a held-out house with `cargo xtask forest-replay 1081`. Rust
   [checks both archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md#replay-the-trees)
   and explains the tied cuts and their effect on the prediction.
+- [Turn a cloud of points 45°](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md)
+  and count the false alarms. Compare axis and oblique tree cuts on the
+  same data, then trace seven paths that changed near a cutoff.
 - [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/permutation.md).
   Moving one age column can cost nothing even when moving both raises
   held-out log loss. Reproduce the controls on Adult and synthetic data.
