@@ -31,6 +31,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
   each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+- Fit and reload weighted Python `SVR` on dense or sparse rows in the
+  default build. The previous `full` solver could predict zero on a
+  straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
+  to see when a constant is correct and why precomputed predictions
+  can differ from scikit-learn.
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
@@ -51,6 +56,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - New Python `CountVectorizer` instances return `int64` counts. Pass
   `dtype="float64"` to keep floating-point counts. Older pickles keep
   their floating-point default. Use `sparse_output=True` for SciPy CSR.
+- Dense `CountVectorizer` and `TfidfVectorizer` queries on Python lists
+  and tuples can now write straight into the result in blocks of 256
+  notes. This avoids a second dense array for default integer counts.
+  [Trace the first count after 256 empty rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md#where-does-the-first-word-after-a-blank-block-go).
 - `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
   A zero input still adds no entry. Python hashes bytes directly, treats
   string values as `name=value`, and requires string or byte names for

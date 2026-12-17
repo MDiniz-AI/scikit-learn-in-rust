@@ -1,8 +1,8 @@
 use super::{Classes, X, Y, invalid, robust::Responses};
 use ferrolearn_core::{Fit, Predict};
 use ferrolearn_linear::{
-    FittedNuSVC, FittedNuSVR, FittedSVC, FittedSVR, LinearKernel, LinearSVC, NuSVC, NuSVR,
-    PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
+    FittedNuSVC, FittedNuSVR, FittedSVC, LinearKernel, LinearSVC, NuSVC, NuSVR, PolynomialKernel,
+    RbfKernel, SVC, SigmoidKernel,
     linear_svc::{ClassWeight as LinearWeight, DualMode, LinearSVCPenalty, MultiClass},
     svm::{ClassWeight, Gamma, SvmDecisionShape, SvmScores},
 };
@@ -282,107 +282,6 @@ impl FerroSvc {
 
     fn coef<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f64>>> {
         svc_dispatch!(&self.0, m => m.coef().map(|c| c.into_pyarray(py)))
-    }
-}
-
-enum SvrKind {
-    Linear(FittedSVR<f64, LinearKernel>),
-    Rbf(FittedSVR<f64, RbfKernel<f64>>),
-    Poly(FittedSVR<f64, PolynomialKernel<f64>>),
-    Sigmoid(FittedSVR<f64, SigmoidKernel<f64>>),
-}
-
-#[pyclass(frozen)]
-pub struct FerroSvr(SvrKind);
-
-#[pymethods]
-impl FerroSvr {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Y<'_>,
-        kernel: &str,
-        c: f64,
-        epsilon: f64,
-        degree: usize,
-        gamma_val: Option<f64>,
-        gamma_mode: &str,
-        coef0: f64,
-        shrinking: bool,
-        tol: f64,
-        max_iter: usize,
-    ) -> PyResult<Self> {
-        let g = gamma(gamma_val, gamma_mode)?;
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        let kind = match kernel {
-            "linear" => py
-                .detach(|| {
-                    SVR::new(LinearKernel)
-                        .with_c(c)
-                        .with_epsilon(epsilon)
-                        .with_shrinking(shrinking)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(SvrKind::Linear),
-            "rbf" => py
-                .detach(|| {
-                    SVR::new(RbfKernel { gamma: g })
-                        .with_c(c)
-                        .with_epsilon(epsilon)
-                        .with_shrinking(shrinking)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(SvrKind::Rbf),
-            "poly" => py
-                .detach(|| {
-                    SVR::new(PolynomialKernel {
-                        degree,
-                        gamma: g,
-                        coef0,
-                    })
-                    .with_c(c)
-                    .with_epsilon(epsilon)
-                    .with_shrinking(shrinking)
-                    .with_tol(tol)
-                    .with_max_iter(max_iter)
-                    .fit(&x, &y)
-                })
-                .map(SvrKind::Poly),
-            "sigmoid" => py
-                .detach(|| {
-                    SVR::new(SigmoidKernel { gamma: g, coef0 })
-                        .with_c(c)
-                        .with_epsilon(epsilon)
-                        .with_shrinking(shrinking)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(SvrKind::Sigmoid),
-            _ => return Err(invalid("unknown kernel")),
-        }
-        .map_err(ferro)?;
-        Ok(Self(kind))
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        let pred = py
-            .detach(|| match &self.0 {
-                SvrKind::Linear(m) => m.predict(&x),
-                SvrKind::Rbf(m) => m.predict(&x),
-                SvrKind::Poly(m) => m.predict(&x),
-                SvrKind::Sigmoid(m) => m.predict(&x),
-            })
-            .map_err(ferro)?;
-        Ok(pred.into_pyarray(py))
     }
 }
 
