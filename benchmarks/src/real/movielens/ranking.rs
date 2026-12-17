@@ -20,6 +20,8 @@ use std::{
     time::Instant,
 };
 
+mod check;
+
 const K: usize = 10;
 const RANK: usize = 16;
 const BOOTSTRAPS: usize = 1000;
@@ -30,7 +32,7 @@ type Factors = [f32; RANK];
 #[derive(Parser)]
 #[command(
     name = "cargo xtask movie-ranking",
-    about = "Predict the next eligible four-star like after 2019-01-01 UTC. Requires the verified MovieLens 25M cache."
+    about = "Rank future likes with the MovieLens 25M cache, or check paired reports offline."
 )]
 struct Options {
     /// Check selection against a fresh stable sort of every candidate per user.
@@ -39,6 +41,12 @@ struct Options {
     /// Write aggregate results to a new JSON file instead of standard output.
     #[arg(long)]
     output: Option<PathBuf>,
+    /// Check paired archives against the published full sort. No dataset needed.
+    #[arg(long, num_args = 1.., value_name = "PAIRS", conflicts_with_all = ["full_sort", "output", "replay"])]
+    check: Vec<PathBuf>,
+    /// Independently rebuild rankings and intervals with the cached ZIP and pinned reference packages.
+    #[arg(long, num_args = 1.., value_name = "REPORT", conflicts_with_all = ["full_sort", "output"])]
+    replay: Vec<PathBuf>,
 }
 
 #[derive(Default)]
@@ -406,6 +414,31 @@ fn evaluate(data: &Data, full_sort: bool) -> Result<Value> {
 
 pub fn run() -> Result<()> {
     let args = Options::parse_from(env::args().skip(1));
+    if !args.check.is_empty() {
+        return check::archives(&args.check, false);
+    }
+    if !args.replay.is_empty() {
+        check::archives(&args.replay, true)?;
+        MOVIELENS.verify()?;
+        let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        cmd.env("PYO3_PYTHON", crate::environment(false)?).args([
+            "run",
+            "--locked",
+            "--release",
+            "--quiet",
+            "-p",
+            "sklearn-bench",
+            "--features",
+            "reference",
+            "--example",
+            "movie_replay",
+            "--",
+            "--check",
+        ]);
+        crate::reference_env(&mut cmd)?;
+        crate::limit_threads(&mut cmd, 1);
+        return crate::run(cmd.args(args.replay));
+    }
     if let Some(path) = &args.output {
         ensure!(
             !path.try_exists()?,

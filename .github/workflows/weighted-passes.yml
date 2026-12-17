@@ -18,7 +18,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
-      BASELINE: 7db1648f59b37d7b9b05de77edaea5e337dc2ed2
+      BASELINE: 1a1d2f1df06ce9b6293fa49b09d348f3ea1b31cf
       CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_INCREMENTAL: 0
       RAYON_NUM_THREADS: 1

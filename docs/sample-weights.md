@@ -645,6 +645,74 @@ host. Each file records the full worker hashes. The four files cover
 
 </details>
 
+### Can a masked row still overflow?
+
+Take two finite values, `−f64::MAX` and `f64::MAX`. Their difference
+overflows. Multiplying the resulting loss by zero would give `NaN`.
+The [power-zero path](../src/metrics/deviance.rs) checks every target
+and prediction first, then skips a zero weight **before** division. It
+also skips a nonzero weight if division by the total rounds it to zero.
+For example, the smallest positive `f64` divided by 16 disappears.
+The [boundary cases](../tests/glm.rs) check both kinds of zero, common
+negative weights, and an infinite prediction on an excluded row.
+
+For packed vectors the loop reads slices in logical order. It keeps
+`w / sum(w)` and `0.5 × residual × residual` in the original order and
+adds terms one by one. This matters: multiplying by a rounded reciprocal
+or summing partial blocks can change the last bit. Strided vectors use
+the general solver. Loss and D² matched bit for bit across the tested
+layouts; the [independent comparison](../benchmarks/tests/sample_weight_reference.rs)
+also checks both signs against scikit-learn.
+
+The [follow-up to the slower control](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49946396674)
+compared `1a1d2f1d` with `20111911` on the same two-million-row fixture.
+The packed loop won **81 of 88** deviance pairs. For repeating weights
+on Linux, it won **21 of 22**. Ratios use the median of baseline / current
+within each round, with the same reversed-pair resampling as above.
+
+| Host · order seed | Weights | Before → after (ms) | Faster | Paired ratio [95%] |
+|---|---|---:|---:|---:|
+| [Linux x86-64 · 154](profiles/weights-deviance-ubuntu-154.json) | Last only | 8.6622 → 7.1041 | 10/10 | 1.2159 [1.2137, 1.2192] |
+| | Repeating | 8.8472 → 8.2524 | 10/10 | 1.0737 [1.0719, 1.0758] |
+| [Linux x86-64 · 420](profiles/weights-deviance-ubuntu-420.json) | Last only | 8.6044 → 7.1154 | 12/12 | 1.2113 [1.2087, 1.2134] |
+| | Repeating | 8.8454 → 8.2825 | 11/12 | 1.0634 [1.0612, 1.0727] |
+| [macOS arm64 · 154](profiles/weights-deviance-macos-154.json) | Last only | 3.9208 → 3.1726 | 10/10 | 1.2279 [1.2241, 1.2342] |
+| | Repeating | 4.7758 → 4.3754 | 8/10 | 1.0601 [1.0398, 1.1227] |
+| [macOS arm64 · 420](profiles/weights-deviance-macos-420.json) | Last only | 3.9850 → 3.3078 | 11/12 | 1.2327 [1.1926, 1.2542] |
+| | Repeating | 4.9386 → 4.6492 | 9/12 | 1.0515 [1.0245, 1.0664] |
+
+**Repeating weights · separate memory pass, MiB.** Linux peak RSS changes
+direction between seeds. Growth uses each worker's own starting RSS.
+
+| Host · seed | Starting RSS | Peak RSS | Growth |
+|---|---:|---:|---:|
+| Linux · 154 | 48.8848 → 48.9199 | 49.0820 → 49.1113 | 0.1914 → 0.1914 |
+| Linux · 420 | 48.9551 → 48.9023 | 49.1465 → 49.0762 | 0.1914 → 0.1914 |
+| macOS · 154 | 48.9688 → 48.9375 | 49.0469 → 49.0156 | 0.0781 → 0.0938 |
+| macOS · 420 | 48.9062 → 48.9062 | 49.0156 → 49.0000 | 0.1094 → 0.0938 |
+
+**Controls.** Six output digests matched across 528 workers and 3,696
+timed calls. The unchanged [repeating-weight SGD control](https://github.com/dmoliveira/scikit-learn-in-rust/issues/439)
+lost all 22 Linux pairs: `0.9919 [0.9906, 0.9922]` and
+`0.9903 [0.9899, 0.9904]`. Last-only SGD won all 22 on the same host.
+On macOS the last-only summary lost seven of ten pairs at seed 154,
+then won seven of twelve at 420. These shifts do not identify a cause.
+
+<details>
+<summary>Release workers · rustc 1.100.1, one thread per process</summary>
+
+The [workflow](../.github/workflows/weighted-passes.yml) verified the
+fixture and measurement sources before building. Each archive contains
+both seeds, the source revisions and the compiler description. Full
+executable digests appear in each linked report.
+
+| Runner | Worker SHA-256 prefixes | Artifact ID and ZIP SHA-256 |
+|---|---|---|
+| Ubuntu | `57e0c53bce8b` → `935dcc2f2f96` | 17067523875 · `c6bebd67394f03b4c1ea2c795b9ea1ffff77aae2dd1764f83c1ff330e147d741` |
+| macOS 15 | `c27f0096311d` → `658b2d8d4e41` | 17065934749 · `588af9e5e0959002c892b4e2333cfbf30fb2f3c5ced7a97bee853440baf70eb3` |
+
+</details>
+
 ### Reproduce a comparison
 
 Freeze the first build at a fresh path, then run the second command

@@ -2,6 +2,7 @@
 
 [Native runner](../../benchmarks/src/real/movielens/ranking.rs) ·
 [Split hashes, intervals and timings](movie-ranking-4413fc16-pairs.json) ·
+[Offline comparison](#check-the-pairs-offline) ·
 [Independent check](../../benchmarks/check_movie_ranking.py) ·
 [Original rating-error experiment](../../BENCHMARKS.md#movielens-25m-how-well-can-simple-user-and-movie-biases-predict-later-ratings)
 
@@ -107,6 +108,32 @@ the second BA AB AB BA (A is the earlier build). All three ordered top-ten
 digests matched the [full stable sort](movie-ranking-f3888929-oracle.json).
 This one-host comparison does not establish portable speed ratios.
 
+## Check the pairs offline
+
+```sh
+cargo xtask movie-ranking --check docs/research/movie-ranking-*-pairs.json
+```
+
+The [Rust checker](../../benchmarks/src/real/movielens/ranking/check.rs)
+needs neither the dataset nor a Python environment. It checks the input,
+split, scores, rank counts, ordered lists and interval endpoints against
+the saved full sort. It also checks launch order, host, worker digests,
+timings and the arithmetic of the memory samples. Two revision labels on
+the same executable would measure repeatability. The checker requires
+distinct executable hashes for a speed comparison.
+
+Read across a row: in the second study median elapsed time went from
+37.03 to 29.44 seconds. That ratio of medians is **1.258**. Divide the
+two times **within each pair** first and the median ratio is **1.3003**,
+with three wins and one loss. The all-user cosine median latency got
+worse in all four pairs (ratio **0.7230**). These ratios compare four
+process pairs. The 95% intervals above describe resampled **users**.
+
+The table shows only measurements present on both sides. The first
+baseline did not record separate timings for users with prior likes.
+Starting RSS, peak RSS and growth are separate medians; growth is
+computed from each process's own start.
+
 ## Reproduce
 
 GroupLens MovieLens 25M, [research terms](https://files.grouplens.org/datasets/movielens/ml-25m-README.html),
@@ -116,15 +143,16 @@ endian u32: training `(user, movie, half-stars, time)` in file order;
 catalogue movie IDs ascending; queries `(user, movie, time)` by user ID.
 The ordered-list hash covers each list length followed by all its movie
 IDs in rank order, in the same user order. `rank_counts[0]` counts misses.
-Use a clean checkout and the [pinned Python packages](../../benchmarks/requirements.txt).
+Use a clean checkout. The optional `--replay` command uses `uv` to prepare
+the [pinned reference environment](../../benchmarks/requirements.txt) and
+an embedded Python interpreter for the independent calculation.
 
 ```sh
 cargo xtask dataset fetch movielens
 cargo test --locked -p sklearn-bench --bin sklearn-bench -- real::movielens
 RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
 RAYON_NUM_THREADS=1 cargo xtask movie-ranking --full-sort --output target/ranks-full.json
-cargo build --locked --release -p sklearn-bench --example movie_replay
-OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/check_movie_ranking.py target/ranks.json target/ranks-full.json docs/research/movie-ranking-*.json
+cargo xtask movie-ranking --replay target/ranks.json target/ranks-full.json docs/research/movie-ranking-*.json
 ```
 
 Choose new output paths. For historical runs, build `sklearn-bench`

@@ -2010,6 +2010,10 @@ two fall back to the global mean for unseen IDs. Cold counts are test
 Allow 1 GiB of disk and several GiB of RAM; each worker loads the sparse
 training matrix, never a dense user-by-movie table.
 
+**Is an unrated movie a zero?** [Try a two-by-two example](docs/research/masked.md)
+and replay masked versus zero-filled NMF on twelve generated matrices and
+a warm slice of MovieLens. The two-bias model wins on all five real starts.
+
 #### MovieLens 25M: will the next like make the top ten?
 
 Use the same verified cache and research terms. Rank all previously unseen
@@ -2019,8 +2023,18 @@ warm-user timings separately: 5,702 users fall back to popularity.
 The guide includes a full-sort control, an independent replay and paired
 user intervals. Only aggregates and digests are published.
 
+Check the recorded [four-pair comparisons](docs/research/ranking.md#check-the-pairs-offline)
+without downloading any ratings:
+
+```sh
+cargo xtask movie-ranking --check docs/research/movie-ranking-*-pairs.json
+```
+
+To run the experiment and independently replay it with the verified cache:
+
 ```sh
 RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
+cargo xtask movie-ranking --replay target/ranks.json
 ```
 
 ### Scaling experiments

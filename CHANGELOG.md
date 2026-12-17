@@ -13,9 +13,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   across image and linear workloads. Change batch size or reuse one fit
   for more predictions. Repeat the comparisons on matched input bytes
   with balanced process order and independent checks of the answers.
+- Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/masked.md)
+  in a masked NMF experiment. Recheck the held-out losses with sparse
+  products and the native MovieLens bias model.
 - Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
   against the full training catalogue. Compare top-ten hits, coverage and
-  query time for users with and without a previous like.
+  query time for users with and without a previous like. Use `--check` to
+  [compare recorded pairs offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md#check-the-pairs-offline)
+  or `--replay` to recompute the rankings from the cached ratings.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
@@ -51,6 +56,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Weighted power-zero Tweedie deviance skips divisions for zero weights
+  on packed vectors. [Two-host measurements and edge cases](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-masked-row-still-overflow)
+  show where it helps. Excluded rows still require finite values.
 - `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
   for packed dense rows with squared loss, a constant learning rate,
   no averaging and optional L2 decay. Zero-weight rows still advance
