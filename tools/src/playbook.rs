@@ -606,6 +606,18 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             filter('module','');filter('status','');filter('search','higgs');
             if(cards.querySelectorAll('a[href^="runs/higgs"]').length!==6 || cards.textContent.includes('SUSY'))
                 throw Error('scaling series filter');
+            filter('scope','archived check');
+            for(const name of ['Binarizer','Normalizer']) {
+                filter('search',`preprocessing.${name}`);
+                const detail=cards.querySelector('details');
+                if(cards.children.length!==1 || !detail?.textContent.includes('Stateless transform') ||
+                   !detail.textContent.includes('Input rows: 32771') || detail.textContent.includes('Training rows') ||
+                   !detail.textContent.includes('Source revision: a9b1f6cb'))
+                    throw Error(`incorrect row transform evidence: ${name}`);
+                detail.open=true;
+                await frame();
+                if(document.documentElement.scrollWidth>innerWidth) throw Error('row check overflow');
+            }
             filter('search','RidgeClassifier'); filter('scope','directly compared');
             if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
                 'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))

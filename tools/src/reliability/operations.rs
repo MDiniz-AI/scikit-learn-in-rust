@@ -68,7 +68,7 @@ pub(super) struct Operation {
     forest_replay: Option<ForestReplay>,
 }
 
-fn hex_id(value: &str, size: usize) -> bool {
+pub(super) fn hex_id(value: &str, size: usize) -> bool {
     value.len() == size && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
