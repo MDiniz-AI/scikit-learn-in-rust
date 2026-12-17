@@ -1,5 +1,6 @@
 """Single-writer, fold-granularity checkpoints. No model objects are serialized."""
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter
+import tracemalloc
 
 from common import fingerprint, np, publish
 import scipy
@@ -49,7 +51,7 @@ def plan(x, y):
     return metadata, generator
 
 
-def save(path, state):
+def save(path, state, *, stream=False):
     packet = dict(sha256=digest(state), state=state)
     # Keep the previous complete file until the next score and RNG position
     # have both reached disk. A killed writer may leave a harmless temp file.
@@ -58,7 +60,10 @@ def save(path, state):
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp",
                                          mode="w", delete=False) as f:
             temp = Path(f.name)
-            json.dump(packet, f, allow_nan=False)
+            if stream:  # Original writer, for the matched cost control below.
+                json.dump(packet, f, allow_nan=False)
+            else:
+                f.write(json.dumps(packet, allow_nan=False))
             f.flush()
             os.fsync(f.fileno())
         os.replace(temp, path)
@@ -188,6 +193,49 @@ def pair(x, y, path, order):
                 prefix_bytes=len(before), checkpoint_bytes=path.stat().st_size), state
 
 
+def writer_cost(path, state, generator):
+    """Replay the 23 writes without fits. Change only how the JSON reaches the file."""
+    remaining = []
+    for n, row in enumerate(state["history"], 1):
+        if row[2] != generator.integers(2**31):
+            raise AssertionError("wrong seed in writer replay")
+        if n > STOP:
+            remaining.append(dict(metadata=state["metadata"], history=state["history"][:n],
+                                  rng=generator.bit_generator.state))
+    hashes = []
+    for checkpoint in remaining:
+        save(path, checkpoint, stream=True)
+        expected = path.read_bytes()
+        save(path, checkpoint)
+        if path.read_bytes() != expected:
+            raise AssertionError("writer changed checkpoint bytes")
+        hashes.append(hashlib.sha256(expected).hexdigest())
+
+    def write_all(mode):
+        for checkpoint in remaining:
+            save(path, checkpoint, stream=mode == "stream")
+
+    pairs = []
+    for i in range(10):
+        order = ["stream", "buffer"] if i % 2 == 0 else ["buffer", "stream"]
+        times = {}
+        for mode in order:
+            start = perf_counter()
+            write_all(mode)
+            times[mode] = perf_counter() - start
+        pairs.append(dict(order=order, seconds=times))
+    peaks = {}
+    for mode in ("stream", "buffer"):
+        gc.collect()
+        tracemalloc.start()
+        try:
+            write_all(mode)
+            peaks[mode] = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    return dict(packet_sha256=hashes, pairs=pairs, peak_traced_bytes=peaks)
+
+
 def experiment():
     """Compare four pairs of full and restarted searches in fresh Python processes."""
     x, y = load_diabetes(return_X_y=True, scaled=False)
@@ -199,7 +247,8 @@ def experiment():
             if pairs and pairs[0]["full"]["state_sha256"] != results["full"]["state_sha256"]:
                 raise AssertionError("fresh runs disagree")
             pairs.append(results)
-    return dict(pairs=pairs, state=state,
+        cost = writer_cost(Path(directory) / "writer.json", state, plan(x, y)[1])
+    return dict(pairs=pairs, state=state, writer=cost,
                 saved_fraction=STOP/TOTAL, enough_work_saved=3*STOP >= TOTAL)
 
 
