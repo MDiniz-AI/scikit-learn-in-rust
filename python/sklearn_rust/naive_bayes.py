@@ -125,21 +125,25 @@ class _IncrementalNB(_BaseNB):
             raise ValueError("Expected a vector of class priors")
         return masses
 
-    def _start(self, X, labels, codes, alpha):
+    def _start(self, X, labels, codes, alpha, sample_weight):
         x = self._input(X)
-        model = self._factory(x, codes, len(labels), self._settings(alpha), self._prior())
+        weights = _weight_vector(sample_weight, len(codes))
+        model = self._factory(x, codes, len(labels), self._settings(alpha), self._prior(), weights)
         self.classes_ = labels
         return self._store(model, x)
 
-    def fit(self, X, y):
-        return self._start(X, *self._labels(y), self._alpha())
+    def fit(self, X, y, sample_weight=None):
+        """Count rows with optional nonnegative weights of positive finite total."""
+        return self._start(X, *self._labels(y), self._alpha(), sample_weight)
 
-    def partial_fit(self, X, y, classes=None):
+    def partial_fit(self, X, y, classes=None, sample_weight=None):
+        """Add this batch's weighted counts. Declare all classes on the first call."""
         labels, codes = self._batch_labels(y, classes)
         alpha = self._alpha()
         if not hasattr(self, "_model"):
-            return self._start(X, labels, codes, alpha)
-        self._model.update(self._input(X), codes, self._settings(alpha), self._prior())
+            return self._start(X, labels, codes, alpha, sample_weight)
+        weights = _weight_vector(sample_weight, len(codes))
+        self._model.update(self._input(X), codes, self._settings(alpha), self._prior(), weights)
         return self
 
     @property
