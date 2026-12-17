@@ -6,6 +6,9 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Aligned classification rows before or after a fit-only selection.
+/// Source IDs must be unique before partitioning; groups may repeat.
+/// Weights are carried verbatim; their domain is the estimator's decision.
 pub struct Rows {
     pub x: Matrix,
     pub y: Labels,
@@ -27,7 +30,9 @@ impl Rows {
 
     /// Return `(resampled_training, untouched_validation)`. Split positions
     /// must be unique and disjoint. Excluded rows are allowed. IDs returned
-    /// by the callback must come from its training view.
+    /// by the callback must come from its training view. A selector may
+    /// reorder or repeat IDs, but cannot remove the entire training set.
+    /// Never fit a selection rule on other rows captured by the closure.
     pub fn fit_resample(
         &self,
         split: &Split,
