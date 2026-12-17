@@ -51,7 +51,7 @@ fn bundled_replays_reject_ambiguous_or_unsafe_paths_before_setup() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::write(root.join("study.json"), "original").unwrap();
-    for study in ["rotations", "intervals"] {
+    for study in ["rotations", "intervals", "resume"] {
         reject(root, &[study, "--check", "missing.json"], "missing study");
         reject(
             root,
@@ -69,6 +69,43 @@ fn bundled_replays_reject_ambiguous_or_unsafe_paths_before_setup() {
         "original"
     );
     assert!(!root.join("new.json").exists());
+}
+
+#[test]
+fn invalid_search_stops_never_reach_the_checkpoint_writer() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let saved = "fit 17.json";
+    fs::write(root.join(saved), "previous results").unwrap();
+    reject(
+        root,
+        &["resume", "--stop-after", "17"],
+        "--checkpoint <FILE>",
+    );
+    reject(
+        root,
+        &["resume", "--checkpoint", "."],
+        "expected a checkpoint file",
+    );
+    for n in ["0", "41"] {
+        reject(
+            root,
+            &["resume", "--checkpoint", saved, "--stop-after", n],
+            "invalid value",
+        );
+    }
+    for flag in ["--uninterrupted", "--output", "--check"] {
+        let mut args = vec!["resume", "--checkpoint", saved, flag];
+        if flag != "--uninterrupted" {
+            args.push("study.json");
+        }
+        reject(root, &args, "cannot be used with");
+    }
+    assert_eq!(
+        fs::read_to_string(root.join(saved)).unwrap(),
+        "previous results"
+    );
+    assert!(!root.join("study.json").exists());
 }
 
 #[test]

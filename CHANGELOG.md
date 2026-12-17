@@ -19,7 +19,7 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md)
   with `cargo xtask intervals`. Compare pooled and per-simulation
   coverage by group, then measure the cost of delayed answers.
-- [Restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
+- Run `cargo xtask resume` to [restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
   after 17 of 40 fits. Check every score, interrupt a write and compare
   the work saved with the time spent on checkpoints.
 - Use `cargo xtask weight-repeat` to [run both slots with one executable](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-launch-order-change-the-result).

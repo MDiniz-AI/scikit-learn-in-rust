@@ -23,21 +23,23 @@ needs to survive the interruption. This experiment saves the *search
 schedule and results*, independently of any estimator's warm-start or
 [fitted state](../fitted-state.md).
 
-Try it from the repository root, in a Python 3.12 virtual environment:
+Try it from the repository root with Cargo and `uv`. The first call
+prepares the pinned Python 3.12 environment and builds the Rust extension.
+Use a new checkpoint path. Each call verifies the search plan before
+continuing.
 
 ```sh
-python -m pip install -r benchmarks/requirements.txt maturin==1.16.0
-maturin develop --release --locked
-mkdir -p target
-python benchmarks/studies/resume.py --checkpoint target/search.json --stop-after 17
-python benchmarks/studies/resume.py --checkpoint target/search.json
-python benchmarks/studies/resume.py --uninterrupted
+cargo xtask resume --checkpoint target/search.json --stop-after 17
+cargo xtask resume --checkpoint target/search.json
+cargo xtask resume --checkpoint target/search.json
+cargo xtask resume --uninterrupted
 ```
 
-Use a fresh path for the first command with `--checkpoint`. Run the
-second twice: the first time it fits 23 models, the next time zero.
-Compare `history_sha256` and `state_sha256` with the uninterrupted run.
-`--stop-after` counts completed fits **including** any already saved.
+Read the number of new fits: **17 → 23 → 0**. The third call should
+leave the completed checkpoint byte-identical. Compare the history and
+state hashes from the last three calls. The uninterrupted control fits
+all 40 models and should reach exactly the same state. `--stop-after`
+counts completed fits **including** any already saved.
 
 ## Decision rule for the repeat
 
@@ -163,14 +165,22 @@ require a fresh search even when predictions agree.
 
 ### Check all results
 
+Run the first command on its own to replay the published study and run
+six recovery tests, including the abrupt exit before replacement. The
+last two commands generate and check a new report. Give the report its
+own unused path, separate from the checkpoint.
+
 ```sh
-python benchmarks/studies/test_resume.py
-python benchmarks/studies/resume.py --output target/search-repeat.json
-python benchmarks/studies/check_resume.py target/search-repeat.json
+cargo xtask resume
+cargo xtask resume --output target/search-repeat.json
+cargo xtask resume --check target/search-repeat.json
 ```
 
-Choose a new report path. For an offline check use
-`docs/research/resume-53c90568.json` as the last command's argument.
+The launcher copies the wrappers and the hash-verified extension into
+one temporary package. The timed processes and the interrupted writer
+use that same package. The study uses the diabetes data bundled with
+scikit-learn.
+
 The checker reads the compressed feature and target files directly,
 partitions a seeded permutation, enumerates the Cartesian product and
 calls the Rust extension directly. It scores with scikit-learn's
