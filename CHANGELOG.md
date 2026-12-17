@@ -42,6 +42,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The [forecast replay](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#does-saving-one-bike-of-error-in-twenty-forecasts-count-as-a-win)
   now keeps paired errors exact through resampling. A tie at the practical
   threshold could previously count as a win.
+- Histogram boosting now rounds the sampled feature count up and uses
+  [the integer seed's separate feature stream](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#which-four-columns-can-the-stump-see).
+  Refit models using `max_features < 1.0` to use the corrected draws.
 
 ## 0.7.0 — 2026-12-17
 

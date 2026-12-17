@@ -265,6 +265,23 @@ theorem histogram_cut_rank (r b : Nat) (hr : 0 < r) (hb : 0 < b) :
   rw [Nat.mul_add, Nat.mul_one]
   omega
 
+-- In Floyd's sampler, earlier columns are strictly below the current
+-- endpoint. On a repeated draw the endpoint is therefore a fresh column.
+-- Either branch adds exactly one candidate and restores the next bound.
+theorem histogram_floyd_step (chosen : List Nat) (last draw : Nat)
+    (unique : chosen.Nodup) (below : ∀ j ∈ chosen, j < last) (valid : draw ≤ last) :
+    let added := if draw ∈ chosen then last else draw
+    let next := added :: chosen
+    next.Nodup ∧ next.length = chosen.length + 1 ∧ (∀ j ∈ next, j < last + 1) := by
+  have fresh : last ∉ chosen := fun member => Nat.lt_irrefl _ (below last member)
+  dsimp only
+  refine ⟨List.nodup_cons.mpr ⟨?_, unique⟩, rfl, ?_⟩
+  · split <;> assumption
+  · intro j member
+    rcases List.mem_cons.mp member with rfl | old
+    · split <;> omega
+    · exact Nat.lt_succ_of_lt (below j old)
+
 -- A split mask records the outcome of the comparison for 64 queries,
 -- including the learned direction for missing features. Compare following
 -- one path with propagating all active rows down both branches.

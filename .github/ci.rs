@@ -42,6 +42,10 @@ const REFERENCES: &[(&str, &[&str])] = &[
             "benchmarks/fixtures/ridge-classifier.json",
         ],
     ),
+    (
+        "histogram_reference",
+        &["src/ensemble/histogram.rs", "src/ensemble/histogram/"],
+    ),
 ];
 
 // Accept one filename only. Unknown paths, including odd bytes and newlines,

@@ -502,10 +502,51 @@ The [binding tests](../tests/test_histogram.py) cover refits, score
 histories, scalar and per-row weights, and iterator snapshots. The
 [reference checks](reliability/runs/histogram-2026-12-16.txt) compare cuts
 and predictions. [Lean](../proofs/Baselines.lean) checks the integer
-weighted-sum and rank arguments. Native feature subsampling uses a different
-random stream; use `max_features=1.0` for these comparisons. Categorical
-splits, custom scorers, external validation arrays, constraints and warm
-starts are outside this interface.
+weighted-sum and rank arguments. Categorical splits, custom scorers,
+external validation arrays, constraints and warm starts are outside this
+interface.
+
+### Which four columns can the stump see?
+
+Take seven columns and set `max_features=0.5`. Half of seven is 3.5, so
+the splitter rounds **up to four**. With integer seed 42 it draws columns
+**2, 4, 5 and 6** (counting from zero). How can we check that using only
+predictions?
+
+1. Train on four rows with targets `[-1, -1, 1, 1]`. Copy the target
+   into just one column and set every other column to zero.
+2. Fit one histogram regression stump with learning rate 1, two leaves,
+   `min_samples_leaf=1` and early stopping off.
+3. Ask for a prediction at 0.5 in the informative column and zero in
+   the others. A split at zero predicts **1**. With no signal in the
+   sample the stump returns the overall mean, **0**.
+
+Move the signal and start a fresh fit with the same seed each time:
+
+| Signal column | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Earlier Rust fit | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
+| Corrected Rust and scikit-learn 1.10.0 | 0 | 0 | 1 | 0 | 1 | 1 | 1 |
+
+The [comparison](../benchmarks/tests/histogram_reference/features.rs) covers
+five seeds and 180 queries. Disagreements fell from 69 to zero. All 35
+full-width controls agreed in both builds. Run it with
+`cargo xtask reference histogram_reference`.
+
+**Why does the second stump matter?** The first `RandomState` draw
+(`1608637542`) seeds the holdout and binning streams separately. The
+second (`3421126067`) seeds a [PCG64 generator](../src/ensemble/histogram/features/pcg.rs)
+shared across nodes, trees and classes. The [sampler](../src/ensemble/histogram/features.rs)
+follows NumPy 2.3.5's choice without replacement. With all seven columns
+identical, the lowest sampled index wins a tie: 2 in the first stump,
+3 in the second. Skipping the shuffle because the splitter sorts the
+result would change the next draw. A [Lean proof](../proofs/Baselines.lean)
+shows why a repeated draw in Floyd's algorithm still adds a fresh column.
+
+These checks use integer seeds. A [shared Python random stream](coverage.md)
+has different seed handling. Matching the feature draws also leaves room
+for a different split on nearly tied gains: the reference stores gradients
+in single precision.
 
 ## Two million rows
 
