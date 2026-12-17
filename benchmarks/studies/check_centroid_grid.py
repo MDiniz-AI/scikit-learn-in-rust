@@ -18,6 +18,13 @@ ENGINES = ("direct", "grid", "sklearn", "direct_repeat", "grid_repeat")
 PAIRS = (("direct", "grid"), ("sklearn", "grid"), ("sklearn", "direct"),
          ("direct_repeat", "direct"), ("grid_repeat", "grid"))
 STAGES = ("fit", "batch", "off_grid", "single")
+ROOT = Path(__file__).resolve().parents[2] / "docs/research/centroid-grid-c71316e3"
+# Hash the map from each original file name to the SHA-256 of its bytes.
+ARCHIVES = {
+    "x86_64": "a680fea9e560ded45a724e7aec72c982158a316f4916f5ae029afb614ab6c03c",
+    "arm64": "e336b1de39bcf438e11555a59eb8ba6a8938273afc4e2d98d3b324d7e7a5cb25",
+    "m5": "5867aadfc3abebee2f090d1eb1af088c5236fb4f7de8ae73fa9df01a10fd8b2e",
+}
 
 
 def reconstruct(width):
@@ -127,6 +134,30 @@ def check_builds(report, records):
         raise ValueError("expected two distinct release wheels")
 
 
+def published(host):
+    names = ["centroid-grid.json", "builds.jsonl"]
+    if host != "m5":
+        names += ["libraries.json", "toolchain.txt"]
+    files = {name: (ROOT / host / name).read_bytes() for name in names}
+    hashes = {name: sha256(data).hexdigest() for name, data in files.items()}
+    match(sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(), ARCHIVES[host],
+          f"{host} published bytes")
+    report = json.loads(files["centroid-grid.json"])
+    check_builds(report, [json.loads(line) for line in files["builds.jsonl"].splitlines()])
+    if host != "m5":
+        target = "x86_64-unknown-linux-gnu" if host == "x86_64" else "aarch64-apple-darwin"
+        toolchain = files["toolchain.txt"].decode().splitlines()
+        match(toolchain[0], report["results"]["rustc"], "compiler")
+        if f"host: {target}" not in toolchain or host not in report["platform"]:
+            raise ValueError("wrong hardware target")
+
+        def libraries(pools):
+            return sorted((v["internal_api"], v.get("version"), v.get("architecture"), v["num_threads"])
+                          for v in pools)
+        match(libraries(json.loads(files["libraries.json"])), libraries(report["pools"]), "worker pools")
+    return report
+
+
 def check(report):
     environment(report)
     run = report["results"]
@@ -163,6 +194,13 @@ def check(report):
                     raise ValueError("wrong reversed-pair interval")
                 lines.append(f"  {a}/{b}: {median(values):.3f} [{lo:.3f}, {hi:.3f}], "
                              f"denominator faster {sum(v > 1 for v in values)}/10")
+            repeat = [t["direct_repeat"][stage]["median_ms"] / t["grid_repeat"][stage]["median_ms"]
+                      for t in trials]
+            pauses = sum(wall > 2 * cpu for trial in trials for worker in trial.values()
+                         for wall, cpu in zip(worker[stage]["trials_ms"],
+                                              worker[stage]["process_cpu_ms"], strict=True))
+            lines.append(f"  Repeat slots only (descriptive): {median(repeat):.3f}; "
+                         f"wall > twice CPU: {pauses}/250 calls")
             if stage != "fit":
                 for engine in ("direct", "grid"):
                     switches = [crossover(t, engine, stage) for t in trials]
@@ -172,10 +210,24 @@ def check(report):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path)
+    parser.add_argument("report", type=Path, nargs="?", help="fresh report; omit for the three archives")
     parser.add_argument("--builds", type=Path, help="check the original wheel and extension log")
     args = parser.parse_args()
-    report = json.loads(args.report.read_bytes())
-    if args.builds:
-        check_builds(report, [json.loads(row) for row in args.builds.read_bytes().splitlines()])
-    print(check(report))
+    if args.report:
+        host = next((h for h in ARCHIVES if args.report.resolve() == ROOT / h / "centroid-grid.json"), None)
+        report = published(host) if host else json.loads(args.report.read_bytes())
+        if args.builds:
+            check_builds(report, [json.loads(row) for row in args.builds.read_bytes().splitlines()])
+        print(check(report))
+    else:
+        if args.builds:
+            parser.error("--builds requires a report")
+        bounds = {}
+        for host in ARCHIVES:
+            report = published(host)
+            print(check(report))
+            ratio = report["results"]["cases"]["2048"]["ratios"]["batch"]["direct_over_grid"]
+            bounds[host] = ratio["interval"][0]
+        passed = all(bounds[h] > 1 for h in ("x86_64", "arm64"))
+        print("Hosted wide-batch criterion:", "passed" if passed else "not met",
+              "(M5 is supplementary)")
