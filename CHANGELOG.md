@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Pass weights and other fit arguments through Python `GridSearchCV` and
+  `RandomizedSearchCV`. Keep named columns and original category keys in
+  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
 - Keep [order IDs wider than 64 bits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-order-did-the-customer-place)
   exact in Python categorical encoders. Use `set_output(transform="pandas")`
   to keep named columns and query indices. For one-hot frames also set
