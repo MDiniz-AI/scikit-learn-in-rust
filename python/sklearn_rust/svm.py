@@ -61,10 +61,11 @@ def _one_vs_one_coef(dual_coef, n_support, support_vectors):
 
 class _KernelSvm(_Estimator):
     kernel: str
+    support_vectors_: NDArray[np.float64] | _SparseRows
+    dual_coef_: NDArray[np.float64] | _SparseRows
+    n_support_: NDArray[np.int32]
+    intercept_: NDArray[np.float64]
     _params: tuple[str, ...] = ("C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol", "max_iter")
-
-    def _max_iter(self):
-        return 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0)
 
 
 class _ClassificationSvm(_Classifier, _KernelSvm):
@@ -74,15 +75,6 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
         if not isinstance(self.break_ties, (bool, np.bool_)):
             raise ValueError("break_ties must be boolean")
         return self.decision_function_shape, bool(self.break_ties)
-
-    def _store_classifier(self, model, x, classes, weights):
-        self.classes_, self.class_weight_ = classes, weights
-        self.support_ = model.support()
-        self.support_vectors_ = model.support_vectors()
-        self.dual_coef_ = model.dual_coef()
-        self.intercept_ = model.intercept()
-        self.n_support_ = model.n_support()
-        return self._store(model, x)
 
     def _probability_enabled(self):
         if self.probability == "deprecated":
@@ -318,9 +310,16 @@ class NuSVC(_ClassificationSvm):
         model = _native.FerroNuSvc(
             x, codes, self.kernel, float(self.nu), _integer(self.degree, "degree", 1),
             g_val, g_mode, float(self.coef0), self._probability_enabled(),
-            float(self.tol), self._max_iter(), *self._voting(),
+            float(self.tol), 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0),
+            *self._voting(),
         )
-        return self._store_classifier(model, x, classes, weights)
+        self.classes_, self.class_weight_ = classes, weights
+        self.support_ = model.support()
+        self.support_vectors_ = model.support_vectors()
+        self.dual_coef_ = model.dual_coef()
+        self.intercept_ = model.intercept()
+        self.n_support_ = model.n_support()
+        return self._store(model, x)
 
 
 def _kernel_gamma(x, kernel, gamma):
@@ -350,17 +349,12 @@ def _kernel_gamma(x, kernel, gamma):
     return float(scale)
 
 
-class _KernelRows(_Estimator):
+class _KernelRows(_KernelSvm):
     """Validate kernel settings and preserve training row IDs across layouts."""
-    kernel: str
     max_iter: int
     _pairwise_input = property(lambda self: self.kernel == "precomputed")
     _sparse_input = property(lambda self: not self._pairwise_input)
     support_: NDArray[np.intp]
-    support_vectors_: NDArray[np.float64] | _SparseRows
-    dual_coef_: NDArray[np.float64] | _SparseRows
-    n_support_: NDArray[np.int32]
-    intercept_: NDArray[np.float64]
     fit_status_: int
     shape_fit_: tuple[int, int]
 
