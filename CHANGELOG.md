@@ -46,6 +46,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Weighted power-zero Tweedie deviance skips divisions for zero weights
+  on packed vectors. [Two-host measurements and edge cases](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-masked-row-still-overflow)
+  show where it helps. Excluded rows still require finite values.
 - `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
   for packed dense rows with squared loss, a constant learning rate,
   no averaging and optional L2 decay. Zero-weight rows still advance
