@@ -471,6 +471,57 @@ if a dense fit has a KD-tree. The v1 record stores the compressed rows,
 their shape, the metric and defaults. The [Rust checks](../tests/sparse_neighbors.rs)
 fit four rows wider than any dense allocation and reject damaged records.
 
+### Can an empty training document change the predicted class?
+
+Give class 99 a document containing *red* twice. Give class 7 two
+documents containing *blue* once and twice. A query containing only
+*green* has no known words. Predict the class, then add a blank document
+to class 99 and try again.
+
+```python
+import pickle
+from sklearn_rust import CountVectorizer, NearestCentroid, Pipeline
+
+pipe = Pipeline([("words", CountVectorizer(sparse_output=True)),
+                 ("means", NearestCentroid())])
+docs, labels = ["red red", "blue", "blue blue"], [99, 7, 7]
+pipe.fit(docs, labels)
+saved = pickle.loads(pickle.dumps(pipe))
+pipe.fit(docs + [""], labels + [99])
+for model in (saved, pipe):
+    print(model.named_steps["means"].centroids_.tolist(),
+          model.predict(["green", "red", "blue"]).tolist())
+```
+
+| Training | Mean for 7 (blue, red) | Mean for 99 | Predictions |
+|---|---|---|---|
+| Before, after reload | (1.5, 0) | (0, 2) | 7, 99, 7 |
+| Add the blank document | (1.5, 0) | (0, 1) | 99, 99, 7 |
+
+The empty document adds zero counts **and one row** to the divisor.
+The unknown word is still `(0, 0)`. Its nearest center changed.
+The [restart checks](../tests/test_sparse_centroid.py) also cover a
+midpoint tie, repeated integer entries and a failed refit.
+
+`NearestCentroid` uses Euclidean distance, uniform priors and no
+shrinkage. The lowest sorted class wins ties. Two classes are required.
+For all-constant data Rust applies that tie rule; scikit-learn 1.10.0
+rejects the fit because every feature has zero variance. Neither storage
+layout accepts NaNs. In Rust use `fit_sparse` or `predict_sparse` on
+compressed rows and `fit` or `predict` on dense ones, in either
+combination. The [100,000-document example](../examples/sparse_text.rs)
+stores two dense class rows. The saved index has the same format for
+both fits. Its size grows with classes × vocabulary size.
+
+**A rounding boundary.** Train class 99 on `[1e15, 1, -1e15]` and class
+7 on `[0, 0]`. The exact mean for 99 is `1/3`, so `0.16` is on the
+class-7 side of `1/6`. The pinned dense reference predicts 7. Its CSR
+mean is `0.3125`, moving the boundary to `0.15625` and the prediction
+to 99. Rust now [compensates the sum](#can-the-choice-of-storage-change-a-mean)
+before dividing and predicts 7 in both layouts. This improves this
+case without guaranteeing exact arithmetic. Reloading keeps an older
+mean; **refit** to recompute it.
+
 ### Can shifting every point change a radius-zero graph?
 
 Query `(a, 0)` against `(a, 2)`, `(a, 1)` and `(a, 0)`. Only row 2

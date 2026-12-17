@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
+  and predict on dense or compressed rows. Refit to use compensated class
+  means in both layouts. Near a boundary, labels can differ from the CSR
+  reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
+
 ## 0.8.0 — 2026-12-17
 
 If you work with sparse measurements, try
