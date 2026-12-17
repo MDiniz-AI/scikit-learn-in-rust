@@ -9,6 +9,9 @@ use crate::{
     metrics::pairwise::{Basis, squared_distance, sum},
 };
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[derive(Clone, Copy, Debug)]
 pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
@@ -107,6 +110,10 @@ impl KernelOptions {
 
     fn resolve(self, x: Features<'_>) -> Result<Kernel> {
         stopping(self.max_iter, self.tol)?;
+        self.resolve_kernel(x)
+    }
+
+    fn resolve_kernel(self, x: Features<'_>) -> Result<Kernel> {
         let (n, p) = x.shape();
         let Some(kernel) = self.kernel else {
             // Two passes avoid cancellation for nearly constant columns.
@@ -202,6 +209,7 @@ impl SupportModel {
 
 // Store the union of one-vs-one support rows once. Precomputed kernels
 // need only their training indices; an empty SVR expansion is valid too.
+#[derive(Clone)]
 struct Vectors {
     kernel: Kernel,
     width: usize,
@@ -645,9 +653,11 @@ impl Default for OneClassSVM {
     }
 }
 
+#[derive(Clone)]
 pub struct OneClassSVMFit {
     pub model: SupportModel,
     vectors: Vectors,
+    training_rows: usize,
 }
 
 impl OneClassSVM {
@@ -664,7 +674,7 @@ impl OneClassSVM {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<OneClassSVMFit> {
-        self.train(x.into(), None)
+        self.train(x.into(), None, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -672,21 +682,46 @@ impl OneClassSVM {
         x: impl Into<Features<'a>>,
         w: &Vector,
     ) -> Result<OneClassSVMFit> {
-        self.train(x.into(), Some(w))
+        self.train(x.into(), Some(w), None)
     }
 
-    fn train(&self, x: Features<'_>, w: Option<&Vector>) -> Result<OneClassSVMFit> {
+    /// Use LIBSVM-style pair selection, f32 training rows and an f64
+    /// prediction expansion. A zero update limit returns the initial point.
+    /// `shrinking` can set bound coordinates aside between full scans.
+    /// Negative polynomial offsets and sigmoid kernels are allowed here;
+    /// a stationary point then need not be a global minimum.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        weights: Option<&Vector>,
+        shrinking: bool,
+    ) -> Result<OneClassSVMFit> {
+        self.train(x.into(), weights, Some(shrinking))
+    }
+
+    fn train(
+        &self,
+        x: Features<'_>,
+        w: Option<&Vector>,
+        reference: Option<bool>,
+    ) -> Result<OneClassSVMFit> {
         validate_nu(self.nu)?;
         let weights = penalties(x, 1., w)?;
-        let kernel = match self.options.kernel {
-            Some(kernel @ Kernel::Sigmoid { .. }) => {
-                kernel.validate(x)?;
-                if !self.options.tol.is_finite() || self.options.tol <= 0. {
-                    return Err("expected finite positive tolerance");
-                }
-                kernel
+        let kernel = if reference.is_some()
+            || matches!(self.options.kernel, Some(Kernel::Sigmoid { .. }))
+        {
+            if !self.options.tol.is_finite() || self.options.tol <= 0. {
+                return Err("expected finite positive tolerance");
             }
-            _ => self.options.resolve(x)?,
+            match self.options.kernel {
+                Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. } | Kernel::Rbf(_))) => {
+                    k.validate(x)?;
+                    k
+                }
+                _ => self.options.resolve_kernel(x)?,
+            }
+        } else {
+            self.options.resolve(x)?
         };
         let ids: Vec<_> = (0..weights.len()).filter(|&i| weights[i] > 0.).collect();
         let mut vars: Vec<_> = ids
@@ -695,14 +730,27 @@ impl OneClassSVM {
             .map(|(row, &i)| Variable::new(row, 0., 1., weights[i]))
             .collect();
         fill(&mut vars, self.nu * weights.iter().sum::<f64>())?;
-        let solution = solve(x, &ids, kernel, self.options, vars, None)?;
+        let solution = if let Some(shrinking) = reference {
+            solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+        } else {
+            solve(x, &ids, kernel, self.options, vars, None)?
+        };
         let mut model = SupportModel::new(&ids, solution);
         let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
-        Ok(OneClassSVMFit { model, vectors })
+        Ok(OneClassSVMFit {
+            model,
+            vectors,
+            training_rows: x.shape().0,
+        })
     }
 }
 
 impl OneClassSVMFit {
+    /// Original training shape, including rows with zero weight.
+    pub fn shape_fit(&self) -> (usize, usize) {
+        (self.training_rows, self.vectors.width)
+    }
+
     pub fn kernel(&self) -> Kernel {
         self.vectors.kernel
     }
