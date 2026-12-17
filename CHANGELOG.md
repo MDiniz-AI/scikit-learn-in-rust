@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   across image and linear workloads. Change batch size or reuse one fit
   for more predictions. Repeat the comparisons on matched input bytes
   with balanced process order and independent checks of the answers.
+- Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
+  against the full training catalogue. Compare top-ten hits, coverage and
+  query time for users with and without a previous like.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
