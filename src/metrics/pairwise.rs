@@ -183,7 +183,9 @@ pub(crate) fn sum(
                 let v = row.next_if(|&(l, _)| l == k).map_or(0., |(_, v)| v);
                 total += term(u, v);
             }
-            total + row.map(|(_, v)| term(0., v)).sum::<f64>()
+            // Keep adding in column order. Grouping the tail into a
+            // subtotal can make K(i,j) and K(j,i) round differently.
+            row.fold(total, |sum, (_, v)| sum + term(0., v))
         }
         _ => {
             let (a, b, swapped) = match (x, y) {

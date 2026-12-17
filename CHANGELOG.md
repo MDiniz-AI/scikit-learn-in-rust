@@ -33,6 +33,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
   in typed Python calls. Follow the fitted subclass, Boolean flags and
   individual `IterativeImputer` steps.
+- Fit and reload weighted Python `OneClassSVM` on dense or sparse rows
+  in the default build. The native solver corrects the boundary when all
+  supports reach their limits. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-moving-an-unused-row-change-a-prediction)
+  to see why precomputed predictions can differ from scikit-learn.
 
 ### Changed
 
@@ -65,6 +69,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The [forecast replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/)
   retries a temporary HTTP error once for the affected study file and
   shows which chart recovered. Other charts keep their loaded data.
+- [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernels.rs)
+  now sum in column order. Grouping the last few terms could make a
+  symmetric Gram matrix fail its own symmetry check.
 
 ## 0.12.0 — 2026-12-17
 

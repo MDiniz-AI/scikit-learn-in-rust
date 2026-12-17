@@ -28788,11 +28788,12 @@
       "source": [
         "src/svm/kernel.rs",
         "src/svm/smo/reference.rs",
-        "bindings/src/svm.rs",
+        "bindings/src/one_class.rs",
         "python/sklearn_rust/svm.py"
       ],
       "tests": [
         "tests/svm_one_class.rs",
+        "tests/test_one_class_svm.py",
         "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],

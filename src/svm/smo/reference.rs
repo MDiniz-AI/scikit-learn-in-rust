@@ -1,5 +1,5 @@
 //! LIBSVM-style second-order pair selection for weighted C-SVC and
-//! sigmoid OneClassSVM. Both have one signed variable per training row.
+//! OneClassSVM. Both have one signed variable per training row.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
@@ -120,9 +120,10 @@ pub(super) fn solve(
             continue;
         }
         let converged = violation < options.tol;
-        if converged && active < n {
+        if (converged || n_iter == options.max_iter) && active < n {
             // We still update the entire gradient, so restoring the
             // excluded coordinates only requires a fresh selection pass.
+            // The final offset also needs every bound at a hard limit.
             active = n;
             next_shrink = n_iter.saturating_add(1);
             continue;

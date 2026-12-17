@@ -1,14 +1,14 @@
 use super::{Classes, X, Y, invalid, robust::Responses};
 use ferrolearn_core::{Fit, Predict};
 use ferrolearn_linear::{
-    FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC, FittedSVR, LinearKernel, LinearSVC,
-    NuSVC, NuSVR, OneClassSVM, PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
+    FittedNuSVC, FittedNuSVR, FittedSVC, FittedSVR, LinearKernel, LinearSVC, NuSVC, NuSVR,
+    PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
     linear_svc::{ClassWeight as LinearWeight, DualMode, LinearSVCPenalty, MultiClass},
     svm::{ClassWeight, Gamma, SvmDecisionShape, SvmScores},
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
-use sklearn_rust::{Array2, Axis, Vector, linear_model::MultiLinearModel, svm as native};
+use sklearn_rust::{Array2, Vector, linear_model::MultiLinearModel, svm as native};
 
 mod weighted;
 
@@ -736,174 +736,5 @@ impl FerroNuSvr {
             })
             .map_err(ferro)?;
         Ok(pred.into_pyarray(py))
-    }
-}
-
-enum OneClassKind {
-    Linear(FittedOneClassSVM<f64, LinearKernel>),
-    Rbf(FittedOneClassSVM<f64, RbfKernel<f64>>),
-    Poly(FittedOneClassSVM<f64, PolynomialKernel<f64>>),
-    Sigmoid(native::OneClassSVMFit),
-}
-
-#[pyclass(frozen)]
-pub struct FerroOneClassSvm(OneClassKind);
-
-#[pymethods]
-impl FerroOneClassSvm {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        kernel: &str,
-        nu: f64,
-        degree: usize,
-        gamma_val: Option<f64>,
-        gamma_mode: &str,
-        coef0: f64,
-        tol: f64,
-        max_iter: isize,
-        shrinking: bool,
-    ) -> PyResult<Self> {
-        let g = gamma(gamma_val, gamma_mode)?;
-        let x = x.as_array().to_owned();
-        if max_iter < -1 {
-            return Err(invalid("max_iter must be at least -1"));
-        }
-        if kernel == "sigmoid" {
-            // FerroLearn skips nonpositive curvature without changing the
-            // working set. Use the bounded native pair solver instead.
-            return py.detach(|| {
-                let gamma = match g {
-                    Gamma::Scale => native::KernelOptions::scaled_gamma(&x).map_err(invalid)?,
-                    Gamma::Auto => 1. / x.ncols() as f64,
-                    Gamma::Value(value) => value,
-                };
-                let mut solver = native::OneClassSVM::new(nu)
-                    .with_kernel(native::Kernel::Sigmoid { gamma, coef0 });
-                solver.options.tol = tol;
-                if max_iter >= 0 {
-                    solver.options.max_iter = max_iter as usize;
-                }
-                solver
-                    .fit(&x)
-                    .map(|m| Self(OneClassKind::Sigmoid(m)))
-                    .map_err(invalid)
-            });
-        }
-        let max_iter = max_iter.max(0) as usize;
-        let kind = match kernel {
-            "linear" => py
-                .detach(|| {
-                    OneClassSVM::new(LinearKernel)
-                        .with_nu(nu)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .with_shrinking(shrinking)
-                        .fit(&x, &())
-                })
-                .map(OneClassKind::Linear),
-            "rbf" => py
-                .detach(|| {
-                    OneClassSVM::new(RbfKernel { gamma: g })
-                        .with_nu(nu)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .with_shrinking(shrinking)
-                        .fit(&x, &())
-                })
-                .map(OneClassKind::Rbf),
-            "poly" => py
-                .detach(|| {
-                    OneClassSVM::new(PolynomialKernel {
-                        degree,
-                        gamma: g,
-                        coef0,
-                    })
-                    .with_nu(nu)
-                    .with_tol(tol)
-                    .with_max_iter(max_iter)
-                    .with_shrinking(shrinking)
-                    .fit(&x, &())
-                })
-                .map(OneClassKind::Poly),
-            _ => return Err(invalid("unknown kernel")),
-        }
-        .map_err(ferro)?;
-        Ok(Self(kind))
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<isize>>> {
-        let x = x.as_array().to_owned();
-        let pred = py.detach(|| {
-            match &self.0 {
-                OneClassKind::Linear(m) => m.predict(&x),
-                OneClassKind::Rbf(m) => m.predict(&x),
-                OneClassKind::Poly(m) => m.predict(&x),
-                OneClassKind::Sigmoid(m) => {
-                    return m
-                        .predict(&x)
-                        .map(|v| v.mapv(|n| n as isize))
-                        .map_err(invalid);
-                }
-            }
-            .map_err(ferro)
-        })?;
-        Ok(pred.into_pyarray(py))
-    }
-
-    fn decision_function<'py>(
-        &self,
-        py: Python<'py>,
-        x: X<'_>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        let d = py.detach(|| {
-            match &self.0 {
-                OneClassKind::Linear(m) => m.decision_function(&x),
-                OneClassKind::Rbf(m) => m.decision_function(&x),
-                OneClassKind::Poly(m) => m.decision_function(&x),
-                OneClassKind::Sigmoid(m) => return m.decision_function(&x).map_err(invalid),
-            }
-            .map_err(ferro)
-        })?;
-        Ok(d.into_pyarray(py))
-    }
-
-    fn status(&self) -> Option<(usize, bool)> {
-        let OneClassKind::Sigmoid(m) = &self.0 else {
-            return None;
-        };
-        Some((m.model.status.n_iter, m.model.status.converged))
-    }
-
-    fn offset(&self) -> f64 {
-        match &self.0 {
-            OneClassKind::Linear(m) => m.offset(),
-            OneClassKind::Rbf(m) => m.offset(),
-            OneClassKind::Poly(m) => m.offset(),
-            OneClassKind::Sigmoid(m) => m.offset(),
-        }
-    }
-
-    fn support<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<usize>> {
-        match &self.0 {
-            OneClassKind::Linear(m) => m.support(),
-            OneClassKind::Rbf(m) => m.support(),
-            OneClassKind::Poly(m) => m.support(),
-            OneClassKind::Sigmoid(m) => m.model.support.clone().into(),
-        }
-        .into_pyarray(py)
-    }
-
-    fn dual_coef<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        match &self.0 {
-            OneClassKind::Linear(m) => m.dual_coef(),
-            OneClassKind::Rbf(m) => m.dual_coef(),
-            OneClassKind::Poly(m) => m.dual_coef(),
-            OneClassKind::Sigmoid(m) => m.model.dual_coef.clone().insert_axis(Axis(0)),
-        }
-        .into_pyarray(py)
     }
 }

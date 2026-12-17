@@ -171,6 +171,65 @@ point, as in the [negative-offset example](../tests/test_full_parity.py).
 Optional probability calibration uses FerroLearn. `NuSVC` reports
 `class_weight_` but its class masses remain fixed by `nu`.
 
+## Can moving an unused row change a prediction?
+
+Fit a line to the readings **0, 4, 1, 2**. Give the first row zero weight.
+Should moving it to the end change whether a new **2** is an outlier?
+
+```python
+import numpy as np
+from sklearn_rust import OneClassSVM
+
+x = np.array([[0.], [4.], [1.], [2.]])
+w = np.array([0., 1., .5, 1.5])
+q = np.array([[2.], [3.]])
+for order in ([0, 1, 2, 3], [1, 2, 3, 0]):
+    rows = x[order]
+    model = OneClassSVM(kernel="precomputed", nu=.5)
+    model.fit(rows @ rows.T, sample_weight=w[order])
+    print(model.support_, model.decision_function(q @ rows.T), model.predict(q @ rows.T))
+# [2 3] [0.  2.5] [-1  1]
+# [1 2] [0.  2.5] [-1  1]
+```
+
+**Only the indices should change.** The coefficients sum to
+`nu * sum(w) = 1.5`. Each is capped at its row's weight. With positive
+readings, minimizing the squared slope puts `.5` on **1** and the
+remaining `1` on **2**. The slope is `.5 × 1 + 1 × 2 = 2.5`. The
+coefficient at **2** is below its cap of `1.5`, so that row sets the
+offset to `2.5 × 2 = 5`. The decision is `score_samples − offset_`;
+only a strictly positive value predicts `+1`.
+
+Try `from sklearn.svm import OneClassSVM` with scikit-learn **1.10.0**.
+It numbers the supports after dropping the first row. For the first
+ordering the precomputed lookup uses columns 1 and 2, corresponding
+to **4** and **1**. At **2** that gives `.5 × 8 + 2 − 5 = 1` and
+flips the label. Moving the unused row to the end realigns the columns.
+Both linear fits use the correct support **values** in either order.
+In a [weighted pipeline search](../tests/test_one_class_svm.py), holding
+out **2** and **3** with labels `−1` and `+1` gives accuracies
+`[.5, 1, .5]` for `nu` in `[.75, .5, .125]` here. The upstream precomputed
+fit with the zero first scores `[.5, .5, .5]`, selecting `.75`.
+
+**What if every coefficient is at a bound?** Fit `kernel="linear"` to
+**3, 1, 2, 0** with unit weights and `nu=.5`. The capped rows score
+1 and 0; the unused rows score 3 and 2. The offset must lie between
+1 and 2. The previous Python fit averaged the capped scores, giving
+`0.5` and admitting **1**. The native solver uses the midpoint **1.5**.
+At `nu=1` every positive cap is full, so it uses the largest capped
+score. The pinned reference can reject this last case as nonfinite.
+
+Python accepts finite dense or sparse rows for `linear`, `rbf`, `poly`
+and `sigmoid`. Supply a dense symmetric positive semidefinite matrix
+for `precomputed`; the fit checks shape, symmetry and the diagonal.
+Weights must be finite and nonnegative with positive total mass.
+`gamma="scale"` uses **all** training values, including implicit zeros
+and zero-weight rows. The [two integer-weight checks](https://scikit-learn.org/stable/modules/generated/sklearn.utils.estimator_checks.check_estimator.html)
+also fail upstream: repeating rows changes this variance estimate.
+Even at fixed `gamma=.5`, the largest decision gap on those inputs fell
+from `5.24e-4` at the default tolerance to `6.36e-9` at `tol=1e-8`;
+two of 15 signs still differed.
+
 ## What if the curve bends down?
 
 [Play the two-row notebook](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/sigmoid-step.html)
@@ -210,13 +269,15 @@ coefficient keeps the difference, even when it is just one rounding unit.
 
 For this potentially nonconvex kernel, `status.converged` means the largest
 first-order violation is below tolerance. An iteration budget of zero
-returns the initial feasible coefficients and their scores. The optional
-`full` Python binding uses this solver for `OneClassSVM(kernel="sigmoid")`.
+returns the initial feasible coefficients and their scores. Both Python
+builds use `OneClassSVM::fit_with_reference_updates` for every kernel.
 `max_iter=-1` selects Rust's 100,000-update ceiling. Reaching an explicit
 budget, including zero, sets `fit_status_ = 1` and emits a `RuntimeWarning`;
-`n_iter_` counts updates. The native solver scans the full working set
-regardless of the Python `shrinking` option. The other Python one-class
-kernels use the backend solver.
+`n_iter_` counts updates. With `shrinking=True` the solver can set bound
+coordinates aside but checks the whole set again for `violation_` and
+the offset, even at the limit. Python `cache_size` budgets cached rows
+in MiB (default 200). A budget smaller than one row streams entries.
+The `verbose` option and callable kernels are unsupported.
 
 The [reference tests](../benchmarks/tests/svm_reference.rs) check the six
 datasets from [@wevonosky’s report](https://github.com/dmoliveira/scikit-learn-in-rust/issues/168),
