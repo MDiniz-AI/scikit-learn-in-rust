@@ -735,6 +735,10 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "BernoulliNB",
+            "MultinomialNB",
+            "ComplementNB",
+            "CategoricalNB",
             "RidgeClassifier",
             "SimpleImputer",
             "MissingIndicator",
@@ -755,6 +759,7 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-07f7910.json",
                 "docs/reliability/runs/operations-327ad62.json",
                 "docs/reliability/runs/operations-a818efc.json",
                 "docs/reliability/runs/operations-f9bf942.json",
@@ -766,9 +771,11 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let text = report.ends_with("operations-327ad62.json");
+                let bayes = report.ends_with("operations-07f7910.json");
+                let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (name == "MissingIndicator" && !sparse)
+                if (name.ends_with("NB") && !bayes)
+                    || (name == "MissingIndicator" && !sparse)
                     || (matches!(name, "CountVectorizer" | "NearestCentroid") && !text)
                 {
                     assert!(!row.operations.iter().any(|op| op.report == report));
