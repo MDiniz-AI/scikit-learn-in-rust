@@ -24,7 +24,11 @@ fn independent_changes_combine() {
     route(&["proofs/Streaming.lean"], &["lean", "playbook"], &[]);
     route(&["notebooks/batch-loss.ipynb"], &["playbook"], &[]);
     route(
-        &["bindings/src/encoders.rs", "tests/test_full_coverage.py"],
+        &[
+            "bindings/src/encoders.rs",
+            "bindings/src/encoders/multilabel.rs",
+            "tests/test_full_coverage.py",
+        ],
         &["python"],
         &[],
     );
@@ -114,15 +118,22 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     }
     for path in [
         "src/preprocessing.rs",
+        "src/preprocessing/labels.rs",
+        "src/preprocessing/multilabel.rs",
         "src/preprocessing/scaling.rs",
         "src/preprocessing/scaling/robust.rs",
         "benchmarks/examples/robust/input.rs",
         "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/multilabel.rs",
         "benchmarks/tests/preprocessing_reference/robust.rs",
     ] {
         route(&[path], &JOBS, &["preprocessing_reference"]);
     }
-    for path in ["tests/row_transforms.rs", "tests/robust_scaling.rs"] {
+    for path in [
+        "tests/encoding.rs",
+        "tests/row_transforms.rs",
+        "tests/robust_scaling.rs",
+    ] {
         route(
             &[path],
             &["native", "benchmarks"],
