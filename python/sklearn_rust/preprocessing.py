@@ -424,6 +424,8 @@ class RobustScaler(_OneToOne):
             if not inverse and self.with_scaling:
                 out /= self.scale_
         if not self.copy and x.dtype == out.dtype and x.flags.writeable:
+            if np.isinf(out).any():
+                raise ValueError("robust scaling overflow")
             x[...] = out
             return x
         return out

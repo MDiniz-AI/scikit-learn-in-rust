@@ -115,7 +115,7 @@ def test_merged_duplicates_and_sparse_queries_to_a_dense_fit():
         assert_array_equal(centered.transform(q.toarray()), [[0.], [-2.]])
 
 
-def test_failed_refit_and_sparse_overflow_are_transactional():
+def test_failed_refit_and_overflow_before_writeback_are_transactional():
     model = RobustScaler(with_centering=False, copy=False).fit([[0.], [1.]])
     before = model._model.__reduce__()[1]
     for options in (dict(quantile_range=[10, 90]), dict(quantile_range=(70, 20)),
@@ -132,8 +132,8 @@ def test_failed_refit_and_sparse_overflow_are_transactional():
     assert model._model.__reduce__()[1] == before
     model.set_params(with_centering=False)
     for dtype in (np.float32, np.float64):
-        x = sparse.csr_array([[1.], [np.finfo(dtype).max]], dtype=dtype)
-        saved = x.data.copy()
-        with pytest.raises(ValueError, match="overflow"):
-            model.transform(x)
-        assert_array_equal(x.data, saved)
+        readings = np.array([[1.], [np.finfo(dtype).max]], dtype=dtype)
+        for x in (readings.copy(), sparse.csr_array(readings)):
+            with pytest.raises(ValueError, match="overflow"), np.errstate(over="ignore"):
+                model.transform(x)
+            assert_array_equal(x.toarray() if sparse.issparse(x) else x, readings)

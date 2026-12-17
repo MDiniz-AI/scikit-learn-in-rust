@@ -284,26 +284,28 @@ impl RobustScaler {
 
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.center.len())?;
-        let mut out = x.clone();
-        if self.options.with_centering {
-            out -= &self.center;
-        }
-        if self.options.with_scaling {
-            out /= &self.scale;
-        }
-        Ok(out)
+        // The first enabled operation creates the output. A separate clone
+        // would read and write the whole input once more.
+        Ok(
+            match (self.options.with_centering, self.options.with_scaling) {
+                (true, true) => (x - &self.center) / &self.scale,
+                (true, false) => x - &self.center,
+                (false, true) => x / &self.scale,
+                (false, false) => x.clone(),
+            },
+        )
     }
 
     pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.center.len())?;
-        let mut out = x.clone();
-        if self.options.with_scaling {
-            out *= &self.scale;
-        }
-        if self.options.with_centering {
-            out += &self.center;
-        }
-        Ok(out)
+        Ok(
+            match (self.options.with_centering, self.options.with_scaling) {
+                (true, true) => (x * &self.scale) + &self.center,
+                (true, false) => x + &self.center,
+                (false, true) => x * &self.scale,
+                (false, false) => x.clone(),
+            },
+        )
     }
 
     /// Sparse queries only scale stored values, even after a dense fit.
