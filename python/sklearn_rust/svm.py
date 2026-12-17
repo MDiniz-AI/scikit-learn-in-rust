@@ -176,6 +176,17 @@ class SVR(_Regressor, _KernelSvm):
         return self._store(model, x)
 
 
+def _linear_solver(model):
+    if not isinstance(model.fit_intercept, (bool, np.bool_)):
+        raise ValueError("fit_intercept must be boolean")
+    for name in ("C", "intercept_scaling", "tol"):
+        value = getattr(model, name)
+        if not isinstance(value, Real) or not 0. < float(value) < np.inf:
+            raise ValueError(f"{name} must be a finite positive real number")
+    return (bool(model.fit_intercept), float(model.intercept_scaling), float(model.tol),
+            _integer(model.max_iter, "max_iter", 1))
+
+
 def _linear_sample_weights(sample_weight, rows):
     if sample_weight is not None and not isinstance(sample_weight, Real):
         sample_weight = _real_array(sample_weight)
@@ -245,8 +256,7 @@ class LinearSVC(_Classifier, _Estimator):
             raise ValueError("Expected one label per row")
         if len(classes) < 2:
             raise ValueError("LinearSVC needs at least 2 classes, but got only one class")
-        solver = (bool(self.fit_intercept), float(self.intercept_scaling), float(self.tol),
-                  _integer(self.max_iter, "max_iter", 1))
+        solver = _linear_solver(self)
         if self._sparse_input:
             weights = _linear_sample_weights(sample_weight, len(codes))
             factors = _svc_multipliers(classes, codes, self.class_weight, weights)
@@ -302,6 +312,9 @@ class LinearSVR(_Regressor, _Estimator):
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         if self.loss not in ("epsilon_insensitive", "squared_epsilon_insensitive"):
             raise ValueError("Unknown LinearSVR loss")
+        if not isinstance(self.epsilon, Real):
+            raise ValueError("epsilon must be a real number")
+        solver = _linear_solver(self)
         x = _features(self._checked_matrix(X))
         target = _real_array(y)
         if target.ndim == 2 and target.shape[1] == 1:
@@ -316,8 +329,6 @@ class LinearSVR(_Regressor, _Estimator):
             raise ValueError("Expected one target per row")
         weights = _linear_sample_weights(sample_weight, x.shape[0])
         loss = (float(self.C), float(self.epsilon), self.loss == "squared_epsilon_insensitive")
-        solver = (bool(self.fit_intercept), float(self.intercept_scaling), float(self.tol),
-                  _integer(self.max_iter, "max_iter", 1))
         model, steps, violation, converged = _native.Linear.svr(x, target, loss, solver, weights)
         if not converged:
             warnings.warn(f"LinearSVR reached max_iter with violation {violation:.3g}",

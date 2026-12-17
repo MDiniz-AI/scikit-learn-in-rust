@@ -140,6 +140,21 @@ def test_incompatible_solver_options_are_rejected(opts):
         LinearSVC(**opts).fit([[1.], [-1.]], [1, 2])
 
 
+def test_invalid_solver_parameters_cannot_change_the_fitted_boundary():
+    x = [[-1.], [1.]]
+    model = LinearSVC().fit(x, [3, 9])
+    # float(np.complex128(...)) drops the imaginary part with only a warning.
+    for name in ("C", "tol", "intercept_scaling", "fit_intercept"):
+        value = "off" if name == "fit_intercept" else np.complex128(.5 + 1j)
+        original = getattr(model, name)
+        with pytest.raises(ValueError, match=name):
+            model.set_params(**{name: value}).fit(x, [9, 3])
+        model.set_params(**{name: original})
+    with pytest.raises(ValueError, match="intercept_scaling"):
+        model.set_params(fit_intercept=False, intercept_scaling=-1.).fit(x, [9, 3])
+    assert_array_equal(model.predict(x), [3, 9])
+
+
 @pytest.mark.parametrize("opts", [dict(penalty="l1"), dict(multi_class="crammer_singer")])
 def test_dense_only_solvers_keep_their_training_limits_and_share_the_predictor(opts, restore):
     x = np.array([[0., 1.], [0., -1.], [1., 0.], [-1., 0.]])
