@@ -114,7 +114,7 @@ diagnostics.
 ## Compare native fits across builds
 
 How much does the corrected mean cost? The
-[Rust example](../../benchmarks/examples/impute_mean.rs) times **fit**
+[original Rust example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/7094813e7469dc7ab24855769d9453a53faf6af6/benchmarks/examples/impute_mean.rs) times **fit**
 and **transform** separately. The storage study runs as dense values and
 as CSR with four stored entries per row. A second input has 32,768 rows,
 64 integer features and one gap in every 17 readings per feature.
@@ -200,7 +200,7 @@ Freeze the original worker at
 then the [corrected build](https://github.com/dmoliveira/scikit-learn-in-rust/tree/7094813e7469dc7ab24855769d9453a53faf6af6),
 using [separate Cargo directories](../../CONTRIBUTING.md#local-checks).
 Use the same absolute path for `--save-worker` and `--baseline` across
-checkouts. The [hosted workflow](../../.github/workflows/impute-mean.yml)
+checkouts. The [original workflow](https://github.com/dmoliveira/scikit-learn-in-rust/blob/7094813e7469dc7ab24855769d9453a53faf6af6/.github/workflows/impute-mean.yml)
 also runs a second schedule with seed 457 and 12 rounds.
 
 ```sh
@@ -215,3 +215,28 @@ hashes must agree across builds. Output hashes must repeat **within**
 each build: the old dense fills can differ by less than `1e-12` and still
 change the bytes. The native phases exclude Python and CSC conversion.
 Compare them within a run, separately from the `fit_transform` table above.
+
+## What happens when CSR stores more readings?
+
+The [six-layout runner](../../benchmarks/examples/impute_mean.rs) starts
+with the same corrected mean in both builds. It checks statistics and
+projected values **across builds** as well as across storage layouts.
+Try three densities, each with 32,768 rows:
+
+| CSR input | Stored per row | Columns | Stored entries | What to look for |
+|---|---:|---:|---:|---|
+| `StudyCsr` | 4 | 256 | 131,072 | Three columns appear in every row. One is entirely missing. |
+| `SpreadCsr` | 32 | 256 | 1,048,576 | Row `i` stores columns congruent to `i` modulo 8. |
+| `FullCsr` | 64 | 64 | 2,097,152 | Store even the zeros in the row-major and column-major control input. |
+
+The last case is a stress test. Storing a column index alongside every
+value costs more than a dense array. The two new cases use NaN when
+`(row + 3 × column)` is a multiple of 17. Otherwise they store an
+integer between −15 and 15. In `SpreadCsr`, the seven omitted positions
+in each group of eight count as zeros in the mean. Only a **stored** NaN
+removes a row from the divisor.
+
+Use the commands above with [the extended baseline](https://github.com/dmoliveira/scikit-learn-in-rust/tree/b361afbcb0039a021ad460809eb727ed0132158b)
+and the [current workflow](../../.github/workflows/impute-mean.yml).
+Both checkouts must have the same runner sources. The earlier four-layout
+worker cannot supply the two extra cases.

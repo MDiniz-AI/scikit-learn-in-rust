@@ -59,6 +59,9 @@ impl Mean {
         gaps: 0,
     };
 
+    // Generic CSR fits can be compiled in the caller's crate. Keep the
+    // ordinary addition available there without a call per stored entry.
+    #[inline]
     fn observe(&mut self, value: f64, rows: usize) {
         if value.is_nan() {
             self.gaps += 1;

@@ -18,7 +18,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
-      BASELINE: 78d4fcb2698a44e7e7e6fcd867592d1ff2b31e89
+      # The corrected solver at 7094813e plus the same six-layout harness as the candidate.
+      BASELINE: b361afbcb0039a021ad460809eb727ed0132158b
       CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_INCREMENTAL: 0
       RAYON_NUM_THREADS: 1
@@ -42,7 +43,7 @@ jobs:
           rustc --version --verbose > target/toolchain.txt
           git -C target/before rev-parse HEAD > target/baseline.txt
           git rev-parse HEAD > target/candidate.txt
-      - name: Freeze the original dense recurrence
+      - name: Freeze the original compensated mean
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/baseline
           CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/baseline/build
