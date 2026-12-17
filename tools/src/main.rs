@@ -67,7 +67,7 @@ Usage: cargo xtask <command>
   profile-extrema --check            Replay the archived MinMaxScaler layout comparisons
   profile-extrema [--packed] NEW_DIR Measure the layout change or its packed clipping follow-up
   profile-robust --check             Replay RobustScaler fits and independent query controls
-  profile-robust NEW_DIR             Compare full sorting with shared percentile partitions
+  profile-robust [--packed] NEW_DIR  Compare shared ranks or one-pass packed queries
   profile-scaling [OPTIONS]          Check held-out sensor reconstruction with new or reused storage
   profile-stacking [OPTIONS]         Measure native stacking on the cached YearPredictionMSD split
   streams bench                     Compare short offline sensor and drift trials
@@ -228,7 +228,12 @@ fn main() -> Result<()> {
             print!("{}", profile_summary::robust::archive()?);
             Ok(())
         }
-        ["profile-robust", dir] if !dir.starts_with('-') => profile_summary::robust::run(dir),
+        ["profile-robust", dir] if !dir.starts_with('-') => {
+            profile_summary::robust::run(dir, false)
+        }
+        ["profile-robust", "--packed", dir] if !dir.starts_with('-') => {
+            profile_summary::robust::run(dir, true)
+        }
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
         ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),
