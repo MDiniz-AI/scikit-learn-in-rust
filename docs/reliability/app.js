@@ -549,7 +549,7 @@ async function inspectOperation(panel, model, item) {
 }
 
 // An earlier operation report cannot borrow a later pipeline, discrepancy
-// or pass. Legacy logs do not identify a revision and stay in the full view.
+// or pass. Text logs lack per-fixture digests and stay in the full view.
 function atRevision(row, revision) {
   if (!revision) return row;
   const operations = row.operations?.filter(item => item.revision === revision);
@@ -622,11 +622,12 @@ function render(row, runs, operations, revision) {
   }
   for (const item of row.checks) {
     const details = document.createElement("details");
-    const scope = item.scope === "pipeline" ? "Pipeline" : "Archived check";
+    const stateless = item.scope === "stateless";
+    const scope = stateless ? "Stateless transform" : item.scope === "pipeline" ? "Pipeline" : "Archived check";
     details.append(text("summary", `${scope} · ${item.test} · ${item.status} · ${item.date}`));
     for (const [label, value] of [
-      ["Source revision", "Not recorded in this log"],
-      ["Test", item.test], ["Version", item.version], ["Training rows", String(item.samples)],
+      ["Source revision", item.revision ?? "Not recorded in this log"],
+      ["Test", item.test], ["Version", item.version], [stateless ? "Input rows" : "Training rows", String(item.samples)],
       ["Options", item.options], ["Command", item.command],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     details.append(link(item.report, "Recorded test output"));

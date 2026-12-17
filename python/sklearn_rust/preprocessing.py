@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _input_names, _integer, _seed, _Transformer, _unpack
+from ._base import _array, _csr_rows, _features, _input_names, _integer, _seed, _Transformer, _unpack
 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
@@ -24,6 +24,127 @@ class _OneToOne(_Transformer):
 
 def _float_dtype(x):
     return x.dtype if x.dtype in (np.float16, np.float32) else np.dtype(np.float64)
+
+
+class _Stateless(_OneToOne):
+    _sparse_input = True
+    _requires_fit = False
+    copy = True  # wrappers saved before the copy option
+
+    def fit(self, X, y=None):
+        x = self._checked_matrix(X)
+        if not isinstance(self.copy, (bool, np.bool_)):
+            raise ValueError("copy must be boolean")
+        self._settings(x)
+        if hasattr(x, "tocsr"):
+            # Validate CSC columns directly. Switching a tall matrix to
+            # row storage would allocate an offset for each empty row.
+            _features(x.T if x.format == "csc" else x)
+        elif not np.isfinite(_array(x)).all():
+            raise ValueError("X must be finite (no NaN or infinity)")
+        return self._store(True, x)
+
+    def transform(self, X, copy=None):
+        x = self._checked_matrix(X, getattr(self, "n_features_in_", None))
+        return self._transform(x, self.copy if copy is None else copy)
+
+    def fit_transform(self, X, y=None):
+        # No statistics to learn. Validate and convert the input once,
+        # committing its width only after the transformation succeeds.
+        x = self._checked_matrix(X)
+        out = self._transform(x, self.copy)
+        self._store(True, x)
+        return out
+
+    def _transform(self, x, copy):
+        if not isinstance(copy, (bool, np.bool_)):
+            raise ValueError("copy must be boolean")
+        mode, threshold = self._settings(x)
+        binary = mode == "binary"
+        dtype = x.dtype if binary and x.dtype.kind in "biuf" else _float_dtype(x)
+        if not hasattr(x, "tocsr"):
+            # A NumPy floating scalar can select a narrower comparison
+            # dtype. Even a finite integer can round to infinity there.
+            values = x
+            if binary and x.dtype.kind in "biu" and isinstance(self.threshold, (np.float16, np.float32)):
+                with np.errstate(over="ignore"):
+                    values = x.astype(self.threshold.dtype) > self.threshold
+                threshold = 0.
+            out = _native.row_transform(_array(values), mode, threshold).astype(dtype, copy=False)
+            if not copy and x.dtype == out.dtype and x.flags.writeable:
+                x[...] = out
+                return x
+            return out
+
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
+
+        # Thresholding is pointwise, so CSC can use its own compressed
+        # columns as rows. Normalization must always see actual rows.
+        transpose = binary and x.format == "csc"
+        rows = x.T if transpose else x
+        if (binary and x.dtype.kind in "iu" and x.dtype.itemsize == 8
+                and threshold >= 2**53 and isinstance(self.threshold, numbers.Integral)):
+            # Sparse integer comparisons use NumPy's original promotion
+            # rules. At 2**53 even the next count can round to a tie in
+            # float64. Pass the exact mask to Rust for checked compaction.
+            rows = _csr_rows(rows)
+            rows = csr_array((rows.data > self.threshold, rows.indices, rows.indptr), shape=rows.shape)
+            threshold = 0.
+        out = _unpack(_native.row_transform(_features(rows), mode, threshold))
+        out.data = out.data.astype(dtype, copy=False)
+        if isinstance(x, sparray):
+            out = csr_array(out)
+        if transpose:
+            out = out.T
+        if (not copy and x.format == out.format and x.has_canonical_format
+                and x.dtype == out.dtype and x.data.flags.writeable):
+            if x.nnz == out.nnz:
+                x.data[...] = out.data
+                return x
+            # Only the binarizer can drop entries. Commit the complete
+            # validated result together, including its new row boundaries.
+            if x.indices.flags.writeable and x.indptr.flags.writeable:
+                x.data, x.indices, x.indptr = out.data, out.indices, out.indptr
+                return x
+        return out
+
+
+class Binarizer(_Stateless):
+    """Strictly threshold values. Sparse inputs require a nonnegative threshold."""
+
+    def __init__(self, *, threshold=0.0, copy=True):
+        self.threshold = threshold
+        self.copy = copy
+
+    def _settings(self, x):
+        if not isinstance(self.threshold, numbers.Real):
+            raise ValueError("threshold must be a finite number")
+        try:
+            threshold = float(self.threshold)
+        except OverflowError as exc:
+            raise ValueError("threshold must be a finite number") from exc
+        if not np.isfinite(threshold):
+            raise ValueError("threshold must be a finite number")
+        # A Python scalar compares in the array's floating precision. Keep
+        # the sign of negative thresholds for the sparse rejection below.
+        if x.dtype in (np.float16, np.float32) and not (threshold < 0 and hasattr(x, "tocsr")):
+            dtype = np.result_type(x.dtype, self.threshold)
+            if abs(threshold) <= np.finfo(dtype).max:
+                threshold = float(dtype.type(threshold))
+        return "binary", threshold
+
+
+class Normalizer(_Stateless):
+    """Scale each dense or sparse row independently, leaving zero rows unchanged."""
+
+    def __init__(self, norm="l2", *, copy=True):
+        self.norm = norm
+        self.copy = copy
+
+    def _settings(self, x):
+        if self.norm not in ("l1", "l2", "max"):
+            raise ValueError("norm must be 'l1', 'l2' or 'max'")
+        return self.norm, 0.0
 
 
 class _Extrema(_OneToOne):
@@ -182,7 +303,7 @@ class MaxAbsScaler(_Extrema):
             out /= self.scale_
 
     def _sparse(self, x, inverse, clip):
-        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
+        from scipy.sparse import csr_array, sparray
 
         if self._narrow:
             out = x.astype(_float_dtype(x), copy=True).tocsr()
