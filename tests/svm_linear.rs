@@ -1,7 +1,7 @@
 use sklearn_rust::{
-    Matrix, array,
+    Matrix, Vector, array,
     csr::Features,
-    svm::{ClassWeight, LinearOptions, LinearSVC, LinearSVR},
+    svm::{ClassWeight, LinearOptions, LinearSVC, LinearSVCFit, LinearSVR},
 };
 
 #[test]
@@ -94,6 +94,29 @@ fn linear_svc_cancellation_does_not_turn_a_positive_margin_into_a_tie() {
     for rows in [Features::from(&query), Features::from(&sparse)] {
         assert_eq!(fit.decision_function(rows).unwrap(), array![[1.], [0.]]);
         assert_eq!(fit.predict(rows).unwrap(), array![9, 3]);
+    }
+}
+
+#[test]
+fn batched_margins_keep_bias_and_product_rounding_at_both_tile_edges() {
+    let mut x = Matrix::from_shape_fn((139, 19), |(i, j)| ((i * 7 + j) % 11) as f64 / 7.);
+    // The product rounds to 1 before adding the bias of -1. A fused
+    // multiply-add or a regrouped dot product need not preserve that tie.
+    x.row_mut(138).fill(0.);
+    x[[138, 0]] = 1. + 2_f64.powi(-27);
+    let sparse = Features::from(&x).to_csr().unwrap();
+    for k in [1, 3, 4, 5, 10] {
+        let mut weights = Matrix::from_shape_fn((k, 19), |(j, f)| (j + 3 * f) as f64 / 13.);
+        weights[[k - 1, 0]] = 1. - 2_f64.powi(-27);
+        let bias = Vector::from_shape_fn(k, |i| i as f64 - k as f64);
+        let reference = Matrix::from_shape_fn((x.nrows(), k), |(i, j)| {
+            (0..x.ncols()).fold(bias[j], |s, f| s + x[[i, f]] * weights[[j, f]])
+        });
+        assert_eq!(reference[[138, k - 1]], 0.);
+        for rows in [Features::from(&x), Features::from(&sparse)] {
+            let scores = LinearSVCFit::decision_primal(rows, &weights, &bias).unwrap();
+            assert_eq!(scores, reference);
+        }
     }
 }
 

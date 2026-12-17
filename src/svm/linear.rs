@@ -1,6 +1,7 @@
 use super::{ClassWeight, SolverStatus, classification, regression, stopping};
 use crate::{Labels, Matrix, Result, Vector, argmax, check, csr::Features, mt19937::Mt19937};
-use ndarray::{ArrayView1, Axis, parallel::prelude::*};
+use ndarray::{ArrayView1, Axis};
+use rayon::prelude::*;
 
 /// Minimize half the squared weight norm plus C times the sum of losses.
 /// The optional bias is the weight of a synthetic, regularized feature.
@@ -294,20 +295,36 @@ impl LinearSVCFit {
     ) -> Result<Matrix> {
         let x = x.into();
         x.validate(|_| true)?;
-        if x.shape().1 != coef.ncols() || coef.nrows() != intercept.len() {
+        if x.shape().1 != coef.ncols() || coef.nrows() != intercept.len() || intercept.is_empty() {
             return Err("feature or response count mismatch");
         }
         let mut scores = Matrix::zeros((x.shape().0, coef.nrows()));
-        scores
-            .axis_iter_mut(Axis(0))
-            .into_par_iter()
-            .with_min_len(128)
-            .enumerate()
-            .for_each(|(i, mut row)| {
-                for (j, margin) in row.iter_mut().enumerate() {
-                    *margin = score(x, i, coef.row(j), intercept[j]);
-                }
-            });
+        if let (Some(weights), Some(bias)) = (coef.as_slice(), intercept.as_slice()) {
+            const BLOCK: usize = 128;
+            scores
+                .as_slice_mut()
+                .unwrap()
+                .par_chunks_mut(BLOCK * bias.len())
+                .enumerate()
+                .for_each(|(block, out)| {
+                    if bias.len() == 1 {
+                        margins::<8, 1>(x, block * BLOCK, weights, bias, out);
+                    } else {
+                        margins::<4, 4>(x, block * BLOCK, weights, bias, out);
+                    }
+                });
+        } else {
+            scores
+                .axis_iter_mut(Axis(0))
+                .into_par_iter()
+                .with_min_len(128)
+                .enumerate()
+                .for_each(|(i, mut row)| {
+                    for (j, margin) in row.iter_mut().enumerate() {
+                        *margin = score(x, i, coef.row(j), intercept[j]);
+                    }
+                });
+        }
         check(&scores, coef.nrows())?;
         Ok(scores)
     }
@@ -321,6 +338,62 @@ impl LinearSVCFit {
                 argmax(row)
             }]
         })))
+    }
+}
+
+// Keep independent sums in flight across queries and classes, never across
+// features. A short final tile repeats the last row/plane in unused lanes.
+fn margins<const ROWS: usize, const PLANES: usize>(
+    x: Features<'_>,
+    first: usize,
+    coef: &[f64],
+    intercept: &[f64],
+    out: &mut [f64],
+) {
+    let k = intercept.len();
+    let width = x.shape().1;
+    let dense = match x {
+        Features::Dense(rows) if out.len() >= 4 * k => rows.as_slice(),
+        _ => None,
+    };
+    for start in (0..k).step_by(PLANES) {
+        let count = PLANES.min(k - start);
+        let weights: [_; PLANES] = std::array::from_fn(|j| {
+            let index = start + j.min(count - 1);
+            &coef[index * width..][..width]
+        });
+        let mut bias = [0.; PLANES];
+        bias[..count].copy_from_slice(&intercept[start..][..count]);
+        let Some(data) = dense else {
+            // Traverse the stored columns just once per group of planes.
+            for (i, row) in out.chunks_exact_mut(k).enumerate() {
+                let mut sums = bias;
+                x.visit(first + i, |f, value| {
+                    for j in 0..PLANES {
+                        sums[j] += value * weights[j][f];
+                    }
+                });
+                row[start..][..count].copy_from_slice(&sums[..count]);
+            }
+            continue;
+        };
+        let queries = data[first * width..].chunks(ROWS * width);
+        for (query, scores) in queries.zip(out.chunks_mut(ROWS * k)) {
+            let last = query.len() / width - 1;
+            let rows: [_; ROWS] = std::array::from_fn(|i| &query[i.min(last) * width..][..width]);
+            let mut sums = [bias; ROWS];
+            for f in 0..width {
+                for i in 0..ROWS {
+                    let value = rows[i][f];
+                    for j in 0..PLANES {
+                        sums[i][j] += value * weights[j][f];
+                    }
+                }
+            }
+            for (row, sum) in scores.chunks_exact_mut(k).zip(sums) {
+                row[start..][..count].copy_from_slice(&sum[..count]);
+            }
+        }
     }
 }
 
