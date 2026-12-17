@@ -145,7 +145,7 @@ def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
     if weight is None:
         return np.ones(len(classes))
     if isinstance(weight, dict):
-        factors = _array(_class_factors(classes, weight))
+        factors = _real_array(_class_factors(classes, weight))
         if factors.shape != classes.shape or not np.isfinite(factors).all():
             raise ValueError("Expected one finite class_weight per class")
         return factors

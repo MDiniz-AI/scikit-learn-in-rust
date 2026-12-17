@@ -12,6 +12,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Python `SVC` can train, search and reload weighted dense and sparse
+  models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
+  to see why precomputed predictions can differ from scikit-learn.
+  Probability calibration still requires `full`.
 - Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
   from dense or sparse rows with `KNeighborsTransformer` and
   `RadiusNeighborsTransformer`. Choose Euclidean or Manhattan distance

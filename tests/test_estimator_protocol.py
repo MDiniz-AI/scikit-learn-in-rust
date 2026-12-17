@@ -178,7 +178,7 @@ PORT_GAPS = {
         OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SVC
+        SequentialFeatureSelector
     """.split()),
 }
 
