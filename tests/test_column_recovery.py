@@ -180,3 +180,34 @@ def test_string_stacking_does_not_turn_an_ambiguous_zero_into_a_baseline():
     part = model.inverse_transform(z, partial=True)
     assert part.values.tolist() == [["c", None], ["d", "B"]]
     assert part.missing.tolist() == [[False, True], [False, False]]
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+@pytest.mark.parametrize("dtype, key", [(np.int64, -(2**53)), (np.uint64, 2**63)])
+def test_promotion_cannot_quietly_round_passthrough_keys(sparse, dtype, key):
+    model = rust.ColumnTransformer(
+        [("hot", rust.OneHotEncoder(sparse_output=sparse), [1])],
+        remainder="passthrough", sparse_threshold=1.,
+    )
+    x = np.array([[key, 1], [0, 2]], dtype=dtype)
+    bad = x.copy()
+    bad[0, 0] = key - 1 if key < 0 else key + 1
+    z = model.fit_transform(x)
+    assert hasattr(z, "tocsr") == sparse
+    for method in (model.transform, model.fit_transform):
+        with pytest.raises(ValueError, match="remainder.*lose integer precision"):
+            method(bad)
+    assert model.inverse_transform(z).tolist() == x.tolist()
+    identity = rust.ColumnTransformer([], remainder="passthrough")
+    assert identity.inverse_transform(identity.fit_transform(bad)).tolist() == bad.tolist()
+
+
+def test_old_fitted_layout_needs_refit_only_for_recovery():
+    model = rust.ColumnTransformer([], remainder="passthrough").fit([[1, 2]])
+    del model.lineage_
+    assert model.get_feature_names_out().tolist() == ["remainder__x0", "remainder__x1"]
+    values = model.transform([[3, 4]])
+    with pytest.raises(ValueError, match="Refit ColumnTransformer"):
+        model.inverse_transform(values)
+    model.fit([[1, 2]])
+    assert model.inverse_transform(values).tolist() == [[3, 4]]

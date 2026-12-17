@@ -10,6 +10,24 @@ from .preprocessing import FunctionTransformer
 from ._column_inverse import _ColumnInverse
 
 
+def _stack_columns(blocks, rows, sparse, passthrough):
+    result = _stack_blocks(blocks, rows, sparse=sparse)
+    # Joining e.g. integer IDs to indicators can promote both to float.
+    # A rounded ID cannot be diagnosed later from the output alone.
+    if result.dtype.kind in "fc":
+        bits = np.finfo(result.dtype).nmant + 1
+        for name, block in passthrough:
+            if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
+                continue
+            if block.size and (int(block.max()) > 2**bits or int(block.min()) < -(2**bits)):
+                # Comparing arrays directly would promote both sides again.
+                original = block.astype(object)
+                promoted = block.astype(result.dtype).astype(object)
+                if not np.array_equal(original, promoted):
+                    raise ValueError(f"Branch {name!r} would lose integer precision in {result.dtype}")
+    return result
+
+
 class ColumnTransformer(_ColumnInverse, _Transformer):
     """Fit each column branch independently, even when templates are shared.
 
@@ -89,10 +107,13 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             raise ValueError("Expected a feature matrix")
         blocks = []
         fitted = []
+        passthrough = []
         for name, trans, idx in self._branches(arr):
             if idx and trans != "drop":
                 sub = arr[:, idx]
-                if trans != "passthrough":
+                if trans == "passthrough":
+                    passthrough.append((name, sub))
+                else:
                     trans = _fresh_estimator(trans)
                     sub = _feature_block(_fit_transform(trans, sub, y))
                 blocks.append(sub)
@@ -102,7 +123,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
-        result = _stack_blocks(blocks, len(arr), sparse=sparse)
+        result = _stack_columns(blocks, len(arr), sparse, passthrough)
         self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
@@ -140,12 +161,17 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
+        passthrough = []
         for i, name, trans, idx in branches:
             sub = arr[:, idx]
-            block = sub if trans == "passthrough" else _feature_block(trans.transform(sub))
+            if trans == "passthrough":
+                block = sub
+                passthrough.append((name, block))
+            else:
+                block = _feature_block(trans.transform(sub))
             self._check_width(i, name, block.shape[1])
             blocks.append(block)
-        return _stack_blocks(blocks, len(arr), sparse=self.sparse_output_)
+        return _stack_columns(blocks, len(arr), self.sparse_output_, passthrough)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):
