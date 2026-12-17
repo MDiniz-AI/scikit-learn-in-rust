@@ -57,6 +57,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `SVR` could predict zero on a straight line. Fit and reload
+  weighted dense or sparse rows in the default build. [Widen the epsilon
+  tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
+  to see when a constant is correct and why precomputed predictions
+  can differ from scikit-learn.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
