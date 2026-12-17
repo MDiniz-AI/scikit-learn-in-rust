@@ -7,6 +7,19 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Stream mappings, repeated pairs or token lists through `FeatureHasher`.
+  Python adds `input_type`, `alternate_sign` and `dtype`. Rust adds
+  `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md).
+
+### Changed
+
+- `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
+  A zero input still adds no entry. Python hashes bytes directly, treats
+  string values as `name=value`, and requires string or byte names for
+  numeric entries. Convert numeric names with `str` to keep their old keys.
+
 ## 0.12.0 — 2026-12-17
 
 What happens when a customer orders a color you never saw in training?

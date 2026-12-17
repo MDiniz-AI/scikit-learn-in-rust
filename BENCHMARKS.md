@@ -264,6 +264,60 @@ random sample. The earlier three-round reports give point estimates only:
 cargo xtask curve-summary docs/research/linear-curve-aa2865e.jsonl docs/research/images-curve-aa2865e.jsonl
 ```
 
+### Does streaming feature names help?
+
+On a local Apple M5 Pro, streaming numeric mappings won **20 of 20**
+matched transforms against v0.12.0. The new binding reads each row as
+it arrives. The earlier one copied all mappings and then unpacked
+them into ordered Rust maps. Python input construction, imports and
+reference checks are outside the clock.
+
+| Output | Median ms before → after | Paired Δ ms | Before / after [range] | Before first | After first |
+|---|---:|---:|---:|---:|---:|
+| CSR, 1,048,576 columns | 52.8130 → 21.8324 | −30.7916 | 2.4055 [2.3779, 2.4279] | 2.4290 | 2.4019 |
+| Dense, 16 columns | 53.2284 → 21.6887 | −31.2873 | 2.4523 [2.4244, 2.5023] | 2.4536 | 2.4348 |
+
+Both launch splits divide before by after. Brackets are descriptive
+percentiles over all 3,125 resamples of five reversed two-round blocks.
+The memory pass precedes seven timed calls per fresh worker. The three
+RSS columns below are separate medians in MiB.
+
+| Output | Start | Peak | Extra | Paired Δ extra |
+|---|---:|---:|---:|---:|
+| CSR | 85.28 → 85.15 | 148.46 → 98.82 | 63.18 → 13.68 | −49.52 |
+| Dense | 69.75 → 69.67 | 139.50 → 94.45 | 69.74 → 24.75 | −44.98 |
+
+**What was matched?** The [driver](benchmarks/examples/hash_binding.rs)
+replays 65,537 rows with eight names per nonempty row. Every seventeenth
+row is empty. Distinct powers of two make sums exact and prevent
+[cancellation to zero](docs/hashing.md), whose storage changed between
+versions. Each worker checks its last result against scikit-learn 1.10.0:
+493,445 CSR entries including row and column checks, or all 1,048,592
+dense cells. These timings cover the old dictionary API on one host.
+They do not compare speed against scikit-learn or measure the new input modes.
+
+**Replay.** Build default release wheels from `e2d949dc` and `a70feef6`
+with Maturin 1.16.0, CPython 3.12.16 and [isolated Cargo directories](#comparing-two-native-builds).
+Install them in separate directories. Set `BEFORE` and `AFTER` to their
+respective `_native` library paths beside `feature_extraction.py`.
+At driver revision `60a50298`, run from the repository root:
+
+```sh
+cargo xtask reference hashing_reference
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=539 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference --example hash_binding -- \
+  --baseline "$BEFORE" --extension "$AFTER" --threads 1 --rounds 10 --repeats 7 \
+  --order-seed 539 --output target/hash-repeat.json
+cargo xtask profile-summary target/hash-repeat.json
+```
+
+From this checkout, read the [40-worker report](docs/profiles/hash-60a5029.json)
+with `cargo xtask profile-summary docs/profiles/hash-60a5029.json`. It identifies both
+libraries and the shared executable. Only `wrapper_sha256` changes among
+the per-worker evidence fields for a given output. Each library needs
+its matching wrapper because the private call signature changed.
+
 ### Comparing two native builds
 
 **Build each revision in its own directory.** Selecting a checkout with
