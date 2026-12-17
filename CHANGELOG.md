@@ -26,6 +26,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `LogisticRegressionCV` accepts a single label column and checks rows
+  before drawing folds. Scoring and incremental class counts now
+  distinguish large signed and unsigned IDs. [Why did 20 correct
+  predictions score only 50%?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-perfect-prediction-score-only-half)
 - A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
   now keeps the last update if no validation score beats the earlier
   record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
