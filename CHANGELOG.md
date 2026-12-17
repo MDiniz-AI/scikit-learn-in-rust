@@ -13,13 +13,25 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
   to see why precomputed predictions can differ from scikit-learn.
   Probability calibration still requires `full`.
+- Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
+  from dense or sparse rows with `KNeighborsTransformer` and
+  `RadiusNeighborsTransformer`. Choose Euclidean or Manhattan distance
+  with `metric`, `p` and `metric_params`. Both return typed CSR graphs
+  and keep zero-distance edges. Transformers saved with v0.13.0 use
+  Euclidean distance until refitted. With tied distances, Rust favors
+  earlier training rows and the reference may select different columns.
 
 ### Fixed
 
+- Feature-name errors now report the expected and supplied input widths
+  in the form used by scikit-learn's estimator checks.
 - [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
   retry one temporary HTTP failure. If playback is still unavailable,
   the saved figure stays visible. Use **Retry** to load just that chart
   and return to the linked frame.
+- `cargo xtask live` checks linked forecast files as bytes. A temporary
+  HTTP error now names the file and status and gets one retry unless
+  the server asks the client to wait.
 
 ## 0.13.0 — 2026-12-17
 

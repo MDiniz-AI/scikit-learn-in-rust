@@ -217,8 +217,11 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
     if supplied is None:
         supplied = [f"x{i}" for i in range(width)]
     names = np.asarray(supplied, dtype=object)
-    if names.shape != (width,):
-        raise ValueError(f"input_features should have length {width}, got shape {names.shape}")
+    if names.ndim != 1:
+        raise ValueError(f"input_features should be one-dimensional, got shape {names.shape}")
+    if len(names) != width:
+        raise ValueError(f"input_features should have length equal to number of features ({width}), "
+                         f"got {len(names)}")
     return names
 
 
