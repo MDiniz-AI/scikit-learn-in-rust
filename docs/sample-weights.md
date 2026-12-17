@@ -352,6 +352,57 @@ zero, the consensus contains many rows but no information for the refit.
 The [independent cases](../benchmarks/tests/sample_weight_reference.rs)
 distinguish this error from a failed draw.
 
+## Can negative weights draw a tree?
+
+Give four rows weights `[0, 3, 1, 2]`. A bootstrap forest draws the
+second row with probability **3/6**. Reverse every sign: the probability
+is now **−3/−6**, still one half. The tree receives a count for each row
+drawn, so its training weights are always nonnegative.
+
+`RandomForest` and `ExtraTrees` accept either common sign with
+`bootstrap=True`. The total must be finite and nonzero. Rust checks
+signs **before** division, so even a tiny negative weight among positives
+is rejected. For a fixed draw count, reversing the sign preserves every
+sampling boundary, including ties ([Lean: `bootstrap_prefix`](../proofs/Baselines.lean)).
+The [reference comparison](../benchmarks/tests/sample_weight_reference/trees.rs)
+checks the indices in scikit-learn and the out-of-bag counts in Rust.
+Each implementation uses its own random stream.
+
+**How many draws?** Try 20 rows with weights `0, 1, 2, 3, 4` repeated
+four times. Python also accepts a scalar for a constant vector. Rust
+[`fit_with_sampling`](../src/tree/forest.rs) returns the model and the
+count. Pass a fraction only when the integer `max_samples` is unset.
+
+| Python `max_samples` | Rule | Total +40 | Total −40 |
+| --- | --- | ---: | ---: |
+| `None` | Number of rows | 20 | 20 |
+| `13` | Fixed count | 13 | 13 |
+| `0.5` | Truncate half the signed total, minimum one | 20 | 1 |
+| `1.0` | Truncate the signed total, minimum one | 40 | 1 |
+
+With just one draw, each tree predicts a constant. Python warns about
+small fractional draws. If the warning becomes an exception, the prior
+labels, predictions, draw count and out-of-bag votes stay together.
+
+### What if the leaf sees the weights directly?
+
+Put rows at `0, 0, 1` with targets `0, 0, 8`. Weights `2, 1, −1` have
+positive total 2. The weighted mean is **−4**, outside the target range.
+Change the targets to class labels `0, 0, 1`: the class-1 share becomes
+**−1/2**. The pinned 1.10.0 tree really returns probabilities `[1.5, −0.5]`.
+All-negative `−2, −1, −1` also changes the regression fit: it predicts
+2 everywhere instead of splitting the two locations.
+
+A negative-mass child creates a second problem. Its weighted squared
+loss can decrease without bound. In a histogram leaf the quadratic is
+`2Gv + (H + λ)v²`. When `H + λ < 0`, choose the sign of `v` opposite
+to `G` and increase its magnitude. [Lean: `signed_leaf_ray`](../proofs/Baselines.lean)
+proves the bound `≤ −t²` for integer curvature and step magnitude `t`.
+Direct trees, forests without bootstrap, gradient boosting and histogram
+boosting therefore require nonnegative effective weights and positive
+finite mass. The [binding checks](../tests/test_tree_weights.py) cover
+all twelve classifiers and regressors.
+
 ## When does a forest balance classes?
 
 For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
@@ -364,6 +415,13 @@ With bootstrapping, `"balanced"` adjusts the draw probabilities first.
 `"balanced_subsample"` instead draws from the original weights and
 balances just the classes present in each draw. This preserves which
 rows were out of bag. Without bootstrapping the two modes agree.
+
+Even rounding can affect the number of draws. With one class-A row
+followed by eleven class-B rows, global balancing gives weights 6 and
+`6/11`. In the pinned reduction order the sum is `11.999999999999996`.
+At `max_samples=1.0` that means **11** draws. Per-draw balancing uses the
+original twelve unit weights, so it gets **12**. Set `max_samples=12`
+to request exactly twelve in both cases.
 See the [prediction comparison](../tests/test_forest.py) and
 [draw replay check](../tests/forest.rs).
 
