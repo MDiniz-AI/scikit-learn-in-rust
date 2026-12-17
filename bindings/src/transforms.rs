@@ -1,6 +1,6 @@
 use super::{
     X,
-    features::{MissingInput, Storage, output, sparse_output},
+    features::{Input, MissingInput, Storage, output, sparse_output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
@@ -338,23 +338,52 @@ use sklearn_rust::preprocessing::{
     Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustScaler,
 };
 
+#[derive(FromPyObject)]
+pub enum Rows<'py> {
+    Dense(X<'py>),
+    Compressed(PyRef<'py, Input>),
+}
+
 #[pyfunction]
 pub fn row_transform<'py>(
     py: Python<'py>,
-    x: X<'_>,
+    x: Rows<'_>,
     mode: &str,
     threshold: f64,
-) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let mut x = x.as_array().to_owned();
-    py.detach(|| match mode {
-        "binary" => Binarizer(threshold).transform_inplace(&mut x),
-        "l1" => Normalizer(Norm::L1).transform_inplace(&mut x),
-        "l2" => Normalizer(Norm::L2).transform_inplace(&mut x),
-        "max" => Normalizer(Norm::Max).transform_inplace(&mut x),
-        _ => Err("invalid norm"),
-    })
-    .map_err(invalid)?;
-    Ok(x.into_pyarray(py))
+) -> PyResult<Bound<'py, PyAny>> {
+    let normalize = match mode {
+        "binary" => None,
+        "l1" => Some(Normalizer(Norm::L1)),
+        "l2" => Some(Normalizer(Norm::L2)),
+        "max" => Some(Normalizer(Norm::Max)),
+        _ => return Err(invalid("invalid norm")),
+    };
+    match x {
+        Rows::Dense(x) => {
+            let mut out = x.as_array().to_owned();
+            py.detach(|| match normalize {
+                Some(rule) => rule.transform_inplace(&mut out),
+                None => Binarizer(threshold).transform_inplace(&mut out),
+            })
+            .map_err(|reason| match reason {
+                "X must be finite" => invalid("X must be finite (no NaN or infinity)"),
+                _ => invalid(reason),
+            })?;
+            Ok(out.into_pyarray(py).into_any())
+        }
+        Rows::Compressed(x) => {
+            let Storage::Sparse(rows) = &x.0 else {
+                return Err(invalid("expected compressed rows"));
+            };
+            let out = py
+                .detach(|| match normalize {
+                    Some(rule) => Ok(rule.transform_sparse(rows)),
+                    None => Binarizer(threshold).transform_sparse(rows),
+                })
+                .map_err(invalid)?;
+            output(py, out, true)
+        }
+    }
 }
 
 #[pyclass(module = "sklearn_rust._native")]

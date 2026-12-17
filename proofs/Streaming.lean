@@ -734,6 +734,32 @@ theorem mlp_class_target (left right : List Nat) (label : Nat)
   obtain ⟨sr, dr⟩ := skip right (by simp_all)
   simp [List.sum_append, sl, dl, sr, dr]
 
+-- None means no stored entry. Applying a pointwise rule only at the
+-- stored coordinates is valid for every sparse row exactly when f fixes
+-- zero. The one-cell empty row already forces the necessary condition.
+theorem sparse_row_map_iff {α β : Type} [Zero α] [Zero β] (f : α → β) :
+    (∀ row : List (Option α),
+      row.map (fun x => (x.map f).getD 0) =
+      row.map (fun x => f (x.getD 0))) ↔ f 0 = 0 := by
+  constructor
+  · intro h
+    simpa using (h [none]).symm
+  · intro h row
+    apply List.map_congr_left
+    intro x _
+    cases x <;> simp [h]
+
+-- In integer ticks, a threshold equal to zero is safe because the
+-- comparison is strict. A negative threshold makes every gap a one.
+theorem sparse_threshold (t : Int) :
+    let bit := fun x : Int => if x > t then 1 else 0
+    (∀ row : List (Option Int),
+      row.map (fun x => (x.map bit).getD 0) =
+      row.map (fun x => bit (x.getD 0))) ↔ 0 ≤ t := by
+  dsimp only
+  rw [sparse_row_map_iff]
+  split <;> omega
+
 -- CSR stores only xs. Each of z implicit zeros contributes -m to
 -- the residual sum and m² to the sum of squares. Include them without
 -- materializing the column. Multiplication by n clears the denominator.
