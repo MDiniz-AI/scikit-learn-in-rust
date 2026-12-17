@@ -28,6 +28,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   It checks training, extrapolation, clipping and inverse transforms
   separately. Pass a new directory instead to measure both revisions locally.
 
+### Changed
+
+- `MinMaxScaler` clips contiguous rows using slices. [Compare two single-pass loops](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-two-single-pass-loops-take-different-times)
+  with `cargo xtask profile-extrema --packed NEW_DIR`. Both multiply before
+  adding the offset and preserve missing values.
+
 ### Fixed
 
 - `ComplementNB(norm=True)` now gives equal probabilities when every

@@ -128,7 +128,7 @@ fn clipping_packed_and_strided_rows_preserves_endpoint_bits_and_missing_values()
     // saturation of an overflowing product in the last column.
     let expected = fit.transform(&held)?.mapv(|v| v.clamp(0., 1.));
     assert_eq!(expected[[0, 0]].to_bits(), (-0_f64).to_bits());
-    assert_ne!(expected[[0, 1]], 1. / 3.);
+    assert_eq!(expected[[0, 1]], 0.3125);
     assert!(expected.column(2).iter().all(|v| v.is_nan()));
     assert_eq!(expected[[0, 32]], 1.);
     let mut padded = Matrix::from_elem((5, 66), f64::INFINITY);

@@ -18,6 +18,25 @@ fn replay_keeps_the_slowdown_and_the_uncertain_fit() -> Result<()> {
     assert!(results.contains("0/12 | 0.7386 [0.7082, 0.7544]"));
     assert!(results.contains("12/12 | 10.4922 [10.2106, 11.1049]"));
     assert!(results.contains("47.625 → 47.594 (-0.031) | 16.547 → 16.547 (+0.000)"));
+    assert!(results.contains("10/10 | 2.1411 [2.1313, 2.1762]"));
+    assert!(results.contains("7/12 | 1.0044 [0.9539, 1.0486]"));
+    Ok(())
+}
+
+#[test]
+fn identical_grids_and_orders_do_not_make_the_two_studies_interchangeable() -> Result<()> {
+    let layout = fixture()?;
+    let path = crate::root()?.join("docs/profiles/extrema-packed-m5-497.json");
+    let mut packed: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert!(summarize(&layout)?.starts_with("**MinMaxScaler layouts**"));
+    assert!(summarize(&packed)?.starts_with("**MinMaxScaler packed row clipping**"));
+    // The old candidate is now the baseline. Substituting even a whole
+    // pair keeps both numerical answers and the launch order intact.
+    for i in [158, 159] {
+        assert_eq!(layout["runs"][i]["job"], packed["runs"][i]["job"]);
+        packed["runs"][i] = layout["runs"][i].clone();
+    }
+    assert!(summarize(&packed).is_err());
     Ok(())
 }
 
