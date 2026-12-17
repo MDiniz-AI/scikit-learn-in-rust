@@ -13261,9 +13261,15 @@
         "benchmarks/tests/declared_classes_reference.rs",
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
+        "tests/discrete_state.rs",
         "tests/test_text.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/NaiveBayes.lean",
+          "name": "seventh_token",
+          "scope": "For token probabilities 3/5 and 1/2 and prior odds 1:3, the first class wins exactly when the token occurs at least seven times."
+        },
         {
           "path": "proofs/NaiveBayes.lean",
           "name": "declared_class_counts",
