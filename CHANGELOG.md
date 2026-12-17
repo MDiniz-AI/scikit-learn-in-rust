@@ -7,6 +7,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
+  [Skip one failed weather request](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#replay-the-decision-in-rust)
+  to see two synthetic wins disappear with every prediction intact.
+  `--rehearsal` runs a 36-day study offline. `--check-pairs FILE` compares
+  each answer with a reference log, including warm-up.
+
 ## 0.9.0 — 2026-12-17
 
 Can an empty document change a prediction? [Add one to class 99](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1).
