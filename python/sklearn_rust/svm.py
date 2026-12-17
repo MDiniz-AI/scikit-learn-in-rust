@@ -461,6 +461,10 @@ class SVC(_ClassificationSvm, _KernelRows):
         if not sparse and self.kernel in ("linear", "poly", "sigmoid"):
             with np.errstate(over="ignore", invalid="ignore"):
                 norms = (x[:, None, :] @ x[:, :, None]).ravel()
+            if weights is not None:
+                # A finite, unused row can overflow its self dot. Like
+                # CSR, only require a diagonal for rows in the solver.
+                norms[weights == 0.] = 0.
         fit = _native.KernelSvc.fit(_features(x), codes, kernel, solver,
                                     (float(self.C), factors, weights), norms)
         model, support, counts, dual, bias, steps, gaps, converged = fit

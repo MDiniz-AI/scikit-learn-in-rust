@@ -50,6 +50,40 @@ def test_class_penalty_is_rounded_before_applying_the_row_weight():
         assert_array_equal(model.predict(x), [9, 9])
 
 
+@pytest.mark.parametrize("kernel", ["linear", "poly"])
+def test_zero_weight_skips_a_diagonal_that_would_overflow(kernel):
+    x = X.copy()
+    x[0] = 2.**550
+    q = [[-2.], [-1.], [0.], [1.]]
+    model = SVC(kernel=kernel, C=.5, gamma=.5)
+    expected = model.fit(X[1:], Y[1:], W[1:]).decision_function(q)
+    for rows in (x, sparse.csr_matrix(x)):
+        model.fit(rows, Y, W)
+        assert_array_equal(model.decision_function(q), expected)
+        assert 0 not in model.support_
+        with pytest.raises(ValueError):
+            model.fit(rows, Y)
+        assert_array_equal(model.decision_function(q), expected)
+    x[0] = np.inf
+    with pytest.raises(ValueError):
+        model.fit(x, Y, W)
+
+
+def test_exact_kernel_boundary_and_the_two_sides_of_a_vote():
+    # Orthogonal rows with squared norms 27/16 and 21/16 give free
+    # supports of magnitude 2/3 and intercept 1/8. For the middle query
+    # the two kernel entries differ by -3/16: its margin is exactly zero.
+    gram = np.diag([27/16, 21/16])
+    q = np.array([[-25/16, v/16] for v in (-29, -28, -27)])
+    for order in ([0, 1], [1, 0]):
+        model = SVC(kernel="precomputed").fit(gram[order][:, order], np.array([3, 701])[order])
+        assert_array_equal(model.dual_coef_, [[-2/3, 2/3]])
+        assert_array_equal(model.intercept_, [1/8])
+        scores = model.decision_function(q[:, order])
+        assert scores[0] < scores[1] == 0. < scores[2]
+        assert_array_equal(model.predict(q[:, order]), [3, 701, 701])
+
+
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "sigmoid"])
 @pytest.mark.parametrize("shape,ties", [("ovo", False), ("ovr", False), ("ovr", True)])
 @pytest.mark.parametrize("shrinking", [True, False])
@@ -209,7 +243,8 @@ def test_widen_duplicates_and_validate_empty_rows_before_solver_entry():
 
 @pytest.mark.parametrize("params", [
     {"class_weight": {3: 0.}}, {"class_weight": {9: -1}}, {"class_weight": {3: np.nan}},
-    {"class_weight": {"3": 1.}}, {"decision_function_shape": "auto"}, {"break_ties": 1},
+    {"class_weight": {"3": 1.}}, {"class_weight": {3: np.complex128(1. + 2j)}},
+    {"decision_function_shape": "auto"}, {"break_ties": 1},
     {"probability": "yes"}, {"shrinking": 1}, {"C": 0}, {"tol": 0}, {"gamma": -1.},
     {"degree": -1}, {"max_iter": -2}, {"cache_size": 0}, {"kernel": lambda x: x},
 ])
