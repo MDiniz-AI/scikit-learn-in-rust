@@ -1,7 +1,7 @@
 //! A conservative inverse of fitted branches. Column indices always refer
 //! to the corresponding side of the original mixed table.
 use super::{ColumnTransform, FittedColumn, MixedData, Transformed};
-use crate::{Array2, Result};
+use crate::{Array2, Matrix, Result};
 use std::{collections::BTreeMap, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,8 +113,8 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
         })
     }
 
-    /// Explicitly request partial results. Dense reconstruction materializes
-    /// the transformed matrix, even for CSR. Repeated selections have no
+    /// Explicitly request partial results. One-hot blocks stay sparse when
+    /// the input is CSR; the recovered input fields are dense. Repeated selections have no
     /// authoritative branch; never silently choose one of the copies.
     pub fn inverse_partial(&self, data: &Transformed) -> Result<PartialReconstruction<T>> {
         let layout = self.lineage();
@@ -122,7 +122,7 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
         if rows == 0 || width == 0 || width != layout.last().map_or(0, |x| x.output.end) {
             return Err("inverse requires a nonempty matrix with the fitted output width");
         }
-        let dense = data.to_dense();
+        let features = data.features();
         let mut numerical = Array2::from_elem((rows, self.numerical_width), None);
         let mut categorical = Array2::from_elem((rows, self.categorical_width), None);
         let mut uses = BTreeMap::new();
@@ -145,7 +145,6 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
             }
         }
         for (branch, source) in self.columns.iter().zip(layout) {
-            let block = dense.slice(ndarray::s![.., source.output]).to_owned();
             match branch {
                 FittedColumn::Numerical {
                     columns,
@@ -160,12 +159,15 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
                         }
                         continue;
                     }
-                    let block = if let Some(scaler) = scaler {
-                        scaler.inverse_transform(&block)?
+                    let mut block = Matrix::zeros((rows, columns.len()));
+                    for (i, mut row) in block.rows_mut().into_iter().enumerate() {
+                        features.visit_block(i, source.output.clone(), |j, v| row[j] = v);
+                    }
+                    if let Some(scaler) = scaler {
+                        scaler.inverse_transform_inplace(&mut block)?;
                     } else {
                         crate::check(&block, columns.len())?;
-                        block
-                    };
+                    }
                     for (j, &column) in columns.iter().enumerate() {
                         if !losses.contains_key(&source.inputs[j]) {
                             numerical
@@ -175,32 +177,18 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
                     }
                 }
                 FittedColumn::Categorical { columns, encoder } => {
-                    let decoded = encoder.inverse_transform(&block)?;
-                    let dropped = encoder.drop_indices();
-                    let mut start = 0;
-                    for (j, (&column, levels)) in
-                        columns.iter().zip(encoder.categories()).enumerate()
-                    {
-                        let skip = dropped.as_ref().is_some_and(|v| v[j].is_some());
-                        let end = start + levels.len() - usize::from(skip);
+                    let mut decoded = encoder.decode_block(features, source.output, false)?;
+                    for (j, &column) in columns.iter().enumerate() {
                         let input = source.inputs[j];
                         if !losses.contains_key(&input) {
                             for i in 0..rows {
-                                // Ignored unknowns and a dropped reference level
-                                // both produce zeros. Never decode that as a fact.
-                                if encoder.options().1
-                                    && block
-                                        .slice(ndarray::s![i, start..end])
-                                        .iter()
-                                        .all(|&v| v == 0.)
-                                {
+                                let cell = decoded[[i, j]].take();
+                                if cell.is_none() {
                                     losses.insert(input, "unknown or ambiguous all-zero category");
-                                } else {
-                                    categorical[[i, column]] = decoded[[i, j]].clone();
                                 }
+                                categorical[[i, column]] = cell;
                             }
                         }
-                        start = end;
                     }
                 }
             }

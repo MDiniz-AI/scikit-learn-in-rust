@@ -34,6 +34,16 @@ def _capability(branch):
 
 def _ambiguous_zeros(encoder, block):
     """An ignored unknown is indistinguishable from a dropped reference."""
+    if hasattr(block, "tocsr"):
+        # There may be zero-width fields between the active ones. Map only
+        # nonzeros back through the fitted endpoints, skipping any tied ends.
+        ends = np.cumsum([len(levels) for levels in encoder._output_categories()])
+        missing = np.ones((len(ends), block.shape[0]), dtype=bool)
+        block.sum_duplicates()
+        rows, cols = block.nonzero()
+        missing[np.searchsorted(ends, cols, side="right"), rows] = False
+        yield from missing
+        return
     start = 0
     for categories in encoder._output_categories():
         end = start + len(categories)
@@ -73,17 +83,19 @@ class _ColumnInverse:
 
         ``partial=True`` returns ``PartialColumns(values, missing, reasons)``.
         The boolean mask distinguishes an unavailable cell from a real None.
-        Inverse scaling uses floating point. Sparse inputs are materialized.
+        Inverse scaling uses floating point. Sparse one-hot blocks stay sparse;
+        the reconstructed input fields are dense.
         """
         if not hasattr(self, "lineage_"):
             if hasattr(self, "transformers_"):
                 raise ValueError("Refit ColumnTransformer to record fitted output slices")
             raise _not_fitted()
-        values = X.toarray() if hasattr(X, "toarray") else np.asarray(X)
+        sparse = hasattr(X, "tocsr")
+        values = X.tocsr() if sparse else np.asarray(X)
         width = self.lineage_[-1].output.stop if self.lineage_ else 0
-        if values.ndim != 2 or not len(values) or values.shape[1] != width:
+        if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
-        shape = (len(values), self.n_features_in_)
+        shape = (values.shape[0], self.n_features_in_)
         decoded = np.full(shape, None, dtype=object)
         missing = np.ones(shape, dtype=bool)
         counts = np.zeros(shape[1], dtype=int)
@@ -102,15 +114,22 @@ class _ColumnInverse:
                     reasons.setdefault(col, f"{branch.name!r} has no verified inverse")
                 continue
             block = values[:, branch.output]
+            if sparse and (kind != "onehot" or not block.shape[1]):
+                # Native CSR needs positive width. A zero-width branch
+                # still encodes a baseline, but needs no indicator storage.
+                block = block.toarray()
             ambiguous = None
             lost = None
             if kind != "passthrough":
                 step = self.transformers_[i][1]
                 if kind == "onehot" and step._ignore_unknown:
+                    # Heterogeneous dense stacks can hold stringified 0 and 1.
+                    block = block.astype(np.float64, copy=False)
                     ambiguous = list(_ambiguous_zeros(step, block))
                 if kind == "scale":
                     lost = _undefined_scales(step)
-                block = step.inverse_transform(block.copy())
+                    block = block.copy()  # StandardScaler(copy=False) can mutate a view.
+                block = step.inverse_transform(block)
             for j, col in enumerate(branch.inputs):
                 if counts[col] != 1:
                     continue

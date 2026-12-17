@@ -135,3 +135,48 @@ def test_branch_width_changes_cannot_silently_move_the_next_slice():
         model.get_feature_names_out()
     with pytest.raises(ValueError, match="variable.*fitted output width"):
         model.transform([[5., 6.]])
+
+
+def test_sparse_indicators_stay_sparse_across_zero_width_fields(monkeypatch):
+    sp = pytest.importorskip("scipy.sparse")
+    model = rust.ColumnTransformer([
+        ("size", rust.StandardScaler(copy=False), [0]),
+        ("flags", rust.OneHotEncoder(drop="first", handle_unknown="ignore"), [1, 2, 3]),
+    ], sparse_threshold=1)
+    model.fit([[0, 1, 3, 4], [2, 2, 3, 5], [4, 7, 3, 6]])
+    z = model.transform([[1, 2, 3, 5], [3, 7, 9, 4], [5, 10, 3, 6]])
+    # Insert cancelling entries in an otherwise empty category. Don't
+    # normalize or overwrite the caller's noncanonical input.
+    x = z.tocoo()
+    data = np.r_[x.data, 1., -1.]
+    rows = np.r_[x.row, 2, 2]
+    cols = np.r_[x.col, 1, 1]
+    ordered = rows.argsort(kind="stable")
+    x = sp.csr_matrix((data[ordered], cols[ordered], np.r_[0, np.bincount(rows).cumsum()]),
+                      shape=z.shape)
+    original = sp.csr_matrix.toarray
+
+    def numeric_only(self, *args, **kwargs):
+        assert self.shape[1] == 1, "expanded a sparse one-hot block"
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(sp.csr_matrix, "toarray", numeric_only)
+    part = model.inverse_transform(x, partial=True)
+    np.testing.assert_array_equal(x.data, data[ordered])
+    np.testing.assert_allclose(part.values[:, 0].astype(float), [1., 3., 5.])
+    assert part.values[:, 1:].tolist() == [[2, None, 5], [7, None, None], [None, None, 6]]
+    assert part.missing[:, 1:].tolist() == [[False, True, False], [False, True, True],
+                                           [True, True, False]]
+    with pytest.raises(ValueError, match="active indicator"):
+        model.inverse_transform(sp.csr_matrix([[0, 1, 1, 0, 0]]), partial=True)
+
+
+def test_string_stacking_does_not_turn_an_ambiguous_zero_into_a_baseline():
+    model = rust.ColumnTransformer([
+        ("city", rust.OneHotEncoder(drop="first", handle_unknown="ignore", sparse_output=False), [1]),
+    ], remainder="passthrough")
+    z = model.fit([["a", "A"], ["b", "B"]]).transform([["c", "C"], ["d", "B"]])
+    assert z.dtype.kind == "U"
+    part = model.inverse_transform(z, partial=True)
+    assert part.values.tolist() == [["c", None], ["d", "B"]]
+    assert part.missing.tolist() == [[False, True], [False, False]]
