@@ -15,7 +15,7 @@ from . import _native, metrics
 from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _not_fitted, _pairwise_input_of, _seed, _tags_of)
 from ._row_types import _Rows
-from ._search_params import _SearchParams, _take_rows
+from ._search_params import _row_count, _SearchParams, _take_rows
 
 
 def _class_target(y):
@@ -54,10 +54,12 @@ def _kfold_splits(n, cv, y=None, stratified=False):
         raise ValueError(
             f"Cannot have number of splits n_splits={k} greater than the number of samples: n_samples={n}."
         )
-    if stratified and y is not None and _class_target(y):
-        all_idx = np.arange(n)
-        folds = _stratified_test_folds(np.asarray(y).ravel(), k)
-        return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
+    if stratified and y is not None:
+        y = _label_array(y)
+        if _class_target(y):
+            all_idx = np.arange(n)
+            folds = _stratified_test_folds(y.ravel(), k)
+            return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
     # Each candidate gets a new traversal; no training arrays live in the plan.
     return _native.PlainFolds(n, k)
 
@@ -178,11 +180,20 @@ def _search_ranks(scores):
     return ranks
 
 
+def _indexable(value):
+    # One dtype for an entire Python table can round wide IDs or turn
+    # numeric categories into strings before the encoder sees a single row.
+    if isinstance(value, (list, tuple)) or hasattr(value, "iloc"):
+        return value
+    return np.asarray(value)
+
+
 def _search_input(X, y):
-    x = X if hasattr(X, "tocsr") or hasattr(X, "iloc") else np.asarray(X)
-    if not x.ndim or (y is not None and not y.ndim):
+    x = X if hasattr(X, "tocsr") else _indexable(X)
+    n, targets = _row_count(x), _row_count(y)
+    if n is None or (y is not None and targets is None):
         raise TypeError("Expected at least one dimension for X and y")
-    if y is not None and y.shape[0] != x.shape[0]:
+    if y is not None and targets != n:
         raise ValueError("X and y have inconsistent numbers of samples")
     return x
 
@@ -204,7 +215,11 @@ def _fold_indices(est, x, train, test):
     """Pairwise columns identify training samples in the same order as the targets."""
     if not _pairwise_input_of(est):
         return train, test
-    if x.ndim != 2 or x.shape[0] != x.shape[1]:
+    if isinstance(x, (list, tuple)):
+        square = all(_row_count(row) == len(x) for row in x)
+    else:
+        square = x.ndim == 2 and x.shape[0] == x.shape[1]
+    if not square:
         raise ValueError("Expected a square pairwise matrix")
     return np.ix_(train, train), np.ix_(test, train)
 
@@ -313,10 +328,9 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
 
     def _run_search(self, X, y, candidates, groups, fit_params):
         classifier = self._estimator_type == "classifier"
-        if y is not None and not hasattr(y, "iloc"):
-            y = _label_array(y) if classifier else np.asarray(y)
+        y = None if y is None else _indexable(y)
         x = _search_input(X, y)
-        routed = _SearchParams(self.estimator, fit_params, x.shape[0])
+        routed = _SearchParams(self.estimator, fit_params, _row_count(x))
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")

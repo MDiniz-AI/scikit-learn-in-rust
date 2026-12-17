@@ -39,7 +39,7 @@ def test_only_a_top_level_weight_reaches_validation(kind, nested):
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
-@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
+@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array, sparse.dok_matrix])
 def test_masks_gaps_and_duplicate_rows_match_weighted_ridge(kind, storage):
     rng = np.random.default_rng(228)
     x = rng.normal(size=(31, 4))
@@ -130,13 +130,35 @@ def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_ta
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
 def test_perfect_weighted_score_does_not_hide_rounded_class_ids(kind):
     labels = [0, 2**63, 2**63 + 1]
-    x = np.tile(np.eye(3), (4, 1))
+    # With adjacent classes in blocks, stratifying on rounded keys would
+    # omit one of the two large labels from each training fold.
+    x = np.repeat(np.eye(3), 4, axis=0)
+    y = [v for v in labels for _ in range(4)]
     opts = dict(n_iter=2, random_state=1) if kind == "RandomizedSearchCV" else {}
     model = getattr(rust, kind)(rust.RidgeClassifier(), {"alpha": [.1, 1.]}, cv=2, **opts)
-    model.fit(x, labels * 4, sample_weight=[1, 2, 4] * 4)
+    model.fit(x, y, sample_weight=[1, 2, 4] * 4)
     assert model.best_score_ == 1.
     # Comparing an ndarray to the original list can itself promote both to float.
-    assert model.classes_.tolist() == model.predict(x[:3]).tolist() == labels
+    assert model.classes_.tolist() == model.predict(np.eye(3)).tolist() == labels
+
+
+@pytest.mark.parametrize("suffix", [[], ["sale"]])
+def test_weighted_search_uses_the_same_category_keys_at_fit_and_prediction(suffix):
+    # Without the text field, converting this table to one array aliases
+    # the last two IDs. With it, conversion silently stringifies every ID.
+    keys = [0, 2**63, 2**63 + 1]
+    x = [[key, *suffix] for key in keys] * 4
+    y, weights = [0, 1, 2] * 4, [1., 2., 4.] * 4
+    pipe = rust.Pipeline([("item", rust.OneHotEncoder(handle_unknown="ignore")),
+                          ("reg", rust.RidgeClassifier())])
+    grid = {"reg__alpha": [.1, 1.]}
+    actual = rust.GridSearchCV(pipe, grid, cv=2).fit(x, y, reg__sample_weight=weights)
+    control = ref.GridSearchCV(pipe, grid, cv=2).fit(x, y, reg__sample_weight=weights)
+    assert actual.best_score_ == control.best_score_ == 1.
+    saved = pickle.loads(pickle.dumps(actual))
+    assert saved.best_estimator_.named_steps["item"].categories_[0].tolist() == keys
+    assert_array_equal(saved.predict(x), y)
+    assert_array_equal(saved.decision_function(x), control.decision_function(x))
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
@@ -191,6 +213,19 @@ def test_series_and_pairwise_frames_use_positions_even_when_labels_look_like_row
     pipe.fit(gram[train][:, train], y[train], reg__sample_weight=w.to_numpy()[train])
     expected = pipe.score(gram[test][:, train], y[test])
     assert_allclose(model.best_score_, expected, rtol=0, atol=1e-12)
+
+
+def test_pairwise_lists_keep_training_column_order_for_a_masked_holdout():
+    x = np.arange(8.)[:, None]
+    gram = x @ x.T
+    y = x.ravel() ** 2
+    train, test = [2, 0, 3, 1, 1], np.arange(8) >= 4
+    search = rust.GridSearchCV(rust.KernelRidge(kernel="precomputed"), {}, cv=[(train, test)])
+    search.fit(gram.tolist(), y.tolist())
+    fit = rust.KernelRidge(kernel="precomputed").fit(gram[train][:, train], y[train])
+    assert search.best_score_ == pytest.approx(fit.score(gram[test][:, train], y[test]))
+    with pytest.raises(ValueError, match="square"):
+        search.fit(gram[:, :-1].tolist(), y)
 
 
 def test_warn_once_if_score_cannot_use_fit_weights():

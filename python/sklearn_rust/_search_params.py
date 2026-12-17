@@ -9,11 +9,12 @@ from ._base import _csr_rows
 
 
 def _row_count(value):
-    if isinstance(value, (str, bytes, Mapping)):
-        return None
+    # DOK sparse matrices also implement Mapping, but have a row axis.
     shape = getattr(value, "shape", None)
     if shape is not None:
         return shape[0] if len(shape) else None
+    if isinstance(value, (str, bytes, Mapping)):
+        return None
     if hasattr(value, "__len__") and hasattr(value, "__getitem__"):
         return len(value)
     return None
@@ -32,6 +33,9 @@ def _take_rows(value, rows):
         return value.iloc[rows]
     if hasattr(value, "shape"):
         return value[rows]
+    if isinstance(rows, tuple):
+        indices, columns = (axis.ravel() for axis in rows)
+        return [[value[i][j] for j in columns] for i in indices]
     # Keep ragged sequences and mixed-type labels intact.
     indices = np.flatnonzero(rows) if rows.dtype.kind == "b" else rows
     return [value[i] for i in indices]
@@ -46,7 +50,7 @@ class _SearchParams:
         for key, value in params.items():
             name = key.rsplit("__", 1)[-1]
             # A separate validation set can happen to have n rows too.
-            if name in ("X_val", "y_val", "sample_weight_val"):
+            if name in ("X_val", "y_val", "sample_weight_val") or callable(value):
                 continue
             if hasattr(value, "__array__") and not hasattr(value, "__getitem__"):
                 value = np.asarray(value)
