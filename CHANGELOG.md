@@ -19,6 +19,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Replay matched benchmarks offline with `cargo xtask curve-summary`.
   See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
   and use `--rss` to compare memory by phase.
+  Compare [two Linux and macOS runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md)
+  and trace why a forest can agree on every training leaf yet change 22 test predictions.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
