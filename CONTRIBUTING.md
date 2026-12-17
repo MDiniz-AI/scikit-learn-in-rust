@@ -112,7 +112,7 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2'
 uv run --no-project pytest -q tests
 uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
