@@ -1,4 +1,4 @@
-"""Compare one-axis DBSCAN with the sparse zero-separation filter."""
+"""Compare zero separation with a magnitude gap on four identical DBSCAN graphs."""
 import argparse
 import hashlib
 import json
@@ -19,22 +19,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workload_curve import conditions, cpu_name, measure, ratio_interval
 
 
-BEFORE = "b36c68b364d28955077f0ea60239e2150e951dd2"
+BEFORE = "e3d55e0aea668782f3a76e1b47048d9f916f6948"
 GROUPS = 192
 ENGINES = ("old_dense", "new_dense", "old_csr", "new_csr", "sklearn_csr")
-LAYOUTS = ("axis", "one_hot", "boundary")
+LAYOUTS = ("axis", "one_hot", "boundary", "chain")
 
 
 def fixture(layout):
-    """All three encodings preserve exactly the same closed radius-one graph."""
+    """All four encodings preserve exactly the same closed radius-one graph."""
     group = np.repeat(np.arange(GROUPS), 5)
     local = np.tile([0., 0., 1., 2., 5.], GROUPS)
     key = np.zeros_like(group) if layout == "axis" else group
     indices = np.column_stack((key, (key + 1) % GROUPS, np.full_like(group, GROUPS)))
-    # Every group has a different offset. In the last layout each group
+    # Every group has a different offset. In the boundary layout each group
     # column also contains ones, so a zero cannot be pruned by support.
     offset = 8. * (group + 1) if layout == "axis" else np.full_like(local, 8.)
     data = np.column_stack((offset, np.full_like(local, float(layout == "boundary")), local))
+    if layout == "chain":
+        # Move the local reading into the next group's column. Now 1 and 2
+        # really are neighbors there, so cutting at magnitude 1 is unsafe.
+        data[:, 1], data[:, 2] = local, 0.
     x = sparse.csr_matrix((data.ravel(), indices.ravel(), np.arange(0, data.size + 1, 3)),
                           shape=(len(group), GROUPS + 1))
     x.sort_indices()
