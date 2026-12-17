@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- `Normalizer` and `Binarizer` now accept sparse rows in Rust and Python.
+  Python also supports `copy=False` for either transform.
+  [Try a threshold of −1](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#when-can-we-skip-the-zeros)
+  to see why sparse thresholds must be nonnegative.
 - [Switch one category from omitted to zero weight](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=omit&query=1)
   in the evidence viewer. Compare counts, labels and probabilities across
   four weighted Naive Bayes models, including a rounded reference tie.

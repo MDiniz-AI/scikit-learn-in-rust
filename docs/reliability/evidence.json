@@ -3,10 +3,10 @@
   "direct_count": 17,
   "pipeline_count": 10,
   "difference_count": 5,
-  "imported_count": 104,
-  "unknown_count": 103,
+  "imported_count": 106,
+  "unknown_count": 101,
   "untested_count": 0,
-  "passed_count": 104,
+  "passed_count": 106,
   "failed_count": 0,
   "estimators": [
     {
@@ -17312,18 +17312,43 @@
       "name": "Binarizer",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing.rs"
+        "src/preprocessing.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/row_transforms.rs",
+        "tests/test_row_transforms.py",
+        "benchmarks/tests/preprocessing_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "sparse_threshold",
+          "scope": "For integer ticks, applying a strict threshold only at stored positions agrees with applying it everywhere for all rows exactly when the threshold is nonnegative."
+        }
+      ],
+      "checks": [
+        {
+          "test": "row_maps_match_csr_pointers_indices_and_values",
+          "scope": "stateless",
+          "revision": "a9b1f6cbc86cc81ee5d31b6168d9b0df3094ce3c",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32771,
+          "options": "Threshold 114,696 stored values across 262,147 columns without fitting. Check CSR offsets, indices and ones exactly. Thresholds 0, 1.5 and 20 leave 40,451, 26,516 and zero entries respectively.",
+          "command": "cargo xtask reference preprocessing_reference",
+          "report": "docs/reliability/runs/preprocessing-reference-2026-12-17.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -17547,18 +17572,43 @@
       "name": "Normalizer",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing.rs"
+        "src/preprocessing.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/row_transforms.rs",
+        "tests/test_row_transforms.py",
+        "benchmarks/tests/preprocessing_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "sparse_row_map_iff",
+          "scope": "Once a row divisor is chosen, a pointwise mapping may skip every absent coordinate exactly when it preserves zero. This does not bound floating-point norm error."
+        }
+      ],
+      "checks": [
+        {
+          "test": "row_maps_match_csr_pointers_indices_and_values",
+          "scope": "stateless",
+          "revision": "a9b1f6cbc86cc81ee5d31b6168d9b0df3094ce3c",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32771,
+          "options": "L1, L2 and maximum absolute norm without fitting. The CSR input has 262,147 columns and 4,097 empty rows. Check offsets and indices exactly and all 114,696 stored values per norm to absolute tolerance 1e-15, including explicit zeros.",
+          "command": "cargo xtask reference preprocessing_reference",
+          "report": "docs/reliability/runs/preprocessing-reference-2026-12-17.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
