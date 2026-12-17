@@ -31,6 +31,9 @@ duplicates and points exactly on the boundary.
 - **Huber regression** adds weighted errors to a fixed penalty. Even
   [doubling every weight](#does-a-uniform-weight-change-a-huber-fit)
   can change the prediction.
+- **Poisson, Gamma and Tweedie regression** average the deviance before
+  adding the penalty. A [common sign cancels](#when-does-a-perfect-fit-maximize-the-loss)
+  in training and in the held-out D² score.
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -181,6 +184,45 @@ upstream loss and gradient. Rust requires nonnegative weights with finite
 positive mass. The [binding tests](../tests/test_robust.py) also check
 that an interrupted warm restart keeps the previous outlier flags,
 scale and predictions together.
+
+## When does a perfect fit maximize the loss?
+
+Use one feature `x = (0, 0, 1)` and targets `y = (1, 1, 1)`. Fit a
+Poisson regression with a log link, no intercept and no penalty. At
+slope zero the three predicted means are exactly one. What happens
+if we move the slope to `b`?
+
+Only the last prediction changes, to `exp(b)`. Its half deviance is
+`exp(b) − 1 − b`. A generalized linear model (GLM) multiplies this by
+the row's weight **divided by the total weight**.
+
+| Weights | Last row's share | Change in loss at `b = 1` | At `b = 4` |
+|---|---:|---:|---:|
+| `1, 0, 1` | ½ | +0.3591 | +24.7991 |
+| `−1, 0, −1` | ½ | +0.3591 | +24.7991 |
+| `2, 1, −1` | −½ | −0.3591 | −24.7991 |
+
+The last row of the table rewards **missing** the target. Slope zero
+is a maximum with zero gradient. Scikit-learn 1.10.0 stops there after
+zero steps without a convergence warning. The loss falls without bound
+as `b` grows. Gamma regression gives the same changes at slopes `−1`
+and `−4`.
+
+At Tweedie power 1.5, write the last mean as `m²`, with `m = exp(b/2)`.
+The mixed-sign loss is `−(m − 1)²/m`. For any nonnegative integer `B`,
+choose `m = B + 2`. The loss becomes `−B − 1/(B + 2)`, below `−B`.
+See `signed_tweedie_unbounded` in the [Lean proof](../proofs/Coordinate.lean).
+The [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
+checks changes in the upstream loss itself. Run it with
+`cargo xtask reference solver_reference`.
+
+Rust accepts either common sign for GLM fitting, scoring, mean deviance
+and D². Each supplied vector needs finite entries and a finite, nonzero
+total. Mixed signs are checked before division so a tiny opposite weight
+cannot disappear. Python GLM `fit` and `score` also accept a finite
+nonzero scalar. The standalone Python metrics require a vector, as in
+scikit-learn. Unlike Huber regression, changing the common weight
+does not change the balance between the data and the penalty.
 
 ## Can a positive total hide an unbounded loss?
 
@@ -457,10 +499,99 @@ All runs used an Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1 release,
 one worker thread and a separate memory pass. Inputs are deterministic
 and generated outside the measured operations.
 
+### Does the common-sign check affect SGD?
+
+SGD still uses each weight directly. That makes one SGD pass a useful
+control for the [GLM change](#when-does-a-perfect-fit-maximize-the-loss):
+the two paths share validation but **only the GLM divides by total weight**.
+Compare each build with `7db1648f` on two million rows, one feature, one
+thread and seven calls per fresh process. “Repeating” means `0, 1, 2, 3, 4`
+in order. The other case gives only the last row a nonzero weight.
+
+| M5 Pro · SGD pass | Order seed | Last only · ratio (wins) | Repeating · ratio (wins) |
+|---|---:|---:|---:|
+| [Common sign · `eae1362f`](profiles/weights-common-sign.json) | 154 | 0.9636 (1/10) | 0.9684 (3/10) |
+| [Same worker](profiles/weights-common-sign-420.json) | 420 | 0.9642 (1/12) | 0.9829 (4/12) |
+| [Block checks · `b8514556`](profiles/weights-common-packed.json) | 154 | 0.9967 (4/10) | 0.8470 (0/10) |
+| [Simpler update · `cb7abfa8`](profiles/weights-common-simple.json) | 154 | 0.9880 (4/10) | 1.0326 (7/10) |
+| [Same worker](profiles/weights-common-simple-420.json) | 420 | 1.0065 (7/12) | 0.9963 (6/12) |
+
+Each ratio is the median of **baseline / candidate within each round**.
+Above one favors the candidate. The first two last-only intervals were
+`[0.9573, 0.9707]` and `[0.9569, 0.9820]`. Checking features and targets
+in blocks helped that case but lost all ten repeating pairs. Moving
+the L2 decision outside the coordinate loop gave no clear winner.
+External browser and build activity increased during these local trials;
+compare paired results, not elapsed times across files.
+
+### When does an ordered SGD pass help?
+
+For packed dense rows, squared loss and a constant step, the
+[ordered pass](../src/linear_model/stochastic/optimizer/squared.rs)
+reads each row directly for the prediction and the update. It computes
+the L2 decay once per pass and applies it at **every** row. Even a zero
+weight advances the clock and contributes to the stopping monitor.
+Shuffling, averaging, L1 truncation and sparse inputs use the general
+solver. The [layout test](../tests/stochastic.rs) checks that switching
+to a clock-dependent rate gives the same continuation, even after a
+failed update on a masked row.
+
+The [two-host run](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49936685182)
+compared `7db1648f` with `56a374ca` using the same two-million-row
+fixture as above. All **88 SGD pairs** favored the new pass. The table
+shows median milliseconds per call and the median within-pair ratio.
+Brackets cover the middle 95% of all 3,125 or 46,656 resamples of
+consecutive round pairs, each with reversed worker order.
+
+| Host · order seed | Weights | Before → after (ms) | Paired ratio [95%] |
+|---|---|---:|---:|
+| [Linux x86-64 · 154](profiles/weights-squared-ubuntu-154.json) | Last only | 27.3384 → 17.9624 | 1.5212 [1.5202, 1.5262] |
+| | Repeating | 43.2287 → 28.4129 | 1.5210 [1.5201, 1.5227] |
+| [Linux x86-64 · 420](profiles/weights-squared-ubuntu-420.json) | Last only | 27.3511 → 17.9462 | 1.5244 [1.5229, 1.5254] |
+| | Repeating | 43.2075 → 28.3984 | 1.5216 [1.5212, 1.5220] |
+| [macOS arm64 · 154](profiles/weights-squared-macos-154.json) | Last only | 45.0561 → 28.7468 | 1.6166 [1.4868, 1.6564] |
+| | Repeating | 91.5185 → 49.7249 | 1.7738 [1.7384, 1.8616] |
+| [macOS arm64 · 420](profiles/weights-squared-macos-420.json) | Last only | 43.1711 → 27.3990 | 1.5768 [1.4327, 1.6289] |
+| | Repeating | 80.5222 → 44.8830 | 1.7933 [1.6613, 1.9268] |
+
+**Memory cost.** For repeating weights with seed 420, the separate
+memory pass gave these medians in MiB. Compute growth from each
+worker's own starting RSS before taking the median.
+
+| Host | Starting RSS | Peak RSS | Growth |
+|---|---:|---:|---:|
+| Linux | 48.8789 → 48.8438 | 49.0957 → 49.1055 | 0.1992 → 0.2617 |
+| macOS | 48.8125 → 48.9219 | 48.9297 → 49.0391 | 0.1094 → 0.1250 |
+
+**Controls.** The six result hashes, including both SGD slope/intercept
+pairs, agreed across all four files. The timing gain did not carry over
+to every operation. On Linux, repeating-weight power-zero deviance won
+only 3/10 and 5/12 pairs: `0.9836 [0.9625, 1.0010]` and
+`0.9965 [0.9918, 0.9989]`. On macOS it won 9/10 and 6/12. These are
+measurements of one-feature passes on shared runners, not estimates for
+other losses, feature widths or complete training runs.
+
+<details>
+<summary>Revisions, worker fingerprints and original artifacts</summary>
+
+The [workflow](../.github/workflows/weighted-passes.yml) checked the
+shared fixture and measurement sources, then built independent release
+workers with rustc 1.100.1. The two seeds reuse the same workers per
+host. Each file records the full worker hashes. The four files cover
+528 fresh processes and 3,696 timed calls across all three operations.
+
+| Runner | Worker SHA-256 prefixes | Artifact ID and ZIP SHA-256 |
+|---|---|---|
+| Ubuntu 26.04 | `b9c949c64246` → `0d93d0380393` | 17063771087 · `6034db8d1c3fbd393ffd3c27a498958bd93e905af6dd5fa965c7a979e64ce7ea` |
+| macOS 15 | `6bd44116c18c` → `7f1f63b3d16b` | 17064485727 · `bd4f4f61896a51749ede732d80cd94d3afc4a0b26ed968bebe69e92eb56f07af` |
+
+</details>
+
 ### Reproduce a comparison
 
 Freeze the first build at a fresh path, then run the second command
-from the changed checkout with that same path available:
+from the changed checkout with that same path available. Use separate
+Cargo target and build directories for the two revisions.
 
 ```sh
 cargo run --release --locked -p sklearn-bench --example sample_weight -- \
@@ -472,6 +603,12 @@ cargo run --release --locked -p sklearn-bench --example sample_weight -- \
 
 For the zero batch, start with a build that rejects zero vectors, use a
 fresh output path and append `--zero` to the comparison command.
+For the common-sign study use `--rounds 10 --order-seed 154` or
+`--rounds 12 --order-seed 420`. Inspect a saved file without refitting:
+
+```sh
+cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json
+```
 
 ## Predicting after a zero fit
 

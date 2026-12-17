@@ -1352,6 +1352,12 @@ pass. [Compare two million rows](docs/sample-weights.md#two-million-rows)
 with mixed weights, one contributor or none. The last case uses a separate
 control that already rejects all-zero vectors before fitting.
 
+The [ordered SGD study](docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
+compares two Rust builds on Linux and macOS. One dense squared-error
+pass with a constant step won 88/88 pairs. See the per-host intervals,
+increased RSS and the slower Linux deviance control. Replay a report with
+`cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json`.
+
 [`kernel_projection`](docs/sample-weights.md#predicting-after-a-zero-fit)
 measures held-out prediction after a scalar-zero fit and after editing
 one or all coefficient rows. All three cases check the exact product.

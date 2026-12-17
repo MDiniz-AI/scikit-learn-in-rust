@@ -31,6 +31,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   after a label delay. Trace each forecast to its fold and row, check
   group balance and score one-vs-rest `ClassificationStats::specificity`.
 
+### Changed
+
+- `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
+  for packed dense rows with squared loss, a constant learning rate,
+  no averaging and optional L2 decay. Zero-weight rows still advance
+  the learning clock ([#421](https://github.com/dmoliveira/scikit-learn-in-rust/issues/421)).
+
 ### Fixed
 
 - Python `Pipeline` exposes the final step's supported responses by name.
@@ -51,6 +58,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   like a constant vector. If a convergence warning stops a refit, the
   previous scale, outlier flags and diagnostics stay with the fitted
   model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
+- `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor` now accept
+  [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-a-perfect-fit-maximize-the-loss)
+  for training and D². Python `fit` and `score` also accept a finite
+  nonzero scalar ([#420](https://github.com/dmoliveira/scikit-learn-in-rust/issues/420)).
 
 ## 0.6.0 — 2026-12-17
 
