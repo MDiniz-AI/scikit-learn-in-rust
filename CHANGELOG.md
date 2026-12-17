@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Stored NaNs mark gaps. Implicit zeros count toward means and medians.
   Pass Boolean masks to the fitted `indicator_` and numeric rows to the
   standalone transformer. Category encoders require dense input.
+- Check [when three flags cost more than a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md)
+  with `cargo xtask impute-summary`. Replay the output hashes, timing
+  ranges and memory measurements offline.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.
@@ -31,9 +34,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Dense `SimpleImputer` now uses the same compensated mean as CSR.
+  For `[1e15, 1, -1e15, NaN]` the fill is `1/3` instead of `0.3125`.
+  [See the comparison and limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-choice-of-storage-change-a-mean).
+  Refit to update a previously saved statistic.
 - [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
   now retry once with a fresh Chrome profile if the browser stays alive
   but never opens DevTools. An early exit or failed check still stops the run.
+
+- The [forecast replay](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#does-saving-one-bike-of-error-in-twenty-forecasts-count-as-a-win)
+  now keeps paired errors exact through resampling. A tie at the practical
+  threshold could previously count as a win.
 
 ## 0.7.0 — 2026-12-17
 
