@@ -26,6 +26,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `cargo xtask profile-summary` now reports the first-to-second timing
   ratio alongside the build comparison for balanced, seeded runs.
 
+### Fixed
+
+- [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
+  now retry once with a fresh Chrome profile if the browser stays alive
+  but never opens DevTools. An early exit or failed check still stops the run.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing
