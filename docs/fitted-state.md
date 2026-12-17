@@ -123,6 +123,12 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   intercepts and stopping diagnostics. The classifier also keeps the class
   order. Both predict on dense or sparse rows after reload without the
   training rows or their dual coefficients. A new `fit` starts from zero.
+- [SVC](svm.md#which-column-casts-the-deciding-vote) keeps class order,
+  the signed coefficients and intercept for each pair, and the shared
+  support rows or original Gram column indices. On reload, the native
+  reader checks [pair counts and support ownership](../tests/svm_kernel.rs)
+  before prediction. `probability=True` uses a separate calibrator that
+  cannot be copied or saved.
 - [SVR](svm.md#can-a-regressor-have-no-support-vectors) and
   [NuSVR](svm.md#how-wide-is-a-learned-tube) save the signed support
   expansion, intercept, tube width, kernel, original input shape and

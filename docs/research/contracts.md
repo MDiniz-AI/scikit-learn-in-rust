@@ -71,7 +71,8 @@ the two positives rank first and third. Average precision is therefore
 `(1 + 2/3) / 2 = 5/6`. The test also checks ROC AUC `3/4` and negative
 log loss against the observed class columns. Search, threshold, stacking,
 soft voting, logistic SGD and probability-enabled SVC have separate checks
-against their direct responses. SVC requires the full build.
+against their direct responses. `SVC` margins work in both builds;
+its optional probability calibration requires `full`.
 
 ## Did a training row see its own label?
 
@@ -272,7 +273,9 @@ For `GridSearchCV` and `RandomizedSearchCV`, follow `best_estimator_`
 to see which model was refitted. With `LinearSVR` or [kernel `SVR`](../svm.md#can-a-regressor-have-no-support-vectors),
 `predict` returns `float64` values. The [weighted search](../../benchmarks/search_types.py)
 also checks that a `Tube(SVR)` subclass survives `set_params`, `fit` and
-selection, with `intp` support IDs. With `KMeans`, the same call returns `intp` cluster
+selection, with `intp` support IDs. A `PairwiseBoundary(SVC)` winner
+keeps its label type, `float64` margins and `intp` update counts per
+class pair. With `KMeans`, the same call returns `intp` cluster
 indices. The checker uses the estimator's own annotations, so an untyped
 method still gives `Any`. It cannot check a dynamically named parameter
 such as `svm__sample_weight`, infer a replacement estimator type from

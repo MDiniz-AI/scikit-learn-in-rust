@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Python `SVC` can train, search and reload weighted dense and sparse
+  models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
+  to see why precomputed predictions can differ from scikit-learn.
+  Probability calibration still requires `full`.
+
 ### Fixed
 
 - [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
