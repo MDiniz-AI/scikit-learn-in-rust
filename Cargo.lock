@@ -2667,6 +2667,7 @@ dependencies = [
  "csv",
  "flate2",
  "memory-stats",
+ "num-rational",
  "numpy",
  "parquet",
  "pyo3",

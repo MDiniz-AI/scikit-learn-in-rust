@@ -120,6 +120,17 @@ theorem split_gain_square (a b l r : Int) :
   unfold splitGain
   grind
 
+-- Two cuts can agree on the training groups but swap their children.
+-- A query sent left by both then sees l/a vs r/b. For positive masses,
+-- clearing denominators shows when these two predictions disagree.
+theorem split_gain_swap (a b l r : Int) :
+    splitGain b a r l = splitGain a b l r ∧
+    (splitGain a b l r ≠ 0 ↔ b*l ≠ a*r) := by
+  rw [split_gain_square, split_gain_square]
+  constructor
+  · grind
+  · simp [Int.mul_eq_zero, Int.sub_eq_zero]
+
 private theorem square_nonneg (v : Int) : 0 ≤ v*v := by
   by_cases h : 0 ≤ v
   · exact Int.mul_nonneg h h

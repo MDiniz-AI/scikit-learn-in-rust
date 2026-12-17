@@ -73,7 +73,7 @@ weight. Minimizing squared error is equivalent to maximizing
 `S_left² / W_left + S_right² / W_right`. Swapping sides leaves this
 quantity unchanged. At this node **six of 16** midpoints maximize it.
 
-The [replay](../../../benchmarks/compare_forest_traces.py) aligns children
+The [Rust replay](../../../benchmarks/src/forest_replay.rs) aligns children
 by training membership, reversing them where necessary. It checks the
 weighted mean at **every** node, including leaves no test query reaches.
 At each different cut it enumerates every midpoint between distinct
@@ -81,6 +81,16 @@ binary32 feature values and scores it with exact fractions of the
 original binary64 targets. Both cuts were optimal at **all 39** changed
 nodes, across 2,224 candidates. This enumeration tests mathematical
 optimality; it does not simulate the splitter's near-constant tolerance.
+
+**Why check a square?** Let the two children have masses `a, b` and
+weighted target sums `l, r`. Subtract the unsplit score `(l+r)²/(a+b)`
+and multiply by the fixed parent mass. The [Rust ranking](../../../benchmarks/src/forest_replay/ties.rs)
+is `(b·l − a·r)²/(a·b)`. Reversing the two children flips the sign
+inside the square. If the gain is nonzero, the two means `l/a` and `r/b`
+differ, so a query routed left by both **stumps** gets different answers.
+[Lean: `split_gain_swap`](../../../proofs/Baselines.lean) proves the
+identity after clearing denominators. In a deeper tree we still have to
+follow both routes to their leaves.
 
 * The first difference in tree and depth-first order was tree 2,
   `RRRLRRR`. Columns 2 and 3 gave the only two optimal cuts among 248.
@@ -132,8 +142,35 @@ problem and does not guarantee portable forests on other data.
 
 ## Replay the trees
 
-From the repository root, use Python 3.12 with the [pinned requirements](../../../benchmarks/requirements.txt).
-The offline comparison needs neither the Rust binding nor a fresh fit.
+From the repository root, choose a zero-based test row from 0 to 1,999.
+The Rust command uses the checked-in files. Once Cargo dependencies are
+cached, it runs offline without Python, a dataset download or a fresh fit.
+
+```sh
+cargo xtask forest-replay
+cargo xtask forest-replay 1081
+cargo xtask forest-replay 0
+```
+
+The default is [query 1](#follow-query-1). Before explaining a row, the
+command checks the split and snapshot hashes, every node mean, both
+prediction hashes and the complete [comparison](traces/comparison.json).
+It scores all 2,224 candidate midpoints at the 39 changed cuts.
+
+Try **1081**. Why do the paths differ even *before* the query switches
+training groups? Tree 9 exchanged two children higher up. At `RLRRLLL`
+on Linux and `RLRRLLR` on macOS, all eight cuts tie on two training rows.
+The query goes left on both hosts but lands in different groups:
+`(389.88553 − 277.19530) / 16 ≈ 7.04314`. In contrast, **query 0**
+reaches matching groups in all 16 trees.
+
+<details>
+<summary>Independent reference and fresh captures</summary>
+
+The [reference replay](../../../benchmarks/compare_forest_traces.py)
+uses Python 3.12 with the [pinned requirements](../../../benchmarks/requirements.txt).
+It checks the two trees together, following corresponding children in
+each. Rust routes them independently and joins nodes by training rows.
 
 ```sh
 traces=docs/research/curves-e3e5f13/traces
@@ -161,6 +198,8 @@ To repeat the separate **cross-engine** experiment, first build the
 data=docs/research/curves-e3e5f13/x86_64
 python benchmarks/forest_gap.py --replay-split "$data/forest.f64le" --match "$data/forest.json"
 ```
+
+</details>
 
 ## Did the timing reversals repeat?
 
