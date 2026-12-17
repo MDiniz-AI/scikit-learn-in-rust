@@ -77,10 +77,11 @@ The [offline tests](../../benchmarks/test_replication.py) check equality
 and the adjacent gains for all three feeds, and compare the endpoints on a
 21-day calendar with holes against independent decimal arithmetic.
 
+With the default wheel and benchmark pins installed, run the same six
+controls as CI. Only the full replay needs River.
+
 ```sh
-python benchmarks/test_replication.py ReplicationTests.test_meeting_the_practical_threshold_is_not_beating_it \
-  ReplicationTests.test_one_block_length_can_veto_a_win \
-  ReplicationTests.test_calendar_gaps_and_truncated_blocks_match_decimal_percentiles
+python benchmarks/test_replication.py ForecastDecisionTests
 ```
 
 These are arithmetic controls. The [36-day rehearsal](#rehearse-a-whole-study-without-a-network)

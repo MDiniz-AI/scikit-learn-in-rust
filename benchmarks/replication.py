@@ -19,7 +19,6 @@ import tempfile
 from time import perf_counter_ns
 
 import numpy as np
-from river.stream import simulate_qa
 from sklearn_rust import SGDRegressor
 from sklearn_rust import _native
 
@@ -39,6 +38,8 @@ def day(ms):
 
 def questions(pairs):
     """River's progressive validator schedules each answer from its delay."""
+    from river.stream import simulate_qa
+
     ordered = sorted(pairs, key=lambda p: p["issued_ms"])
     data = [({"issue": p["issued_ms"], "delay": p["available_ms"] - p["issued_ms"]},
              p["value"]) for p in ordered]

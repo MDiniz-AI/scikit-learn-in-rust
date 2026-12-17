@@ -193,6 +193,19 @@ class ReplicationTests(unittest.TestCase):
         self.assertFalse(pairs)
         self.assertEqual((counts["nonpositive_lead"], counts["discarded"], counts["pending"]), (1, 1, 1))
 
+    def test_seasonal_intersection_uses_only_past(self):
+        rows = [Reading(t, t, t, float(i)) for i, t in
+                enumerate([0, 60000, DAY, DAY + 60000])]
+        pairs, _, _ = replay("traffic", 1, rows)
+        self.assertIsNone(pairs[0]["prediction"]["seasonal"])
+        self.assertEqual(pairs[1]["prediction"]["seasonal"], 1.)
+        self.assertFalse(pairs[1]["transition"])
+        np.testing.assert_allclose(pairs[1]["features"], [2. / 6000., 0.])
+
+
+class ForecastDecisionTests(unittest.TestCase):
+    """Test the frozen scoring rule on synthetic losses without importing River."""
+
     def test_calendar_blocks_and_no_early_win(self):
         self.assertEqual(intervals([-1.] * 11), {})
         self.assertEqual(intervals([-1.] * 12), {"1": [-1., -1.], "2": [-1., -1.], "4": [-1., -1.]})
@@ -313,15 +326,6 @@ class ReplicationTests(unittest.TestCase):
         daily = list(result["horizons"][1]["daily"].values())
         self.assertEqual([(d["outside_recordings"], d["missed"]) for d in daily],
                          [(1437, 1), (1440, 0), (1437, 1)])
-
-    def test_seasonal_intersection_uses_only_past(self):
-        rows = [Reading(t, t, t, float(i)) for i, t in
-                enumerate([0, 60000, DAY, DAY + 60000])]
-        pairs, _, _ = replay("traffic", 1, rows)
-        self.assertIsNone(pairs[0]["prediction"]["seasonal"])
-        self.assertEqual(pairs[1]["prediction"]["seasonal"], 1.)
-        self.assertFalse(pairs[1]["transition"])
-        np.testing.assert_allclose(pairs[1]["features"], [2. / 6000., 0.])
 
 
 if __name__ == "__main__":
