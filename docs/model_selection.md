@@ -235,6 +235,8 @@ assert direct.score(x, y) == 1 / 3
 **Zero wins in the pipeline.** Both refits learn class proportions
 `[2/7, 5/7]`. Only the direct search counts the one five times during
 validation. Calling `score` later gives each row one vote.
+[Move the weights in a recorded randomized search](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.RandomizedSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=3a1bc1a375d0249c690817d6ee9987d51b57c4045f2de111fbecdae1701690d9&route=guess__sample_weight).
+It tries the constants in reverse order. The same two winners emerge.
 
 | Argument to either Python search's `fit` | Training fold | Validation fold | Full refit |
 |---|---|---|---|
@@ -260,6 +262,20 @@ Separate `X_val`, `y_val` and `sample_weight_val` stay intact even with a
 step prefix and the same row count as `X`. Keep those sets independent of
 the rows used to judge candidates. [Compare both searches](../tests/test_search_fit_params.py)
 and [check the winner's type](../benchmarks/search_types.py).
+
+## Would you trust the higher score?
+
+Two sensors each contribute 150 at the same sparse coordinate. A byte
+can hold either reading but cannot hold their sum. If the entries are
+combined as `uint8`, the model sees `300 − 256 = 44`. Widening **after**
+that addition cannot recover the original reading.
+
+[Switch the original entries from bytes to doubles](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8).
+Both searches fit the same scikit-learn `RidgeClassifier`. With 44, the
+best weighted accuracy is **3/4**. With 300, it falls to **1/3** and all
+three predictions flip. Check the rows reaching the estimator before
+crediting a better score to a better penalty.
+[Work through both folds](reliability/README.md#when-do-two-readings-wrap).
 
 ## What does a draw buy?
 
