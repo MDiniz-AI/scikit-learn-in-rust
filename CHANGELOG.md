@@ -14,6 +14,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   to see a document overturn a prior after a restart. `ComplementNB`
   also accepts `fit_prior`; it reports priors but omits them from scores
   when comparing two or more classes.
+- Choose `force_alpha=False` to floor scalar smoothing at `1e-10` on
+  the four count models. The default keeps the requested value, including
+  zero. See [when a tiny pseudocount changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner)
+  and when zero smoothing leaves no valid prediction.
 - Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
   and predict on dense or compressed rows. Refit to use compensated class
   means in both layouts. Near a boundary, labels can differ from the CSR
