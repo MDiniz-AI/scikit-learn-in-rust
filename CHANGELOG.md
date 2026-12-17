@@ -18,6 +18,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python type checkers now track all five Naive Bayes classifiers through
   `fit` and `partial_fit`. [Find the right probability column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-column-holds-the-probability-of-rose)
   after two weighted batches.
+- Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
+  sparse inputs to dense coordinates in a Python type checker.
+  [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
 - Set `binary=True` on `CountVectorizer` or `TfidfVectorizer` to count
   each word once per document. [See why changing just the query gives a different probability from refitting](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-counting-a-word-once-change-the-winner).
 - Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
