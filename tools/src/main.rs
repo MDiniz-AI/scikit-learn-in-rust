@@ -66,6 +66,8 @@ Usage: cargo xtask <command>
   profile-pca [OPTIONS]              Measure centered CSR PCA on the cached Reuters RCV1 split
   profile-extrema --check            Replay the archived MinMaxScaler layout comparisons
   profile-extrema [--packed] NEW_DIR Measure the layout change or its packed clipping follow-up
+  profile-robust --check             Replay RobustScaler fits and independent query controls
+  profile-robust NEW_DIR             Compare full sorting with shared percentile partitions
   profile-scaling [OPTIONS]          Check held-out sensor reconstruction with new or reused storage
   profile-stacking [OPTIONS]         Measure native stacking on the cached YearPredictionMSD split
   streams bench                     Compare short offline sensor and drift trials
@@ -222,6 +224,11 @@ fn main() -> Result<()> {
         ["profile-extrema", "--packed", dir] if !dir.starts_with('-') => {
             profile_summary::extrema::run(dir, true)
         }
+        ["profile-robust", "--check"] => {
+            print!("{}", profile_summary::robust::archive()?);
+            Ok(())
+        }
+        ["profile-robust", dir] if !dir.starts_with('-') => profile_summary::robust::run(dir),
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
         ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),
