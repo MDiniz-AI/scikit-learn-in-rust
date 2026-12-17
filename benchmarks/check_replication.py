@@ -21,7 +21,19 @@ PROTOCOL = Path(__file__).resolve().parents[1] / "docs/streams/replication.json"
 PIN = "08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f"
 DAY = 86_400_000
 METHODS = ("last", "ewma", "level", "residual")
-Observation = namedtuple("Observation", "source received issued value")
+Observation = namedtuple("Observation", "source received issued value online")
+
+
+def unique_fields(pairs):
+    """Do not let a second timestamp or decision silently override the first."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return fields
+
+
+def load(data):
+    return json.loads(data, object_pairs_hook=unique_fields)
 
 
 def match(actual, expected, what):
@@ -50,33 +62,57 @@ def utc(ms):
     return (date(1970, 1, 1) + timedelta(days=ms // DAY)).isoformat()
 
 
-def observations(paths, calendar, report):
+def observations(paths, calendar, report, configs):
     """The Rust calendar checked each local recorder; discard repeats across joins."""
     feeds = defaultdict(list)
     missing = defaultdict(Counter)
-    for path, meta, saved in zip(paths, calendar["captures"], report["captures"], strict=True):
-        match(json.loads((path / "manifest.json").read_bytes()), meta, "calendar manifest")
+    polls = defaultdict(Counter)
+    files = zip(paths, calendar["captures"], report["captures"], strict=True)
+    for index, (path, meta, saved) in enumerate(files):
+        match(load((path / "manifest.json").read_bytes()), meta, "calendar manifest")
         match(saved, {k: meta[k] for k in ("start_ms", "end_ms", "minutes", "sha256", "polls")},
               "summary manifest")
         data = (path / "events.jsonl").read_bytes()
         match(sha256(data).hexdigest(), meta["sha256"], "capture digest")
-        for line in data.splitlines():
-            poll = json.loads(line)
+        lines = data.splitlines()
+        match(len(lines), meta["polls"], "poll count")
+        start = meta["start_ms"]
+        for feed, cfg in configs.items():
+            for minute in range(0, meta["minutes"], cfg["poll_minutes"]):
+                polls[feed, utc(start + minute * 60_000)]["planned"] += 1
+        for line in lines:
+            poll = load(line)
             feed = poll["feed"]
+            counts = polls[feed, utc(start + poll["minute"] * 60_000)]
+            counts["attempted"] += 1
             if poll["forecast"] is None:
+                counts["rejected"] += 1
                 missing[feed][poll["reading"].get("Err", "rejected")] += 1
                 continue
             history = feeds[feed]
             reading = poll["reading"]["Ok"]
             row = Observation(reading["event_s"] * 1000, poll["received_ms"],
-                              poll["forecast"]["issued_ms"], reading["value"])
+                              poll["forecast"]["issued_ms"], reading["value"],
+                              poll["forecast"]["online"] if index == 0 else None)
             if not history or row.source > history[-1].source:
+                counts["accepted"] += 1
                 history.append(row)
             else:
+                counts["repeated_at_join"] += 1
                 missing[feed]["repeat_across_captures"] += 1
+    first, last = report["captures"][0], report["captures"][-1]
+    last_slot = last["start_ms"] + (last["minutes"] - 1) * 60_000
+    dates = {utc(i * DAY) for i in range(first["start_ms"] // DAY, max(last_slot, last["end_ms"]) // DAY + 1)}
     for feed, run in report["feeds"].items():
         days = calendar["feeds"][feed]["days"]
-        missing[feed]["missed"] = sum(d["skipped"] for d in days.values())
+        match(set(days), dates, f"{feed} recording dates")
+        match(calendar["feeds"][feed]["unit"], configs[feed]["unit"], f"{feed} calendar unit")
+        for d, observed in days.items():
+            counts = polls[feed, d]
+            counts["skipped"] = counts["planned"] - counts["attempted"]
+            for key in ("planned", "attempted", "skipped", "accepted", "rejected", "repeated_at_join"):
+                match(observed[key], counts[key], f"{feed} {d} {key}")
+            missing[feed]["missed"] += counts["skipped"]
         match(run["missing"], dict(missing[feed]), f"{feed} missing polls")
     return feeds
 
@@ -86,7 +122,7 @@ def predict(weights, x):
     return a*x[0] + b*x[1] + intercept
 
 
-def forecasts(rows, feed, cfg, h):
+def forecasts(rows, feed, cfg, h, counts):
     """Index both ends within contiguous runs. Two scalar SGD fits persist across gaps."""
     tick = 360_000 if feed == "weather" else 60_000
     gap = 1000 * cfg["gap_s"]
@@ -96,6 +132,8 @@ def forecasts(rows, feed, cfg, h):
         if step > gap or (feed == "weather" and step != tick):
             cuts.append(i)
     cuts.append(len(rows))
+    if len(cuts) > 2:
+        counts["gaps"] = len(cuts) - 2
     updates = seasonal = 0
     threshold = Decimal(str(cfg["transition"]))
     level, change = [0.] * 3, [0.] * 3
@@ -118,7 +156,15 @@ def forecasts(rows, feed, cfg, h):
                     for j, value in enumerate((*old, 1.)):
                         model[j] += step * value
                 updates += 1
-            if i + h >= end or rows[i+h].source <= row.issued:
+            residual = row.value + predict(change, x) if updates else row.value
+            if row.online is not None and h == cfg["horizons"][0]:
+                close(row.online, residual, f"{feed} online at {row.issued}")
+                counts["checked_online"] += 1
+            if i + h >= end:
+                counts["pending" if end == len(rows) else "discarded"] += 1
+                continue
+            if rows[i+h].source <= row.issued:
+                counts["nonpositive_lead"] += 1
                 continue
             target = rows[i+h]
             wanted = row.source - DAY + h * tick
@@ -129,8 +175,7 @@ def forecasts(rows, feed, cfg, h):
             jump = abs(Decimal(str(row.value)) - Decimal(str(previous)))
             predictions = {
                 "last": row.value, "ewma": mean, "level": predict(level, x),
-                "residual": row.value + predict(change, x) if updates else row.value,
-                "seasonal": seasonal_value,
+                "residual": residual, "seasonal": seasonal_value,
             }
             yield {
                 "feed": feed, "horizon": h, "issued_ms": row.issued, "measured_ms": row.source,
@@ -226,13 +271,16 @@ def check_horizon(feed, h, cfg, rows, days, period, full, saved, log):
     clocks, later, warmup = defaultdict(sha256), Counter(), Counter()
     groups = {key: [] for key in ("descriptive", "transitions", "steady", "seasonal_intersection")}
     label = f"{feed}/{h}"
-    for pair in forecasts(rows, feed, cfg, h):
+    counts = Counter(pending=0, scored=0, warmup=0)
+    for pair in forecasts(rows, feed, cfg, h, counts):
         match(next(log, None), pair, f"{label} answer at {pair['issued_ms']}")
         errors = pair["absolute_error"]
         d = utc(pair["issued_ms"])
         if not pair["ready"]:
+            counts["warmup"] += 1
             warmup[d] += 1
             continue
+        counts["scored"] += 1
         clocks[d].update(struct.pack("<qqq", pair["issued_ms"], pair["target_ms"], pair["available_ms"]))
         later[d] += utc(pair["available_ms"]) != d
         by_day[d].append(errors)
@@ -245,10 +293,10 @@ def check_horizon(feed, h, cfg, rows, days, period, full, saved, log):
         methods = (*METHODS, "seasonal") if key == "seasonal_intersection" else METHODS
         scores(saved[key], subset, methods, f"{label} {key}")
 
-    counts = saved["issues_all_periods"]
+    match(saved["issues_all_periods"], dict(counts), f"{label} issues")
     for key in ("warmup", "scored", "discarded_at_gap", "nonpositive_lead", "pending"):
         total = sum(d["by_issue_horizon"][str(h)][key] for d in days.values())
-        match(counts.get("discarded" if key == "discarded_at_gap" else key, 0), total, f"{label} {key}")
+        match(total, counts["discarded" if key == "discarded_at_gap" else key], f"{label} Rust {key}")
     match(sorted(saved["daily"]), period, f"{label} issue dates")
     match(set(saved["outside_evaluation"]), set(days) - set(period), f"{label} other dates")
     deltas = []
@@ -293,26 +341,28 @@ def check_horizon(feed, h, cfg, rows, days, period, full, saved, log):
 def check(paths, calendar_path, summary_path, pairs_path):
     protocol = PROTOCOL.read_bytes()
     match(sha256(protocol).hexdigest(), PIN, "frozen protocol")
-    plan = json.loads(protocol)
-    report = json.loads(summary_path.read_bytes())
+    plan = load(protocol)
+    report = load(summary_path.read_bytes())
     match(report["protocol_sha256"], PIN, "reported protocol")
+    match(report["transition_rule"], "absolute difference of recorded decimal levels >= threshold; false on reset",
+          "transition rule")
     if "pair_log" not in report or "calendar" not in report:
         raise ValueError("regenerate the summary with --calendar and --pairs")
     raw_calendar = calendar_path.read_bytes()
-    calendar = json.loads(raw_calendar)
+    calendar = load(raw_calendar)
     match(sha256(raw_calendar).hexdigest(), report["calendar"]["sha256"], "calendar digest")
     match(calendar["warmup_answers"], 12, "warm-up")
     match(calendar["minimum_scored_per_horizon"], 12, "minimum answers")
     match(calendar["minimum_poll_fraction"], 0.8, "minimum poll fraction")
     match(set(calendar["feeds"]), set(plan["feeds"]), "calendar feeds")
     match(set(report["feeds"]), set(plan["feeds"]), "reported feeds")
-    rows = observations(paths, calendar, report)
+    rows = observations(paths, calendar, report, plan["feeds"])
     digest = sha256()
 
     def answers(source):
         for line in source:
             digest.update(line)
-            yield json.loads(line)
+            yield load(line)
 
     warm = scored = cells = 0
     with pairs_path.open("rb") as source:

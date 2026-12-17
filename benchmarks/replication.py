@@ -499,7 +499,7 @@ def evaluate(args, output):
                     log_hash.update(line)
                 answered += len(pairs)
     if output is not None:
-        summary["pair_log"] = dict(answered=answered, sha256=log_hash.hexdigest())
+        summary["pair_log"] = {"answered": answered, "sha256": log_hash.hexdigest()}
     if args.calendar:
         audit = args.calendar.read_bytes()
         summary["calendar"] = dict(sha256=sha256(audit).hexdigest(),

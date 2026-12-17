@@ -56,7 +56,7 @@ class ReplicationTests(unittest.TestCase):
         count = sum(s["sgd_reference"]["answered"] for f in saved["feeds"].values()
                     for s in f["horizons"].values())
         self.assertEqual(log.getvalue().count(b"\n"), count)
-        self.assertEqual(replayed["pair_log"], dict(answered=count, sha256=sha256(log.getvalue()).hexdigest()))
+        self.assertEqual(replayed["pair_log"], {"answered": count, "sha256": sha256(log.getvalue()).hexdigest()})
         with tempfile.TemporaryDirectory() as tmp:
             summary, pairs = Path(tmp) / "scores.json", Path(tmp) / "pairs.jsonl"
             summary.write_text(json.dumps(replayed))
@@ -110,6 +110,25 @@ class ReplicationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "traffic/5 .* residual MAE"):
                 check_answers([path], args.calendar, summary, pairs)
 
+            # Moving an attempted poll to the missed column in both files
+            # still disagrees with the recording, even with a fresh digest.
+            calendar = Path(tmp) / "calendar.json"
+            audit = json.loads(args.calendar.read_bytes())
+            day = "2026-12-16"
+            counts = audit["feeds"]["weather"]["days"][day]
+            counts["attempted"] -= 1
+            counts["skipped"] += 1
+            calendar.write_text(json.dumps(audit))
+            altered = json.loads(json.dumps(report))
+            altered["calendar"]["sha256"] = sha256(calendar.read_bytes()).hexdigest()
+            altered["feeds"]["weather"]["missing"]["missed"] += 1
+            for horizon in altered["feeds"]["weather"]["horizons"].values():
+                horizon["daily"][day]["polls"] -= 1
+                horizon["daily"][day]["missed"] += 1
+            summary.write_text(json.dumps(altered))
+            with self.assertRaisesRegex(ValueError, "weather 2026-12-16 attempted"):
+                check_answers([path], calendar, summary, pairs)
+
             # Even an unscored prediction must agree independently. Change
             # one ULP, its loss and the digest, leaving every score intact.
             first, rest = log.getvalue().split(b"\n", 1)
@@ -123,6 +142,13 @@ class ReplicationTests(unittest.TestCase):
             report["pair_log"]["sha256"] = sha256(payload).hexdigest()
             summary.write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "weather/3 .* prediction residual"):
+                check_answers([path], args.calendar, summary, pairs)
+
+            duplicate = b'{"issued_ms": 0, ' + log.getvalue()[1:]
+            pairs.write_bytes(duplicate)
+            report["pair_log"]["sha256"] = sha256(duplicate).hexdigest()
+            summary.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "duplicate JSON field"):
                 check_answers([path], args.calendar, summary, pairs)
 
     def test_decimal_comparison_changes_only_the_weather_subgroups(self):
