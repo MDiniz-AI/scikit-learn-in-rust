@@ -1,8 +1,9 @@
-"""Independently reconstruct two full-catalogue rankings from the cached MovieLens ZIP."""
+"""Rebuild the MovieLens split, three rankings and paired user intervals from the ZIP."""
 import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 from zipfile import ZipFile
 
 import numpy as np
@@ -12,6 +13,8 @@ from scipy.sparse import csr_matrix
 ARCHIVE = Path("target/datasets/movielens/ml-25m.zip")
 PIN = "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa"
 CUTOFF = 1546300800
+METHODS = ("popularity", "item_cosine", "pairwise")
+FIRST = "499e4fec900a7afd0249749181bc79f78c05a1d7"
 
 
 def ratings():
@@ -87,16 +90,46 @@ def split():
     return summary, seen, likes, catalog, users, targets, anchor[users]
 
 
-def audit(report):
+def replay(seen, likes, catalog, queries, worker):
+    """Send the reference trainer compact training-only CSR rows, never targets."""
+    trained = np.flatnonzero((likes.getnnz(axis=1) > 0) & (seen.getnnz(axis=1) < len(catalog)))
+    rows = seen[trained] + likes[trained]
+    rows.sort_indices()
+    # Native-endian pipe, unlike the portable little-endian report hashes.
+    codes = np.searchsorted(catalog, rows.indices).astype(np.uint32)
+    codes *= 2
+    codes += (rows.data == 2)
+    header = np.asarray([len(trained), len(catalog), rows.nnz, queries], dtype=np.uint32)
+    payload = header.tobytes() + rows.indptr.astype(np.uint32).tobytes() + codes.tobytes()
+    output = subprocess.run([worker], input=payload, stdout=subprocess.PIPE,
+                            check=True, timeout=600).stdout
+    length = (len(trained) + len(catalog)) * 16
+    vectors = np.frombuffer(output, np.float32, length).reshape(-1, 16)
+    draws = np.frombuffer(output, np.uint32, offset=length * 4).reshape(1000, queries)
+    if draws.max() >= queries or not np.isfinite(vectors).all():
+        raise ValueError("invalid replay output")
+    people = np.zeros((seen.shape[0], 16), dtype=np.float32)
+    people[trained] = vectors[len(catalog):]
+    # Count occurrences of *whole users*, reusing the same multiplicities
+    # for the three methods and their paired differences.
+    counts = np.stack([np.bincount(draw, minlength=queries) for draw in draws])
+    return people, vectors[:len(catalog)].T.copy(), counts.astype(float)
+
+
+def intervals(counts, values):
+    means = (counts @ values) / len(values)
+    return np.quantile(means, [0.025, 0.975], axis=0, method="inverted_cdf").T
+
+
+def reconstruct(worker):
     summary, seen, likes, catalog, users, targets, anchors = split()
-    if any(report["split"][k] != v for k, v in summary.items()):
-        raise ValueError("split counts or hashes differ")
-    print("Matched three split hashes and all counts:", len(users), "users,", len(catalog), "movies")
+    people, items, counts = replay(seen, likes, catalog, len(users), worker)
     popular = likes.getnnz(axis=0).astype(np.float32)
     warm = anchors != 0
     by_item = likes.T.tocsr()
     baseline = None
-    for method in ("popularity", "item_cosine"):
+    result = {"split": summary}
+    for method in METHODS:
         covered = set()
         ordered = sha256()
         ranks = []
@@ -111,6 +144,14 @@ def audit(report):
                 i = start + j
                 if method == "item_cosine" and warm[i]:
                     scores = overlap[j] / np.sqrt(popular[anchors[i]] * np.maximum(popular, 1))
+                elif method == "pairwise" and warm[i]:
+                    # Match the specified f32 accumulation order without
+                    # relying on the local BLAS reduction or fused operations.
+                    dot = np.zeros(len(catalog), dtype=np.float32)
+                    for weight, axis in zip(people[user], items):
+                        dot += weight * axis
+                    scores = np.zeros_like(popular)
+                    scores[catalog] = dot
                 else:
                     scores = popular
                 rated = seen.indices[seen.indptr[user]:seen.indptr[user + 1]]
@@ -125,29 +166,84 @@ def audit(report):
                 ranks.append(rank)
                 metrics.append([bool(rank) / len(top), bool(rank), 1 / np.log2(rank + 1) if rank else 0])
         scores = np.asarray(metrics)
-        expected = report[method]
-        if len(covered) != expected["recommended_items"] or int(warm.sum()) != expected["warm_users"]:
-            raise ValueError(f"{method}: different coverage or warm cohort")
-        for name, actual in [("macro", scores.mean(axis=0)), ("warm", scores[warm].mean(axis=0)),
-                             ("coverage", len(covered) / len(catalog))]:
-            np.testing.assert_allclose(actual, expected[name], atol=1e-13, rtol=0, err_msg=method)
-        counts = np.bincount(ranks, minlength=11).tolist()
-        print(method, "miss and rank counts", counts, "ordered SHA-256", ordered.hexdigest())
         if baseline is None:
             baseline = scores
-        if "k" in report:  # The first report predates the ordered fingerprints.
-            if ordered.hexdigest() != expected["ordered_sha256"] or counts != expected["rank_counts"]:
-                raise ValueError(f"{method}: different top lists or ranks")
-            np.testing.assert_allclose(scores[~warm].mean(axis=0), expected["no_past_likes"],
-                                       atol=1e-13, rtol=0)
-            np.testing.assert_array_equal(scores[~warm], baseline[~warm])
-            hits = scores[:, 1] - baseline[:, 1]
-            if (np.sum(hits > 0) != expected["gained_hits"]
-                    or np.sum(hits < 0) != expected["lost_hits"]):
-                raise ValueError(f"{method}: different users gained or lost a hit")
+        np.testing.assert_array_equal(scores[~warm], baseline[~warm])
+        delta = scores - baseline
+        result[method] = dict(
+            macro=scores.mean(axis=0), warm=scores[warm].mean(axis=0),
+            no_past_likes=scores[~warm].mean(axis=0), warm_users=int(warm.sum()),
+            coverage=len(covered) / len(catalog), recommended_items=len(covered),
+            rank_counts=np.bincount(ranks, minlength=11).tolist(), ordered_sha256=ordered.hexdigest(),
+            gained_hits=int(np.sum(delta[:, 1] > 0)), lost_hits=int(np.sum(delta[:, 1] < 0)),
+            user_ci95=intervals(counts, scores), paired_minus_popularity_ci95=intervals(counts, delta),
+        )
+        print(method, "miss and rank counts", result[method]["rank_counts"],
+              "ordered SHA-256", ordered.hexdigest())
+    return result
+
+
+def check(report, reference):
+    legacy = report["revision"] == FIRST
+    if report["split"] != reference["split"]:
+        raise ValueError("split counts or hashes differ")
+    protocol = dict(seed=42, epochs=3, rank=16, metrics=["precision@10", "recall@10", "ndcg@10"])
+    if not legacy:
+        protocol.update(bootstrap=dict(seed=43, unit="user", resamples=1000), k=10,
+                        relevance_stars=4, candidates="all unseen training movies")
+        if report["dataset"]["files"][0]["sha256"] != PIN:
+            raise ValueError("MovieLens pin differs")
+    if any(report[key] != value for key, value in protocol.items()):
+        raise ValueError("wrong ranking protocol")
+    for method in METHODS:
+        for key, value in reference[method].items():
+            if legacy and key in {"no_past_likes", "ordered_sha256", "rank_counts",
+                                  "gained_hits", "lost_hits"}:
+                continue
+            actual = report[method][key]
+            if isinstance(value, (float, np.ndarray)):
+                if np.shape(actual) != np.shape(value):
+                    raise ValueError(f"{method}: wrong shape for {key}")
+                np.testing.assert_allclose(actual, value, atol=1e-13, rtol=0,
+                                           equal_nan=False, err_msg=f"{method}: {key}")
+            elif actual != value:
+                raise ValueError(f"{method}: different {key}")
+
+
+def check_archive(record, reference):
+    if "rounds" not in record:
+        check(record, reference)
+        return
+    rounds = record["rounds"]
+    if len(rounds) != 8 or record["threads"] != 1:
+        raise ValueError("expected four pairs with one scoring thread")
+    workers = {}
+    first = []
+    for i, row in enumerate(rounds):
+        name, report = row["worker"], row["report"]
+        if row["order"] != i or name not in ("base", "new") or report.get("full_sort", False):
+            raise ValueError("wrong execution order or worker")
+        if i % 2 == 0:
+            first.append(name)
+        elif name == first[-1]:
+            raise ValueError("repeated worker within pair")
+        key = (report["revision"], report["worker_sha256"])
+        if workers.setdefault(name, key) != key or report["system"] != rounds[0]["report"]["system"]:
+            raise ValueError("changed worker or host")
+        rss = report["rss_mib"]
+        if not (0 < rss["baseline"] <= rss["peak"] and rss["growth"] == rss["peak"] - rss["baseline"]):
+            raise ValueError("invalid sampled memory")
+        check(report, reference)
+    if first.count("new") != 2 or len(set(workers.values())) != 2:
+        raise ValueError("expected balanced order and two builds")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path)
-    audit(json.loads(parser.parse_args().report.read_bytes()))
+    parser.add_argument("reports", type=Path, nargs="+")
+    parser.add_argument("--worker", type=Path, default=Path("target/release/examples/movie_replay"))
+    args = parser.parse_args()
+    reference = reconstruct(args.worker)
+    for path in args.reports:
+        check_archive(json.loads(path.read_bytes()), reference)
+        print(path, "matched split, scores, coverage and all 36 interval endpoints")
