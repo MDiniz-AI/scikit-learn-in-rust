@@ -6,11 +6,15 @@ import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from time import perf_counter
+from typing import Any, Generic, Protocol, TypeVar
+
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _not_fitted, _pairwise_input_of, _seed, _tags_of)
+from ._row_types import _Rows
 from ._search_params import _SearchParams, _take_rows
 
 
@@ -218,7 +222,57 @@ def _fit_score(est, x, y, train, test, routed):
     return score, fitted - start, perf_counter() - fitted
 
 
-class _BaseSearchCV(_Estimator):
+_Model = TypeVar("_Model")
+_Grid = TypeVar("_Grid", bound="GridSearchCV[Any]")
+_Random = TypeVar("_Random", bound="RandomizedSearchCV[Any]")
+_Space = Mapping[str, Any] | Iterable[Mapping[str, Any]]
+_Input = TypeVar("_Input", contravariant=True)
+_Output = TypeVar("_Output", covariant=True)
+
+
+# Each delegated method is optional. Infer its input and result separately
+# from the winning estimator, including estimators outside this package.
+class _Winner(Protocol[_Output]):
+    def _refitted(self) -> _Output: ...
+    def _response(self, name: str) -> Any: ...
+
+
+class _Classes(Protocol[_Output]):
+    @property
+    def classes_(self) -> _Output: ...
+
+
+class _Response(Protocol[_Input, _Output]):
+    def __call__(self, X: _Input) -> _Output: ...
+
+
+class _Predict(Protocol[_Input, _Output]):
+    def predict(self, X: _Input, /) -> _Output: ...
+
+
+class _Proba(Protocol[_Input, _Output]):
+    def predict_proba(self, X: _Input, /) -> _Output: ...
+
+
+class _LogProba(Protocol[_Input, _Output]):
+    def predict_log_proba(self, X: _Input, /) -> _Output: ...
+
+
+class _Decision(Protocol[_Input, _Output]):
+    def decision_function(self, X: _Input, /) -> _Output: ...
+
+
+class _BaseSearchCV(_Estimator, Generic[_Model]):
+    estimator: _Model
+    refit: bool
+    best_estimator_: _Model
+    best_params_: dict[str, Any]
+    best_index_: int
+    best_score_: float
+    n_splits_: int
+    refit_time_: float
+    cv_results_: dict[str, Any]
+
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
     _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
@@ -288,7 +342,7 @@ class _BaseSearchCV(_Estimator):
         self.best_score_ = results["mean_test_score"][best]
         return self
 
-    def _refitted(self):
+    def _refitted(self) -> _Model:
         if not self.refit:
             raise AttributeError("Prediction and scoring are unavailable with refit=False")
         if not hasattr(self, "best_estimator_"):
@@ -296,16 +350,17 @@ class _BaseSearchCV(_Estimator):
         return self.best_estimator_
 
     @property
-    def classes_(self):
+    def classes_(self: _Winner[_Classes[_Output]]) -> _Output:
         return self._refitted().classes_
 
+    # Like Pipeline, search delegates the input width instead of storing it.
     @property
-    def n_features_in_(self):
-        return self._refitted().n_features_in_
+    def n_features_in_(self) -> int:  # type: ignore[override]
+        return getattr(self._refitted(), "n_features_in_")
 
     @property
-    def feature_names_in_(self):
-        return self._refitted().feature_names_in_
+    def feature_names_in_(self) -> NDArray[np.object_]:
+        return getattr(self._refitted(), "feature_names_in_")
 
     def _response(self, name):
         # Before fit the template determines availability, but calls must
@@ -320,23 +375,23 @@ class _BaseSearchCV(_Estimator):
         return response
 
     @property
-    def predict(self):
+    def predict(self: _Winner[_Predict[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict")
 
     @property
-    def predict_proba(self):
+    def predict_proba(self: _Winner[_Proba[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict_proba")
 
     @property
-    def predict_log_proba(self):
+    def predict_log_proba(self: _Winner[_LogProba[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict_log_proba")
 
     @property
-    def decision_function(self):
+    def decision_function(self: _Winner[_Decision[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("decision_function")
 
-    def score(self, X, y=None):
-        return _with_target(self._refitted().score, X, y)
+    def score(self, X: _Rows, y: ArrayLike | None = None) -> float:
+        return _with_target(getattr(self._refitted(), "score"), X, y)
 
 
 def _parameter_space(space, *, distributions=False):
@@ -367,17 +422,18 @@ def _grid_candidates(space):
             yield dict(zip(keys, values))
 
 
-class GridSearchCV(_BaseSearchCV):
+class GridSearchCV(_BaseSearchCV[_Model]):
     """Exhaustive search over specified parameter values for an estimator."""
     _params = ("estimator", "param_grid", "cv", "refit")
 
-    def __init__(self, estimator, param_grid, *, cv=None, refit=True):
+    def __init__(self, estimator: _Model, param_grid: _Space, *, cv: Any = None, refit: bool = True):
         self.estimator = estimator
         self.param_grid = param_grid
         self.cv = cv
         self.refit = refit
 
-    def fit(self, X, y=None, *, groups=None, **fit_params):
+    def fit(self: _Grid, X: _Rows, y: ArrayLike | None = None, *,
+            groups: ArrayLike | None = None, **fit_params: Any) -> _Grid:
         """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
         return self._run_search(X, y, _grid_candidates(self.param_grid), groups, fit_params)
 
@@ -446,11 +502,13 @@ def _parameter_samples(space, n_iter, random_state):
         yield sample
 
 
-class RandomizedSearchCV(_BaseSearchCV):
+class RandomizedSearchCV(_BaseSearchCV[_Model]):
     """Sample finite grid positions once each, or draw with replacement if any value has ``rvs``."""
     _params = ("estimator", "param_distributions", "n_iter", "cv", "refit", "random_state")
 
-    def __init__(self, estimator, param_distributions, *, n_iter=10, cv=None, refit=True, random_state=None):
+    def __init__(self, estimator: _Model, param_distributions: _Space, *,
+                 n_iter: int | np.integer[Any] = 10, cv: Any = None, refit: bool = True,
+                 random_state: int | np.integer[Any] | np.random.RandomState | None = None):
         self.estimator = estimator
         self.param_distributions = param_distributions
         self.n_iter = n_iter
@@ -458,7 +516,8 @@ class RandomizedSearchCV(_BaseSearchCV):
         self.refit = refit
         self.random_state = random_state
 
-    def fit(self, X, y=None, *, groups=None, **fit_params):
+    def fit(self: _Random, X: _Rows, y: ArrayLike | None = None, *,
+            groups: ArrayLike | None = None, **fit_params: Any) -> _Random:
         """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
         candidates = _parameter_samples(self.param_distributions, _integer(self.n_iter, "n_iter", 1),
                                         self.random_state)
