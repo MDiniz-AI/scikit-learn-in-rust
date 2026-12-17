@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-a8136a9.json",
     "docs/reliability/runs/operations-4b44bc8.json",
     "docs/reliability/runs/operations-e246193.json",
     "docs/reliability/runs/operations-5d5d67c.json",
@@ -20,6 +21,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "a8136a907c1358f932828f9160bd1a6297510cea",
       "4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a",
       "e2461938dde54b1fafeee365f8c878329c47eb9f",
       "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310",
@@ -2704,7 +2706,8 @@
       "module": "model_selection",
       "name": "GridSearchCV",
       "tests": [
-        "benchmarks/tests/selection_reference.rs"
+        "benchmarks/tests/selection_reference.rs",
+        "tests/test_search_fit_params.py"
       ]
     },
     {
@@ -2723,7 +2726,8 @@
       "module": "model_selection",
       "name": "RandomizedSearchCV",
       "tests": [
-        "benchmarks/tests/calibration_reference.rs"
+        "benchmarks/tests/calibration_reference.rs",
+        "tests/test_search_fit_params.py"
       ]
     },
     {
