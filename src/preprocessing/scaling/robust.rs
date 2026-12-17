@@ -138,8 +138,13 @@ impl RobustOptions {
         if self.with_centering || self.with_scaling {
             for j in 0..width {
                 values.clear();
+                // Size the reusable buffer from the entries we will visit.
+                // A dense column just above a power of two need not double
+                // it, and a tall CSC column may have only two stored values.
+                let readings = column(j);
+                values.reserve(readings.size_hint().0);
                 let mut count = rows;
-                for v in column(j) {
+                for v in readings {
                     if v.is_nan() {
                         count -= 1;
                     } else {
