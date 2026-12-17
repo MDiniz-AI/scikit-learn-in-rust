@@ -37,10 +37,22 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
             repeat["source_sha256"] == hash
                 && repeat["builds"] == source["builds"]
                 && repeat["worker_sha256"] == workers[index]
-                && (study != Study::Impute || repeat["source_host"] == source["host"]),
+                && (study == Study::Weights || repeat["source_host"] == source["host"]),
             "expected A/A then B/B from this exact A/B report"
         );
         let replay = control["runs"].as_array().context("missing replay")?;
+        if study == Study::Query {
+            let slot = rows
+                .iter()
+                .find(|r| r["build"] == repeat["build"])
+                .context("missing slot")?;
+            ensure!(
+                source["runner_sha256"] == control["runner_sha256"]
+                    && source["runner_sources_sha256"] == control["runner_sources_sha256"]
+                    && slot["result"]["wrapper_sha256"] == replay[0]["result"]["wrapper_sha256"],
+                "different query driver or wrapper"
+            );
+        }
         ensure!(
             source["order_seed"] == control["order_seed"] && rows.len() == replay.len(),
             "different schedule"
@@ -60,6 +72,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
     let (columns, phases): (_, &[_]) = match study {
         Study::Weights => ("Task | Weights", &["operation"]),
         Study::Impute => ("Layout | Phase", &["fit", "transform"]),
+        Study::Query => ("Output | Columns", &["transform"]),
     };
     let mut cases = BTreeMap::<_, [Vec<f64>; 3]>::new();
     for (slot, report) in [source, &controls[0], &controls[1]].into_iter().enumerate() {
@@ -74,6 +87,10 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                         job["weights"].as_str().context("missing weights")?,
                     ),
                     Study::Impute => (job["layout"].as_str().context("missing layout")?, phase),
+                    Study::Query => (
+                        job["output"].as_str().context("missing output")?,
+                        if job["width"] == 32 { "32" } else { "512" },
+                    ),
                 };
                 let time = |i: usize| {
                     pair[i]["result"][phase]["median_ms"]

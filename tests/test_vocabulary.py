@@ -107,6 +107,68 @@ def test_finish_each_callback_iterator_before_the_next_document():
     assert saved.terms() == ["", "aa", "zz"]
 
 
+@pytest.mark.parametrize("name, options", [
+    ("CountVectorizer", {}),
+    ("CountVectorizer", dict(dtype=np.float64, binary=True)),
+    ("CountVectorizer", dict(dtype=np.uint8)),
+    ("TfidfVectorizer", {}),
+    ("TfidfVectorizer", dict(norm="l1", sublinear_tf=True)),
+    ("TfidfVectorizer", dict(use_idf=False, norm=None, binary=True)),
+])
+def test_dense_queries_keep_each_row_and_match_sparse_reductions(name, options):
+    train = ["red blue", "red red", "green", ""]
+    query = ["green red blue red", "", "unknown", "blue " * 257] * 128 + ["green blue"]
+    model = getattr(rust, name)(**options).fit(train)
+    expected = getattr(text, name)(**options).fit(train).transform(query)
+    dense = model.transform(query)
+    _check_matrix(dense, expected, False)
+    assert dense.flags.writeable and dense.flags.c_contiguous
+    assert model.transform(iter(query)).tobytes() == dense.tobytes()
+    exact = model.transform(tuple(query[:-1]))
+    assert exact.tobytes() == dense[:-1].tobytes()
+    sparse_rows = model.set_params(sparse_output=True).transform(query)
+    assert sparse_rows.toarray().tobytes() == dense.tobytes()
+    dense[0, :] = -1 if dense.dtype.kind != "u" else 255
+    assert_array_equal(dense[1], 0)
+
+
+def test_dense_shape_follows_the_stream_even_if_a_callback_changes_the_list():
+    docs = ["red", "blue"]
+
+    def tokens(doc):
+        if doc == "red":
+            docs.append("red blue")
+        return iter(doc.split())
+
+    model = rust.CountVectorizer(analyzer=tokens, vocabulary=["blue", "red"])
+    assert_array_equal(model.transform(docs), [[0, 1], [1, 0], [1, 1]])
+
+    class Once:
+        def __len__(self):
+            raise AssertionError("a custom input is not a size hint")
+
+        def __iter__(self):
+            yield "blue"
+
+    assert_array_equal(model.transform(Once()), [[1, 0]])
+
+
+def test_dense_unsmoothed_normalization_does_not_hide_a_later_input_error():
+    def tokens(doc):
+        if doc == "bad":
+            raise LookupError("later document")
+        return [doc]
+
+    model = rust.TfidfVectorizer(analyzer=tokens, smooth_idf=False, vocabulary=["blue", "red"])
+    with pytest.warns(RuntimeWarning):
+        model.fit(["blue"])
+    with pytest.raises(LookupError, match="later document"):
+        model.transform(["red"] * 512 + ["bad"])
+    with pytest.raises(ValueError, match="infinite"):
+        model.transform(["red"])
+    assert_array_equal(model.transform(["blue"]), [[1., 0.]])
+
+
 @pytest.mark.parametrize("compressed", [True, False])
 def test_declared_positions_before_fit_zero_rows_and_sparse_inverse(restore, compressed):
     names = {"ash": 2, "zinc": 0, "missing": 1}

@@ -220,8 +220,14 @@ class _Text(_DocumentAnalysis, _Transformer):
         dtype = self._settings(raw_documents, False)
         model = self._fitted() if self._weighted else self._columns()
         single = self._weighted and dtype == np.float32
+        # Only trust built-in container sizes as allocation hints. Iterators
+        # and custom collections need neither __len__ nor a second pass.
+        dense = None
+        if (not self.sparse_output and dtype in (np.int64, np.float64)
+                and type(raw_documents) in (list, tuple)):
+            dense = len(raw_documents), dtype == np.int64
         encoded = model.transform(self._stream(raw_documents), bool(self.binary),
-                                  bool(single or self.sparse_output), single)
+                                  bool(single or self.sparse_output), single, dense)
         if single:
             return _single_output(encoded, model.weighting(), getattr(self, "idf_", None),
                                   self.sparse_output)
