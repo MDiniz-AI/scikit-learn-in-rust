@@ -171,18 +171,23 @@ Dropping just the scoring round would change this one coverage decision.
 
 ## Reproduce
 
-From the root with an active Python 3.12 virtual environment:
+Run the published check first. The final two commands are optional:
+generate the 40 simulations again, then check your report.
 
 ```sh
-python -m pip install -r benchmarks/requirements.txt mapie==1.6.0 maturin==1.16.0
-mkdir -p target
-python benchmarks/studies/intervals.py --output target/interval-repeat.json
-maturin develop --release --locked
-RAYON_NUM_THREADS=1 python benchmarks/studies/check_intervals.py target/interval-repeat.json
+cargo xtask intervals
+cargo xtask intervals --output target/interval-repeat.json
+cargo xtask intervals --check target/interval-repeat.json
 ```
 
-Use a new output path, or check `docs/research/intervals-bb8fd29b.json`
-directly with the final command. Each seed's PCG64 stream draws the
+Choose a new output path. Cargo uses `uv` to prepare the pinned Python
+3.12 reference packages and installs MAPIE 1.6.0 separately for this
+study. Checks build and verify the local Rust extension. The first run
+needs package access; the stream recordings are already in the repository.
+Compare the pooled counts with the mean across simulations, then look for
+the one weather forecast where the rounding rule matters.
+
+Each seed's PCG64 stream draws the
 features, noise and shift innovations in order. All 40 input hashes and
 the original method summaries matched the historical run. The checker
 fits MAPIE internally, rebuilds each split independently with Rust Ridge

@@ -11,8 +11,10 @@ use std::{
     process::Command,
 };
 
+mod intervals;
 mod masked;
 mod rotations;
+pub use intervals::intervals;
 pub use masked::masked_nmf;
 pub use rotations::rotations;
 
