@@ -684,6 +684,8 @@ the reading passed the maximum. `Streaming.clipping_loses_distance`
 exact arithmetic. A constant column instead uses a divisor of one.
 Run `cargo test --locked --test preprocess clipping` to check both
 [the dense and sparse examples](../tests/preprocess.rs).
+When timing the inverse, prepare the scores separately. Even identical
+numbers can be [stored in a different order](../BENCHMARKS.md#does-clipping-save-a-pass).
 
 In Python, `MinMaxScaler((-1, 1), clip=True)` gives the second row.
 Clipping uses the current bounds. The multiplier and offset change only

@@ -4,7 +4,7 @@
 |---|---|
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
-| Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
+| Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Scaler layouts](#does-clipping-save-a-pass) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
 | What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
 
 ## Native Rust vs Python scikit-learn
@@ -329,6 +329,85 @@ Shorter and longer runs show the ratio alone. These percentiles describe
 one machine and workload. Check the win counts too: if the first worker
 always takes twice as long, every block has ratios 2 and 0.5. Their
 midpoint is 1.25 even though **neither build wins more often**.
+
+### Does clipping save a pass?
+
+Yes, but saving a pass can still cost time. Fit `MinMaxScaler` on 10 and
+14. For a reading of 16 the ordinary score is 1.5. The older build wrote
+1.5 and a second pass replaced it with 1. The newer build can write 1
+directly. In the [hosted experiment](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50033382126)
+it won **all 44 column-major clipping pairs**. For packed rows the answer
+depended on the machine.
+
+Each cell gives two median **baseline/current** time ratios, first
+10 rounds (seed 497), then 12 (seed 167). Above one favors current.
+Read across one row before comparing operations.
+
+| Layout | Operation | Linux EPYC | macOS virtual M1 | Local M5 Pro |
+|---|---|---:|---:|---:|
+| Rows | Fit | 1.0089 / 1.0054 | 1.0032 / 0.9760 | 1.0024 / 1.0014 |
+| Rows | Transform | 1.4324 / 1.4672 | 1.3893 / 1.2489 | 1.4962 / 1.5079 |
+| Rows | Transform and clip | **1.0908 / 1.0875** | **1.0833 / 0.9643** | **0.7290 / 0.7386** |
+| Rows | Inverse | 1.4011 / 1.3798 | 1.2649 / 1.4132 | 1.4482 / 1.5202 |
+| Columns | Fit | 1.9773 / 2.0003 | 4.5077 / 4.4268 | 5.1698 / 5.4115 |
+| Columns | Transform | 1.8038 / 1.8054 | 2.4247 / 2.6205 | 12.0860 / 13.0665 |
+| Columns | Transform and clip | 1.9310 / 1.9071 | 3.2745 / 2.8400 | 9.9886 / 10.4922 |
+| Columns | Inverse | 2.0066 / 1.9738 | 2.6385 / 2.6427 | 12.7439 / 11.6904 |
+
+- **Row clipping:** Linux won 21/22 pairs with [block ranges](#comparing-two-native-builds)
+  [1.0862, 1.1126] and [1.0740, 1.1084]. The M1 split 11/22; both
+  ranges crossed one. In its first run, launching the old build first
+  or second gave ratios of 1.1913 and 0.8482. The local M5 lost 22/22,
+  adding 0.548 and 0.520 ms per batch. [Track the regression](https://github.com/dmoliveira/scikit-learn-in-rust/issues/502).
+- **Row fit:** no consistent gain. In the second M1 recording the new
+  fit won only 3/12, adding 16.5 µs per batch, ratio 0.9760 [0.8583, 0.9943].
+- **Columns:** all four operations won every hosted pair. The comparison
+  includes both the changed affine arithmetic and the new memory traversal.
+
+Raw trials, Rust 1.100.1 on 17 December 2026:
+Linux [497](docs/profiles/extrema-linux-497.json) / [167](docs/profiles/extrema-linux-167.json) ·
+virtual M1 [497](docs/profiles/extrema-macos-497.json) / [167](docs/profiles/extrema-macos-167.json) ·
+local M5 [497](docs/profiles/extrema-m5-497.json) / [167](docs/profiles/extrema-m5-167.json).
+
+**Why separate the layouts?** With 65,537 rows, moving one column to
+the right advances one `f64` in row-major storage and 65,537 in
+column-major storage. The new implementation walks packed columns and
+keeps that order in its output. Timing each inverse on its own forward
+output would give the two builds different strides. The
+[Rust worker](benchmarks/examples/extrema.rs) instead builds the scores
+independently in each order. Both inverses get **1.5** in the example,
+not the [clipped score](docs/fitted-state.md#can-the-inverse-recover-a-clipped-reading).
+
+The 32,771 training rows and 65,537 probes each have 33 features. One
+column is constant, another starts at 10¹⁵. Training uses even ticks
+and probes use odd ticks in units of 1/2,048 of the divisor.
+[`extrema_disjoint_ticks`](proofs/Streaming.lean) proves the two grids
+are disjoint in exact arithmetic. At 10¹⁵ the tick is 0.125, exactly
+one binary64 step. Of 2,162,721 probes across all columns, 540,681 fall
+below zero and 540,680 exceed one on the score scale.
+
+**Reproduce.** Replay archived samples offline, or choose a new directory
+to measure the two historical revisions on your machine. The latter needs
+both commits in local Git history and the locked crates cached.
+
+```sh
+cargo xtask profile-extrema --check
+cargo xtask profile-extrema target/layouts
+cargo xtask profile-summary target/layouts/extrema-497.json
+```
+
+The [driver](tools/src/profile_summary/extrema/run.rs) exports
+[`7947be42`](https://github.com/dmoliveira/scikit-learn-in-rust/commit/7947be428c621926291adf25a0a84bc769539bfe)
+and [`c1db66d7`](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c1db66d764d7c43c3a1217ee80d71d83ed93a7cd)
+into isolated build directories, supplies the same example and freezes
+both executables. Each run uses one Rayon thread. Per machine, 352
+fresh processes each run a memory pass and time seven calls (2,464
+total). The [replay](tools/src/profile_summary/extrema.rs) checks launch
+order, fingerprints, strides and [integer-derived answers](tools/src/profile_summary/extrema/grid.rs)
+before calculating ratios. On Linux at seed 497, row clipping started
+at 27.836 → 27.840 MiB and peaked at 44.406 → 44.410 MiB. Both added
+16.570 MiB: the second pass reused the output. Sampling every 0.5 ms
+can miss brief peaks. [Run on Linux and macOS](.github/workflows/extrema.yml).
 
 ### Does copying a fitted model need a file format?
 
