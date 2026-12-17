@@ -333,3 +333,35 @@ and [the measured change](https://github.com/dmoliveira/scikit-learn-in-rust/tre
 The [workflow](../../.github/workflows/impute-mean.yml) freezes both
 workers with the same runner sources. The earlier four-layout worker
 cannot supply the two extra cases.
+
+### Is a small change larger than the controls?
+
+The original row-major fit lost both macOS schedules by median time.
+Could the same binary also lose to itself? In the
+[repeat workflow](../../.github/workflows/impute-controls.yml), each of two
+fresh macOS runners builds A and B independently. After the two A/B runs,
+replay each launch log twice. Start a new process for every slot, first
+using only A, then only B. Reverse the order of these controls at seed 457.
+
+For seed 460, with `target/ab-460.json` measured using `target/original`
+and `target/selected`:
+
+```sh
+cargo xtask impute-repeat target/ab-460.json target/original target/aa-460.json
+cargo xtask impute-repeat target/ab-460.json target/selected target/bb-460.json
+cargo xtask impute-repeat --check target/ab-460.json target/aa-460.json target/bb-460.json
+cargo xtask profile-summary target/ab-460.json target/aa-460.json target/bb-460.json
+```
+
+The command checks the measured executable digest and the launch order
+of the archived six layouts, including the shuffle within each round.
+It requires the original runner, input, statistic and output hashes.
+Each control records the SHA-256 of its exact source report. The two
+slots refer to positions in the schedule; only A/B compares builds.
+
+**Decision before measuring:** for the row-major fit, take the upper
+endpoint of the A/B range. It must be strictly below one **and** below
+the lower endpoints of both control ranges, using the unrounded values.
+Require that result on both schedules on both runners before changing
+the solver. Check the [rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/472#issuecomment-7798555896)
+separately from the other layouts, transform timings and memory.

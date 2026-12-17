@@ -101,6 +101,8 @@ The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](doc
 Making the same addition available for inlining [won 130 of 132 CSR fit pairs](docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings)
 at three storage densities. Check the slower macOS dense control and the
 separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
+To see how often one executable can beat itself, use `cargo xtask impute-repeat`
+to [replay the six layouts in the same launch order](docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
 
 Run `cargo xtask dbscan-summary` to reconstruct
 [three encodings of one signed radius graph](docs/research/dbscan.md).
