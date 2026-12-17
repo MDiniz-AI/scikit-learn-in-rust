@@ -160,6 +160,7 @@ changes its term count, **not** its document frequency.
 | Default smoothed IDF | `[2, 1 + ln(3/2)]` |
 | `smooth_idf=False` | `[2, 1 + ln(2)]` |
 | `sublinear_tf=True` | `[1 + ln(2), 1 + ln(3/2)]` |
+| `binary=True` with or without log TF | `[1, 1 + ln(3/2)]` |
 | `use_idf=False` | `[2, 1]` |
 
 Use `norm=None` to see those numbers. With `norm="l1"` the last row
@@ -176,6 +177,47 @@ With IDF on and smoothing off its weight is **+∞**. If a query activates it,
 unnormalized dense output, SciPy CSR and Rust `sparse_parts` can carry
 the infinity. Normalization returns an error, as does `transform_sparse`
 when the result would violate Rust's finite `CsrMatrix` contract.
+
+### Can counting a word once change the winner?
+
+Train on `goal` for class 7 with weight two, and `rose rose` for class
+41 with weight one. Ask about **goal rose rose**. Which class wins if
+the second `rose` counts only during training? What if it never counts?
+
+```python
+from sklearn.base import clone
+from sklearn_rust import CountVectorizer, MultinomialNB, Pipeline
+
+docs, y = ["goal", "rose rose"], [7, 41]
+query = ["goal rose rose"]
+pipe = Pipeline([("words", CountVectorizer(sparse_output=True)),
+                 ("nb", MultinomialNB())])
+pipe.fit(docs, y, nb__sample_weight=[2, 1])
+print(pipe.predict_proba(query)[0, 0])       # 2/5
+pipe.set_params(words__binary=True)
+print(pipe.predict_proba(query)[0, 0])       # 2/3
+refit = clone(pipe).fit(docs, y, nb__sample_weight=[2, 1])
+print(refit.predict_proba(query)[0, 0])      # 27/43
+```
+
+The columns stay `[goal, rose]`. The first fit gives weighted word counts
+`[2, 0]` and `[0, 2]`. With one pseudocount per word the two classes
+assign probabilities `[3/4, 1/4]` and `[1/4, 3/4]`. For the original
+query `[1, 2]` the odds for 7 are `2 × 3 × (1/3)² = 2/3`, so **41**
+wins. Switch just the query to `[1, 1]` and the word likelihoods cancel.
+The prior gives **7** probability `2/3`.
+
+Refitting on presence changes the second class's counts to `[0, 1]`.
+Now the odds are `2 × (3/4 × 1/4) / (1/3 × 2/3) = 27/16`, giving
+**7** probability `27/43`. [Check the three predictions and the reload](../tests/test_word_presence.py).
+
+`CountVectorizer` and `TfidfVectorizer` read `binary` on each transform.
+It replaces positive counts with one **before** any log TF, IDF or
+normalization. The fitted IDF stays the same. In Rust, call
+`transform_sparse_with(&docs, true)` on either vectorizer.
+`TfidfTransformer` accepts numeric counts directly.
+For the scikit-learn comparison, use its `CountVectorizer()` without
+`sparse_output`: it already returns sparse counts.
 
 ### What crosses the process boundary?
 
