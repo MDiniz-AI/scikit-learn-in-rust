@@ -84,8 +84,12 @@ jobs:
       - name: Check the six saved reports and summarize by seed
         working-directory: target/controller
         run: |
-          cargo xtask profile-summary ../ab-154.json ../aa-154.json ../bb-154.json \
-            ../ab-420.json ../aa-420.json ../bb-420.json >> "$GITHUB_STEP_SUMMARY"
+          {
+            cargo xtask weight-repeat --check ../ab-154.json ../aa-154.json ../bb-154.json
+            cargo xtask weight-repeat --check ../ab-420.json ../aa-420.json ../bb-420.json
+            cargo xtask profile-summary ../ab-154.json ../aa-154.json ../bb-154.json \
+              ../ab-420.json ../aa-420.json ../bb-420.json
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: weight-controls-${{ matrix.replica }}-${{ env.CONTROLLER }}

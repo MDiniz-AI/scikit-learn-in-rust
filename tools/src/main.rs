@@ -46,6 +46,7 @@ Usage: cargo xtask <command>
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
   weight-repeat PAIRS WORKER OUT    Repeat a matched weight schedule with one frozen executable
+  weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows

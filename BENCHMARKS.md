@@ -1374,6 +1374,16 @@ pass with a constant step won 88/88 pairs. See the per-host intervals,
 increased RSS and the slower Linux deviance control. Replay a report with
 `cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json`.
 
+In a later deviance comparison, **unchanged** SGD lost 22/22 Linux
+pairs with repeating weights. Did that repeat? [Inspect the identical-worker
+controls](docs/sample-weights.md#does-launch-order-change-the-result).
+Compare one pair of builds with two replays of its exact launch schedule:
+
+```sh
+cargo xtask weight-repeat --check docs/profiles/weights-control-2-ab-154.json \
+  docs/profiles/weights-control-2-aa-154.json docs/profiles/weights-control-2-bb-154.json
+```
+
 [`kernel_projection`](docs/sample-weights.md#predicting-after-a-zero-fit)
 measures held-out prediction after a scalar-zero fit and after editing
 one or all coefficient rows. All three cases check the exact product.

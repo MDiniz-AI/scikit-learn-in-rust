@@ -12,6 +12,8 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod check;
+
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -112,9 +114,13 @@ pub(super) fn identity(report: &Value) -> Result<String> {
 }
 
 pub fn weight_repeat(args: &[&str]) -> Result<()> {
+    if let ["--check", pairs, aa, bb] = args {
+        return check::show(pairs, aa, bb);
+    }
     let [input, worker, output] = args else {
-        anyhow::bail!("usage: cargo xtask weight-repeat PAIRS WORKER OUT");
+        anyhow::bail!("usage: cargo xtask weight-repeat PAIRS WORKER OUT | --check PAIRS AA BB");
     };
+    ensure!(*input != "--check", "expected --check PAIRS AA BB");
     ensure!(!Path::new(output).try_exists()?, "choose a new report file");
     let bytes = fs::read(input)?;
     let mut report: Value = serde_json::from_slice(&bytes)?;

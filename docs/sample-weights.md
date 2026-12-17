@@ -738,6 +738,12 @@ cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json
 
 ### Does launch order change the result?
 
+**The original 22 consecutive losses did not repeat.** With the same
+Linux executables and repeating weights, the candidate won 17 of 44
+SGD pairs in two new runner allocations. All four descriptive ranges
+included one. Even two copies of the same program sometimes gave a
+range entirely on one side of one.
+
 Suppose the first process always takes **2 ms** and the second **1 ms**.
 Run A before B, then B before A. Each wins once. The two A/B time ratios
 are 2 and ½, with median **1.25**. First / second stays at **2** in both
@@ -745,13 +751,100 @@ rounds. A balanced schedule alone cannot rule out a launch effect.
 
 `cargo xtask profile-summary` reports both ratios when a seeded schedule
 reverses the two slots in every block. For the original Linux repeating
-SGD measurements above, first / second was 1.0006 and 0.9988. To check
-repeatability directly, keep the two frozen `sample_weight` executables
+SGD measurements above, first / second was 1.0006 and 0.9988.
+
+#### Repeating-weight SGD · two million rows, one thread
+
+The [two repeats](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49957581492)
+rebuilt [A](https://github.com/dmoliveira/scikit-learn-in-rust/commit/1a1d2f1df06ce9b6293fa49b09d348f3ea1b31cf)
+and [B](https://github.com/dmoliveira/scikit-learn-in-rust/commit/20111911e33a9ce3ed655ef27001983d796c54d3)
+from scratch on each runner. **Both runners reproduced both original
+worker hashes.** They repeated the A/B comparison, then ran each
+executable alone in both schedule slots. Links go to the raw reports.
+
+| Runner · seed | Median ms A → B | B faster | A/B [block range] | First / second in A/B | A/A | B/B |
+|---|---:|---:|---:|---:|---:|---:|
+| [1 · 154](profiles/weights-control-1-ab-154.json) | 34.2696 → 34.4628 | 5/10 | 1.0003 [0.9870, 1.0181] | 1.0132 | [0.9986](profiles/weights-control-1-aa-154.json) | [0.9891](profiles/weights-control-1-bb-154.json) |
+| [1 · 420](profiles/weights-control-1-ab-420.json) | 34.6456 → 34.8629 | 4/12 | 0.9935 [0.9796, 1.0182] | 1.0096 | [1.0086](profiles/weights-control-1-aa-420.json) | [0.9999](profiles/weights-control-1-bb-420.json) |
+| [2 · 154](profiles/weights-control-2-ab-154.json) | 33.6626 → 33.5074 | 4/10 | 0.9985 [0.9973, 1.0063] | 0.9998 | [0.9960](profiles/weights-control-2-aa-154.json) | [1.0052](profiles/weights-control-2-bb-154.json) |
+| [2 · 420](profiles/weights-control-2-ab-420.json) | 33.5669 → 33.7747 | 4/12 | 0.9972 [0.9928, 1.0054] | 0.9968 | [1.0034](profiles/weights-control-2-aa-420.json) | [0.9986](profiles/weights-control-2-bb-420.json) |
+
+Divide the two worker times **within a round**, then take the median.
+For runner 2 at seed 154, B has a lower median time yet loses six
+pairs. Its A/A control gives `0.9960 [0.9929, 0.9985]` even though
+the executable never changes. Each worker time is the median of seven
+calls. The ranges use all 3,125 or 46,656 resamples of consecutive
+reversed-order blocks. They describe variation within a schedule.
+Neither a stable first-worker penalty nor a repeatable SGD slowdown
+explains all the observations. Keep the ordered SGD path.
+
+**Other cases · B faster out of 44 A/B pairs per column.** Last-only
+SGD switched from 22/22 wins to 13/44. The packed deviance path still
+won 81/88, with a smaller advantage on repeating weights. Its first
+repeating-weight range included one: `1.0313 [0.9973, 1.0582]`.
+
+| Runner · seed | Summary last | Summary repeating | SGD last | Deviance last | Deviance repeating |
+|---|---:|---:|---:|---:|---:|
+| 1 · 154 | 6/10 | 5/10 | 2/10 | 10/10 | 7/10 |
+| 1 · 420 | 5/12 | 5/12 | 6/12 | 11/12 | 10/12 |
+| 2 · 154 | 4/10 | 6/10 | 1/10 | 10/10 | 9/10 |
+| 2 · 420 | 6/12 | 6/12 | 4/12 | 12/12 | 12/12 |
+
+**Repeating-weight SGD · separate memory pass, MiB.** These are
+medians of starts, peaks and each process's growth, respectively.
+
+| Runner · seed | Starting RSS A → B | Peak RSS A → B | Growth A → B |
+|---|---:|---:|---:|
+| 1 · 154 | 48.895 → 48.902 | 49.131 → 48.996 | 0.258 → 0.104 |
+| 1 · 420 | 48.871 → 48.902 | 49.133 → 49.014 | 0.262 → 0.074 |
+| 2 · 154 | 48.844 → 48.881 | 49.105 → 49.002 | 0.262 → 0.135 |
+| 2 · 420 | 48.887 → 48.908 | 49.119 → 49.012 | 0.258 → 0.104 |
+
+<details>
+<summary>What changed inside the executables?</summary>
+
+The [workflow](../.github/workflows/weight-controls.yml) checked the
+optimizer, weight validation, fixture and timing sources before building
+with rustc 1.100.1 for x86-64 Linux. Across the 12 reports, 1,584 fresh
+workers and 11,088 timed calls, the same six result hashes matched the
+original study. Each report records the full worker hashes.
+
+In the archived ELF files, the 13,822-byte `Solver::train` instance
+for `SGDRegressor` moved from `0x103510` to `0xda200`. That changes
+its offset modulo 64 from 16 to 0. To compare the bodies, decode x86-64
+instructions from the symbol start and zero only RIP-relative memory
+displacements and relative calls or jumps outside the function.
+The raw SHA-256 prefixes differ (`761829d8e0e9` vs `198b0b0a6437`);
+after masking 131 fields both give `55b53519c45e`. This shows a
+layout difference. Masking hides the referenced addresses and cannot
+establish a timing cause.
+
+| Runner | Artifact ID | ZIP SHA-256 |
+|---|---:|---|
+| 1 | 17072787193 | `9af4399a74771a95efb7cc89ce0f6cd3a053c29ce2a694347261c0f5ffd2e7b7` |
+| 2 | 17073585702 | `58dbe6bddb7e838033025dcf902f68e25fe0c00f9f702d9abf81fb805f51a94b` |
+
+</details>
+
+#### Check a schedule or run it again
+
+Check the archived trio without downloading executables. This also
+checks that the source bytes, worker identities, shuffled case order
+and numerical results match. Use `profile-summary` for the full timing,
+launch order and memory tables.
+
+```sh
+cargo xtask weight-repeat --check docs/profiles/weights-control-2-ab-154.json \
+  docs/profiles/weights-control-2-aa-154.json docs/profiles/weights-control-2-bb-154.json
+```
+
+To run new controls, keep the two frozen `sample_weight` executables
 and a nonzero, one-thread, seeded report from the same comparison:
 
 ```sh
 cargo xtask weight-repeat target/ab-154.json target/original target/aa-154.json
 cargo xtask weight-repeat target/ab-154.json target/selected target/bb-154.json
+cargo xtask weight-repeat --check target/ab-154.json target/aa-154.json target/bb-154.json
 cargo xtask profile-summary target/ab-154.json target/aa-154.json target/bb-154.json
 ```
 
