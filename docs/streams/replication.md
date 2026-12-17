@@ -344,11 +344,13 @@ arrived. Check its count and SHA-256 in the summary's `pair_log`. A
 checksum alone cannot detect a mistake made while generating the file.
 The [independent checker](../../benchmarks/check_replication.py) uses
 only Python 3.12 and NumPy 2.3.5. It reads the raw recordings and a
-fresh Rust calendar, indexes both ends of each question within a
-continuous run and updates both regressions from zero using scalar
-arithmetic. It checks
-even the warm-up answers. It keeps the fitted weights across source gaps
-but resets the change feature and the exponentially weighted mean.
+fresh Rust calendar. It counts attempted polls by scheduled date,
+including failed requests, and checks for skipped slots and repeated
+readings at file boundaries. It indexes each target within the same
+continuous run as its question. The checker starts both regressions at
+zero and updates them using scalar arithmetic, checking even the warm-up
+answers. It keeps the fitted weights across source gaps but resets the
+change feature and the exponentially weighted mean.
 
 Try it on the short December 16 pilot after running the
 [replay commands](#reproduce-offline) above:
