@@ -9,12 +9,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
-- [Restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
-  after 17 of 40 fits. Check every score, interrupt a write and compare
-  the work saved with the time spent on checkpoints.
 - Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md).
   Compare subgroup coverage and the cost of delayed answers with a
   rolling window, then replay the endpoints and scores with Rust.
+- [Restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
+  after 17 of 40 fits. Check every score, interrupt a write and compare
+  the work saved with the time spent on checkpoints.
 
 ## 0.7.0 — 2026-12-17
 
