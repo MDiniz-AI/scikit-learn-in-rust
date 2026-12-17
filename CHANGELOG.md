@@ -16,11 +16,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Inspect [fitted column slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lineage.md)
+  in Rust and Python. Restore original column order or request a mask of
+  unrecoverable values. Rust `Rows::fit_resample` keeps validation rows
+  out of training selections.
 - Replay matched benchmarks offline with `cargo xtask curve-summary`.
   See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
   and use `--rss` to compare memory by phase.
   Compare [two Linux and macOS runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md)
   and trace why a forest can agree on every training leaf yet change 22 test predictions.
+- Follow a held-out house with `cargo xtask forest-replay 1081`. Rust
+  [checks both archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md#replay-the-trees)
+  and explains the tied cuts and their effect on the prediction.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.

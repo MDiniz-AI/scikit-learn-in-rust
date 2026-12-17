@@ -41,6 +41,7 @@ Usage: cargo xtask <command>
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
+  forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
@@ -208,7 +209,8 @@ fn main() -> Result<()> {
         | ["dataset" | "streams", ..]
         | ["reference"]
         | ["reference", _]
-        | ["profile-neighbors"] => paired(&args),
+        | ["profile-neighbors" | "forest-replay"]
+        | ["forest-replay", _] => paired(&args),
         ["benchmark", "all", flags @ ..] => paired(flags),
         ["benchmark", mode, ..] if !mode.starts_with('-') || matches!(*mode, "--help" | "-h") => {
             paired(&args[1..])
