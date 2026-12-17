@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       packed:
-        description: Measure packed row clipping instead of the original layout change
+        description: Measure the packed row follow-up for the selected scaler
         type: boolean
         default: false
       robust:
-        description: Compare RobustScaler ranks instead of either MinMaxScaler study
+        description: Measure RobustScaler instead of MinMaxScaler
         type: boolean
         default: false
   pull_request:
@@ -24,7 +24,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.body, '[profile-extrema]') ||
       contains(github.event.pull_request.body, '[profile-packed]') ||
-      contains(github.event.pull_request.body, '[profile-robust]')
+      contains(github.event.pull_request.body, '[profile-robust]') ||
+      contains(github.event.pull_request.body, '[profile-robust-packed]')
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +37,8 @@ jobs:
       CARGO_INCREMENTAL: 0
       RAYON_NUM_THREADS: 1
       STUDY: >-
-        ${{ (inputs.robust || contains(github.event.pull_request.body, '[profile-robust]')) && 'robust' ||
+        ${{ ((inputs.robust && inputs.packed) || contains(github.event.pull_request.body, '[profile-robust-packed]')) && 'robust-packed' ||
+            (inputs.robust || contains(github.event.pull_request.body, '[profile-robust]')) && 'robust' ||
             (inputs.packed || contains(github.event.pull_request.body, '[profile-packed]')) && 'packed' || 'layouts' }}
     steps:
       - uses: actions/checkout@v7
@@ -64,6 +66,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: true
         run: cargo xtask profile-robust target/layouts >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare two RobustScaler query passes with one packed row pass
+        if: env.STUDY == 'robust-packed'
+        env:
+          CARGO_NET_OFFLINE: true
+        run: cargo xtask profile-robust --packed target/layouts >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: extrema-${{ env.STUDY }}-${{ matrix.runner }}-${{ github.event.pull_request.head.sha || github.sha }}
