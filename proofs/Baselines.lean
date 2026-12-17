@@ -150,6 +150,28 @@ theorem gini_gain_nonneg (a b : Int) (bins : List (Int × Int)) :
     simp only [List.map_cons, List.sum_cons]
     exact Int.add_nonneg (split_gain_nonneg _ _ _ _) ih
 
+private theorem reversed_mass (ws : List Int) :
+    (ws.map (fun w => -w)).sum = -ws.sum := by
+  induction ws with
+  | nil => simp
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, ih]; omega
+
+-- For a bootstrap draw u/d and positive total mass, a prefix passes the
+-- draw when u * total < d * prefix. Reversing all signs flips the
+-- denominator inequality and leaves every boundary (including ties) intact.
+theorem bootstrap_prefix (ws : List Int) (k : Nat) (u d : Int) :
+    let neg := ws.map (fun w => -w)
+    u * ws.sum < d * (ws.take k).sum ↔ u * neg.sum > d * (neg.take k).sum := by
+  have take_neg : (ws.map (fun w => -w)).take k = (ws.take k).map (fun w => -w) := by
+    induction ws generalizing k with
+    | nil => simp
+    | cons w ws ih =>
+      cases k with
+      | zero => rfl
+      | succ k => exact congrArg (List.cons (-w)) (ih k)
+  simp only [take_neg, reversed_mass, Int.mul_neg]
+  omega
+
 -- Adding a tree increases n·Σe² − (Σe)² by the sum of squared
 -- differences between its error and those of the earlier trees.
 private theorem disagreement (x : Int) (es : List Int) :
@@ -198,6 +220,20 @@ theorem histogram_newton_bound (g h penalty p q : Int) :
     -(g*g)*q*q ≤ (h+penalty)*(2*g*p*q + (h+penalty)*p*p) := by
   have := square_nonneg (g*q + (h+penalty)*p)
   grind
+
+-- For negative regularized curvature the quadratic instead decreases
+-- without bound along one ray, regardless of its linear term.
+theorem signed_leaf_ray (g h penalty t : Int) (hd : h + penalty < 0) (ht : 0 ≤ t) :
+    let v := if 0 ≤ g then -t else t
+    2*g*v + (h+penalty)*v*v ≤ -(t*t) := by
+  have bound := Int.mul_nonpos_of_nonpos_of_nonneg
+    (show h + penalty + 1 ≤ 0 by omega) (square_nonneg t)
+  dsimp only
+  split
+  · have := Int.mul_nonneg (show 0 ≤ g by omega) ht
+    grind
+  · have := Int.mul_nonpos_of_nonpos_of_nonneg (show g ≤ 0 by omega) ht
+    grind
 
 -- For positive regularized child Hessians a,b the parent denominator
 -- is a+b-λ, not a+b. Clearing all three denominators in the split gain

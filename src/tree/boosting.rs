@@ -278,7 +278,13 @@ fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: 
 }
 
 fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Result<BoostedTrees> {
-    split::validate(x, y, w, options.tree)?;
+    split::validate(
+        x,
+        y,
+        w,
+        options.tree,
+        crate::sample_weight::Rules::FINITE_MASS,
+    )?;
     let BoostingOptions {
         n_estimators,
         learning_rate: rate,
