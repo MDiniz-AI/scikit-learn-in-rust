@@ -12,6 +12,7 @@ mod impute;
 mod linear_svm;
 mod mlp;
 mod ridge;
+mod ridge_slopes;
 mod search;
 pub(super) use forest::ForestReplay;
 
@@ -233,6 +234,7 @@ pub(super) fn load(
             "missing run or invalid provenance: {path}"
         );
         ridge::verify(&report.records)?;
+        ridge_slopes::verify(&report).with_context(|| path.clone())?;
         impute::verify(&report.records).with_context(|| path.clone())?;
         documents::verify(&report).with_context(|| path.clone())?;
         bayes::verify(&report).with_context(|| path.clone())?;

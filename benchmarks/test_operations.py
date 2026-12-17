@@ -10,12 +10,49 @@ from ridge_crossfit import exact_features, exact_line, fixture, responses
 import bayes_counts
 import linear_margins
 import mlp_restart
+import ridge_slopes
 import search_weights
 import sparse_readings
 import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_refitted_labels_hide_a_different_penalty(self):
+        (_, ordinary), (_, tied), _ = ridge_slopes.cases()
+        (train, test), = tied["options"]["cv"]
+        for alpha in (1, 2):
+            slopes, labels = ridge_slopes.exact(tied, train, test, alpha)
+            self.assertEqual(slopes, [Fraction(v, 7 + alpha) for v in (1, 1, -3)])
+            self.assertEqual(labels, [3, 97])
+            slopes, labels = ridge_slopes.exact(tied, range(7), test, alpha)
+            self.assertEqual(slopes, [Fraction(v, 9 + alpha) for v in (3, 1, -5)])
+            self.assertEqual(labels, [3, 97])
+        # With the +1 label flipped, both accuracies fall to 1/2. The
+        # first penalty still wins, including when we change its order.
+        ordinary["y"][5] = 41
+        ordinary["options"]["alphas"].reverse()
+        names, values = ridge_slopes.responses(API(), ordinary, 1e-14)
+        result = dict(zip(names, values, strict=True))
+        for layout in ordinary["layouts"]:
+            self.assertEqual(result[f"{layout} · Selected α"], 2)
+            self.assertEqual(result[f"{layout} · Best score"], .5)
+
+    def test_rejecting_a_reading_after_splitting_does_not_count(self):
+        _, (_, valid), (_, bad) = ridge_slopes.cases()
+        name = "RidgeClassifierCV"
+        self.assertIn("NaN", rejection(API(), name, bad))
+        self.assertIsNone(rejection(API(), name, dict(bad, x=valid["x"])))
+
+        def late_error(name, **options):
+            class Late:
+                def fit(self, *args, **kwargs):
+                    next(options["cv"])
+                    raise ValueError("input contains NaN")
+            return Late()
+
+        with self.assertRaisesRegex(AssertionError, "consumed"):
+            rejection(late_error, name, bad)
+
     def test_repeated_coordinates_reach_both_searches_before_any_reduction(self):
         for name, case, data, _, tol, _ in search_weights.cases():
             if case != "difficult":

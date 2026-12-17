@@ -28,6 +28,7 @@ import empty_documents
 import linear_margins
 import mlp_restart
 import ridge_crossfit
+import ridge_slopes
 import ridge_weights
 import search_weights
 import sparse_readings
@@ -73,6 +74,7 @@ def sparse_response(model, query, *learned):
 
 INVALID = {
     "RidgeClassifier": ("fit", "two weights for six rows"),
+    "RidgeClassifierCV": ("fit", "a missing reading before consuming the split"),
     "SimpleImputer": ("transform", "one column after fitting two"),
     "MissingIndicator": ("transform", "a new gap in a previously complete column"),
     "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
@@ -127,10 +129,16 @@ def invalid_call(api, name, data):
 
 
 def rejection(api, name, data):
+    if data.get("one_shot"):
+        folds = data["options"]["cv"]
+        iterator = iter(folds)
+        data = dict(data, options=dict(data["options"], cv=iterator))
     call = invalid_call(api, name, data)
     try:
         call()
     except ValueError as exc:
+        if data.get("one_shot") and list(iterator) != folds:
+            raise AssertionError("fit consumed the validation split before rejecting the input") from exc
         return f"{type(exc).__name__}: {exc}"
     return None
 
@@ -200,6 +208,7 @@ def responses(api, name, data):
 
 MODULES = {
     "RidgeClassifier": "linear_model", "RidgeCV": "linear_model",
+    "RidgeClassifierCV": "linear_model",
     "SimpleImputer": "impute", "OneHotEncoder": "preprocessing",
     "MissingIndicator": "impute", "StandardScaler": "preprocessing",
     "LogisticRegression": "linear_model", "TfidfVectorizer": "feature_extraction",
@@ -338,7 +347,7 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     representation = "CSR" if data.get("csr") else "dense"
     if name in (*WORDS, "text", "documents"):
         representation = "documents → CSR"
-    if name == "NearestCentroid" and "layouts" in data:
+    if name in ("NearestCentroid", "RidgeClassifierCV") and data.get("layouts") == ["dense", "CSR"]:
         representation = "dense and CSR"
     if name in ("tabular", "boundary"):
         representation = "dense → CSR"
@@ -371,7 +380,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
         elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, *search_weights.MODELS,
-                                     "boundary", "crossfit", "readings", "NearestCentroid", "documents"):
+                                     "boundary", "crossfit", "readings", "NearestCentroid", "documents",
+                                     "RidgeClassifierCV"):
             if name in search_weights.MODELS:
                 names, values = search_weights.responses(api, fixture, tolerance)
             elif name in bayes_counts.MODELS:
@@ -386,6 +396,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
                 names, values = sparse_readings.pipeline(api, fixture, tolerance)
             elif name in ("NearestCentroid", "documents"):
                 names, values = empty_documents.responses(api, fixture)
+            elif name == "RidgeClassifierCV":
+                names, values = ridge_slopes.responses(api, fixture, tolerance)
             else:
                 names, values = ridge_crossfit.responses(api, fixture, tolerance)
             if labels is not None and labels != names:
@@ -508,6 +520,8 @@ def run(rust, selected=None):
                "margins can have opposite signs. A gap of 1 means a changed label.")
     for name, case, data, operation, tolerance, reason in search_weights.cases():
         yield from compare(name, case, data, operation, tolerance, reason=reason)
+    for case, data in ridge_slopes.cases():
+        yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14)
 
 
 def main():
@@ -524,7 +538,7 @@ def main():
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
              "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/linear_margins.py",
-             "benchmarks/search_weights.py", "benchmarks/requirements.txt"]
+             "benchmarks/search_weights.py", "benchmarks/ridge_slopes.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")
