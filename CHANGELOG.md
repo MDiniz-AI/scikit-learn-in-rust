@@ -31,12 +31,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Follow a held-out house with `cargo xtask forest-replay 1081`. Rust
   [checks both archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md#replay-the-trees)
   and explains the tied cuts and their effect on the prediction.
+- [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/permutation.md).
+  Moving one age column can cost nothing even when moving both raises
+  held-out log loss. Reproduce the controls on Adult and synthetic data.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
 - Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
   after a label delay. Trace each forecast to its fold and row, check
   group balance and score one-vs-rest `ClassificationStats::specificity`.
+- Rust `RandomForest` and `ExtraTrees` classifiers and regressors expose
+  `fit_with_sampling` for fractional bootstrap sizes. It returns the fitted
+  model and the [number of draws per tree](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-negative-weights-draw-a-tree).
 
 ### Changed
 
@@ -69,6 +75,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-a-perfect-fit-maximize-the-loss)
   for training and D². Python `fit` and `score` also accept a finite
   nonzero scalar ([#420](https://github.com/dmoliveira/scikit-learn-in-rust/issues/420)).
+- Python regression trees, forests and gradient boosting accept scalar
+  sample weights. Bootstrapped forests accept weights of either common
+  sign. Fractional `max_samples` uses the signed sum after global class
+  balancing and can give just one draw. Use an integer to fix the count
+  ([#427](https://github.com/dmoliveira/scikit-learn-in-rust/issues/427),
+  [#430](https://github.com/dmoliveira/scikit-learn-in-rust/issues/430)).
+- Forest sampling rescales extreme weight totals to avoid overflow while
+  accumulating probabilities and preserve small draw intervals
+  ([#432](https://github.com/dmoliveira/scikit-learn-in-rust/issues/432)).
 
 ## 0.6.0 — 2026-12-17
 

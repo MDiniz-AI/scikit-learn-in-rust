@@ -17,6 +17,9 @@ use sklearn_rust::{
     },
 };
 
+#[path = "sample_weight_reference/trees.rs"]
+mod trees;
+
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]
 fn logistic_zero_mass_class_keeps_its_softmax_column() -> Result<()> {
