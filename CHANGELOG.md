@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Stored NaNs mark gaps. Implicit zeros count toward means and medians.
   Pass Boolean masks to the fitted `indicator_` and numeric rows to the
   standalone transformer. Category encoders require dense input.
+- Check [when three flags cost more than a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md)
+  with `cargo xtask impute-summary`. Replay the output hashes, timing
+  ranges and memory measurements offline.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.

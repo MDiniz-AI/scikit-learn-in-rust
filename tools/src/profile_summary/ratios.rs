@@ -3,6 +3,29 @@
 use super::{median, median_in_place};
 use anyhow::{Result, ensure};
 
+// Check the explicit launch log, not the order of keys in a JSON object.
+pub(super) fn check_orders(orders: &[[String; 3]], names: [&str; 3], balanced: bool) -> Result<()> {
+    for order in orders {
+        ensure!(
+            names.iter().all(|name| order.iter().any(|s| s == name)),
+            "invalid engine order"
+        );
+    }
+    if balanced {
+        ensure!(
+            orders.len() >= 4 && orders.len().is_multiple_of(2),
+            "incomplete blocks"
+        );
+        for [first, second] in orders.as_chunks::<2>().0 {
+            ensure!(
+                first.iter().eq(second.iter().rev()),
+                "engine order not reversed"
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn describe(
     before: &[f64],
     after: &[f64],

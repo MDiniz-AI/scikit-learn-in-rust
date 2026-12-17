@@ -1,4 +1,4 @@
-use super::{Case, Header, sha256};
+use super::{Case, Header, ratios, sha256};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,24 +78,7 @@ impl Case {
         };
         if let Some(orders) = &self.orders {
             ensure!(orders.len() == header.rounds, "incomplete order log");
-            for order in orders {
-                ensure!(
-                    names.iter().all(|name| order.iter().any(|s| s == name)),
-                    "invalid engine order"
-                );
-            }
-            if self.balanced {
-                ensure!(
-                    orders.len() >= 4 && orders.len().is_multiple_of(2),
-                    "incomplete blocks"
-                );
-                for [first, second] in orders.as_chunks::<2>().0 {
-                    ensure!(
-                        first.iter().eq(second.iter().rev()),
-                        "engine order not reversed"
-                    );
-                }
-            }
+            ratios::check_orders(orders, names, self.balanced)?;
         } else {
             ensure!(
                 !self.balanced && header.suite.is_none(),

@@ -1,0 +1,153 @@
+//! Reconstruct the fixture by coordinate. Only one dense row is live;
+//! explicit zeros still occupy a slot in each compressed representation.
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+pub(super) const ROWS: usize = 32_768;
+pub(super) const WIDTH: usize = 256;
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Layout {
+    pub shape: [usize; 2],
+    pub input_bytes: usize,
+    pub output_bytes: usize,
+    pub output_sha256: String,
+}
+
+pub(super) struct Fixture {
+    pub source: String,
+    pub dense_mean: f64,
+    pub outputs: [(&'static str, [Layout; 2]); 3],
+}
+
+pub(super) fn hex(hash: Sha256) -> String {
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// Match common.fingerprint: NumPy dtype and tuple shape precede the
+// contiguous bytes of *each* array. Headers do not count as buffer space.
+fn compressed(
+    groups: impl IntoIterator<Item = impl IntoIterator<Item = (usize, f64)>>,
+    boolean: bool,
+) -> (usize, String) {
+    let mut offsets = Vec::from(0_i32.to_le_bytes());
+    let mut indices = Vec::new();
+    let mut values = Vec::new();
+    for group in groups {
+        for (index, value) in group {
+            indices.extend((index as i32).to_le_bytes());
+            if boolean {
+                values.push(u8::from(value != 0.));
+            } else {
+                values.extend(value.to_le_bytes());
+            }
+        }
+        offsets.extend(((indices.len() / 4) as i32).to_le_bytes());
+    }
+    let mut hash = Sha256::new();
+    for (dtype, n, bytes) in [
+        ("<i4", offsets.len() / 4, &offsets),
+        ("<i4", indices.len() / 4, &indices),
+        (
+            if boolean { "|b1" } else { "<f8" },
+            indices.len() / 4,
+            &values,
+        ),
+    ] {
+        hash.update(format!("{dtype}:({n},):"));
+        hash.update(bytes);
+    }
+    (offsets.len() + indices.len() + values.len(), hex(hash))
+}
+
+fn rotating(i: usize) -> (usize, f64) {
+    (1 + i % (WIDTH - 3), (i % 5) as f64 - 2.)
+}
+
+impl Fixture {
+    pub fn new() -> Self {
+        let rows = (0..ROWS).map(|i| {
+            [
+                (0, [1., f64::NAN, 1., 4.][i % 4]),
+                rotating(i),
+                (WIDTH - 2, if i % 8 == 0 { f64::NAN } else { 0. }),
+                (WIDTH - 1, f64::NAN),
+            ]
+        });
+        let (bytes, source) = compressed(rows, false);
+        // The first column contains 8,192 observed triples [1, 1, 4].
+        // The archived dense estimator updated a running mean; the sparse
+        // estimator divided the compensated sum once. The answers are
+        // within the study's tolerance, but the byte strings differ.
+        let dense_mean = (0..3 * (ROWS / 4)).fold(0., |mean, i| {
+            let n = (i + 1) as f64;
+            mean * (i as f64 / n) + [1., 1., 4.][i % 3] / n
+        });
+        Self {
+            source,
+            dense_mean,
+            outputs: [
+                ("mean", outputs(bytes, Some([dense_mean, 2.]))),
+                ("median", outputs(bytes, Some([1., 1.]))),
+                ("flags", outputs(bytes, None)),
+            ],
+        }
+    }
+}
+
+fn outputs(input_bytes: usize, fill: Option<[f64; 2]>) -> [Layout; 2] {
+    let (width, stride, dtype) = match fill {
+        Some(_) => (WIDTH - 1 + 3, 8, "<f8"),
+        None => (3, 1, "|b1"),
+    };
+    let mut dense = Sha256::new();
+    dense.update(format!("{dtype}:({ROWS}, {width}):"));
+    let mut columns = vec![Vec::new(); width];
+    for i in 0..ROWS {
+        let mut row = [0_u8; (WIDTH + 2) * 8];
+        let mut put = |col: usize, value: f64| {
+            columns[col].push((i, value));
+            if fill.is_some() {
+                row[8 * col..8 * col + 8].copy_from_slice(&value.to_le_bytes());
+            } else {
+                row[col] = 1;
+            }
+        };
+        if let Some([_, replacement]) = fill {
+            put(0, [1., replacement, 1., 4.][i % 4]);
+            let (col, value) = rotating(i);
+            put(col, value);
+            put(WIDTH - 2, 0.);
+        }
+        // Drop the all-missing value column but retain its flag on every row.
+        if i % 4 == 1 {
+            put(width - 3, 1.);
+        }
+        if i % 8 == 0 {
+            put(width - 2, 1.);
+        }
+        put(width - 1, 1.);
+        if let Some([replacement, _]) = fill
+            && i % 4 == 1
+        {
+            row[..8].copy_from_slice(&replacement.to_le_bytes());
+        }
+        dense.update(&row[..stride * width]);
+    }
+    let (output_bytes, output_sha256) = compressed(columns, fill.is_none());
+    [
+        Layout {
+            shape: [ROWS, width],
+            input_bytes: ROWS * WIDTH * 8,
+            output_bytes: ROWS * width * stride,
+            output_sha256: hex(dense),
+        },
+        Layout {
+            shape: [ROWS, width],
+            input_bytes,
+            output_bytes,
+            output_sha256,
+        },
+    ]
+}
