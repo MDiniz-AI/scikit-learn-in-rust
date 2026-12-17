@@ -83,9 +83,10 @@ cargo xtask proofs
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
 Run `cargo xtask` from inside the checkout you want to check. The launcher
-resolves paths there and compares its compiled source fingerprint with
-`tools/Cargo.toml` and the Rust and HTML files under `tools/src`. It stops
-before writing a report if Cargo reused a different command implementation.
+and tests that open the checkout compare their compiled source fingerprint
+with `tools/Cargo.toml` and the Rust and HTML files under `tools/src`.
+If Cargo reused a different implementation, they stop before opening the
+browser or writing a report. Older executables can lack this check.
 `cargo test --locked -p xtask` exercises both identical and changed sources.
 
 For [paired builds](BENCHMARKS.md#comparing-two-native-builds) and release
@@ -314,6 +315,13 @@ On HTTP 502, 503 or 504 it reports the affected file and retries that
 download once after one second. A `Retry-After` header, another HTTP error
 or a digest mismatch stops the check. Run the local recovery exercise with
 `cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
+
+The stream audit checks each raw timing log once against `timings.json`.
+It compares the manifest the page actually loaded at each screen width
+with the checkout, then checks every pair, control and download link.
+To count the requests across all three layouts on loopback, run
+`cargo test --locked -p xtask --bin xtask playbook::stream_studies -- --ignored --exact --nocapture`.
+
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome
 from `docs/` without building the site, run this at the repository root:

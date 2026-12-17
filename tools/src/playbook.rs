@@ -4,6 +4,8 @@ use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::fs;
 
+mod timings;
+
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
     ensure!(
         browser.eval("return el('modelLab').open && !el('mesh').hidden")? == true,
@@ -1376,7 +1378,7 @@ fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
 /// Check the requests made by the lesson before the independent checks below
 /// fetch their own copies. Fail one optional request, then retry with another
 /// feed selected while the response is deliberately held back.
-fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
+fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) -> Result<()> {
     browser.resize(width, 900, 1.)?;
     browser.open(&format!("{url}streams/?viewport={width}"))?;
     let sizes = browser.eval(r#"
@@ -1450,7 +1452,14 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         await until(()=>pilot.dataset.study==='error','mismatched replay digest');
         if(!pilot.querySelector('[role=status]').textContent.includes('different SHA-256'))
             throw Error('unexpected error for a replaced replay');
-        window.fetch = original;
+        // Keep the exact manifest used to render this layout. A second
+        // request could be served a different version during a deployment.
+        let timingBytes;
+        window.fetch = async (path,...args) => {
+            const response = await original(path,...args);
+            if(path==='timings.json') timingBytes = response.clone().arrayBuffer();
+            return response;
+        };
         pilot.querySelector('[role=status] button').click();
         await until(()=>ready(pilot),'verified replay retry');
         location.hash = 'match-panel';
@@ -1462,16 +1471,52 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
             await until(()=>ready(node),node.id);
         }
         await until(()=>panels.every(ready),'load all studies');
+        window.fetch = original;
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
+        if(!['timings.json','holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
              'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
+        const bytes = await timingBytes;
+        const hash = await crypto.subtle.digest('SHA-256', bytes);
+        window.checkedTimings = JSON.parse(new TextDecoder().decode(bytes));
         window.scrollTo({top:0,behavior:'instant'});
-        return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
+        return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length,
+                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')];
     "#)?;
+    ensure!(
+        sizes[3] == manifest,
+        "timings.json differs at {width}px: SHA-256 {}, expected {manifest}",
+        sizes[3]
+    );
     println!(
         "First replay at {width}px: {} data requests · {} decoded bytes · {} optional studies checked",
         sizes[0], sizes[1], sizes[2]
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
+    // Run the actual test harness against an unrelated checkout. The
+    // launcher is not involved, and no Chrome installation is required.
+    let scratch = tempfile::tempdir()?;
+    let tools = scratch.path().join("tools");
+    fs::create_dir_all(tools.join("src"))?;
+    fs::write(scratch.path().join("Cargo.toml"), "[workspace]\n")?;
+    fs::write(tools.join("Cargo.toml"), "[package]\nname = 'xtask'\n")?;
+    let run = std::process::Command::new(std::env::current_exe()?)
+        .env("CARGO_MANIFEST_DIR", &tools)
+        .args([
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "playbook::stream_studies",
+        ])
+        .output()?;
+    let message = String::from_utf8_lossy(&run.stderr);
+    ensure!(
+        !run.status.success() && message.contains("CARGO_BUILD_BUILD_DIR"),
+        "expected a stale test binary diagnostic, got {message}"
     );
     Ok(())
 }
@@ -1481,11 +1526,49 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
 fn stream_studies() -> Result<()> {
     let root = super::root()?.join("docs");
     let url = site::preview(root.clone(), 0)?;
+    let mut browser = Browser::launch()?;
+    // Count requests across page navigations, including checks of the
+    // downloadable files after the three layouts have been exercised.
+    browser.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({"source":r#"
+        const fetchOriginal = window.fetch;
+        window.fetch = (url,...args) => {
+            const file = new URL(url, location.href).pathname.split('/').at(-1);
+            if(/^timing-.*\.txt$/.test(file) || file === 'timings.json') {
+                const requests = JSON.parse(sessionStorage.requests || '[]');
+                requests.push(file);
+                sessionStorage.requests = JSON.stringify(requests);
+            }
+            return fetchOriginal(url,...args);
+        };
+    "#}),
+    )?;
     check_streams(
-        &mut Browser::launch()?,
+        &mut browser,
         &url,
         root.to_str().context("non-UTF-8 docs path")?,
-    )
+    )?;
+    let requests: Vec<String> =
+        serde_json::from_value(browser.eval("return JSON.parse(sessionStorage.requests)")?)?;
+    let mut counts = std::collections::BTreeMap::new();
+    for file in requests {
+        *counts.entry(file).or_insert(0usize) += 1;
+    }
+    let manifests = counts.remove("timings.json").unwrap_or(0);
+    println!(
+        "{} manifest reads and {} raw reads for {} files",
+        manifests,
+        counts.values().sum::<usize>(),
+        counts.len()
+    );
+    // The reader opens one manifest per layout; the last download checks
+    // the separate "All checked pairs" link.
+    ensure!(
+        manifests == 4 && !counts.is_empty() && counts.values().all(|&n| n == 1),
+        "unexpected timing reads: {manifests}, {counts:?}"
+    );
+    Ok(())
 }
 
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
@@ -1495,8 +1578,9 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             == format!("{url}streams/"),
         "missing link from offline exercise to replay"
     );
+    let manifest = timings::check(browser, &super::root()?.join(files).join("streams"))?;
     for width in [1280, 390, 320] {
-        open_studies(browser, url, width)?;
+        open_studies(browser, url, width, &manifest)?;
         let ok = browser.eval(r#"
             if(!document.querySelector('a[href="../streaming-lesson.html"]'))
                 throw Error('missing exercise link');
@@ -2145,15 +2229,13 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     throw Error('CSV scaling panel at '+innerWidth);
               }
             }
-            const timings = await json('timings.json');
+            const timings = window.checkedTimings;
+            delete window.checkedTimings;
             el('timing-panel').open = true;
             await frame();
             let groupIndex = 0;
-            for(const {file, sha256, groups} of timings) {
-                const bytes = await (await fetch(file)).arrayBuffer();
-                const hash = await crypto.subtle.digest('SHA-256', bytes);
-                if([...new Uint8Array(hash)].map(x => x.toString(16).padStart(2,'0')).join('') !== sha256)
-                    throw Error('timing source differs: '+file);
+            for(const {file, groups} of timings) {
+                if(!groups.length) throw Error('no timing experiments in '+file);
                 for(const group of groups) {
                     select('timing-group', groupIndex++);
                     const choice = el('timing-group').selectedOptions[0].text;
@@ -2859,21 +2941,27 @@ pub fn lessons() -> Result<()> {
     Ok(())
 }
 
-fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
 
+fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+    let expected =
+        sha256(&fs::read(super::root()?.join(local)).with_context(|| format!("reading {local}"))?);
+    check_published_digest(browser, filename, &expected)
+}
+
+fn check_published_digest(browser: &mut Browser, filename: &str, expected: &str) -> Result<()> {
     #[derive(serde::Deserialize)]
     enum Read {
         Digest(String),
         Http { status: u16, retry_after: bool },
     }
 
-    let expected: String = Sha256::digest(
-        fs::read(super::root()?.join(local)).with_context(|| format!("reading {local}"))?,
-    )
-    .iter()
-    .map(|b| format!("{b:02x}"))
-    .collect();
     let request = format!(
         r#"
         const r=await fetch({},{{cache:'no-store'}});
@@ -2985,25 +3073,6 @@ pub fn live() -> Result<()> {
         "streams/README.md",
         "streams/online.md",
         "streams/SCORES.md",
-        "streams/timing-buffer.txt",
-        "streams/timing-transport.txt",
-        "streams/timing-rank.txt",
-        "streams/timing-ap.txt",
-        "streams/timing-log_loss.txt",
-        "streams/timing-levels.txt",
-        "streams/timing-summary.txt",
-        "streams/timing-repeat.txt",
-        "streams/timing-direct.txt",
-        "streams/timing-direct-repeat.txt",
-        "streams/timing-gaussian.txt",
-        "streams/timing-likelihood.txt",
-        "streams/timing-constant.txt",
-        "streams/timing-varying.txt",
-        "streams/timing-fields.txt",
-        "streams/timing-errors.txt",
-        "streams/timing-indexed.txt",
-        "streams/timing-thresholds.txt",
-        "streams/timing-reproduce.txt",
         "streams/checkpoints/README.md",
         "streams/checkpoints/CLOCKS.md",
         "streams/before.json",
