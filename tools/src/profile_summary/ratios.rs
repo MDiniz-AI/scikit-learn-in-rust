@@ -19,22 +19,48 @@ pub(super) fn describe(
     let Some(order) = order.filter(|_| matches!(ratios.len(), 10 | 12)) else {
         return Ok(format!("{:.4}", median(ratios)));
     };
-    let balanced = order
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-        .all(|(i, block)| {
-            let r = 2 * i as u64 + 1;
-            let a = block[0].1;
-            let b = 1 - a;
-            *block == [(r, a), (r, b), (r + 1, b), (r + 1, a)]
-        });
-    if order.len() != ratios.len() * 2 || !balanced {
+    if !balanced(order, ratios.len()) {
         return Ok(format!("{:.4} (order not verified)", median(ratios)));
     }
     let (lo, hi) = interval(&ratios);
     Ok(format!("{:.4} [{lo:.4}, {hi:.4}]", median(ratios)))
+}
+
+pub(super) fn balanced(order: &[(u64, usize)], rounds: usize) -> bool {
+    rounds > 0
+        && rounds.is_multiple_of(2)
+        && order.len() == rounds * 2
+        && order
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .all(|(i, block)| {
+                let r = 2 * i as u64 + 1;
+                let a = block[0].1;
+                let b = 1 - a;
+                *block == [(r, a), (r, b), (r + 1, b), (r + 1, a)]
+            })
+}
+
+pub(super) fn by_position(before: &[f64], after: &[f64], order: &[(u64, usize)]) -> Option<f64> {
+    if !balanced(order, before.len()) {
+        return None;
+    }
+    let ratios: Vec<_> = before
+        .iter()
+        .zip(after)
+        .enumerate()
+        .map(
+            |(i, (a, b))| {
+                if order[2 * i].1 == 0 { a / b } else { b / a }
+            },
+        )
+        .collect();
+    ratios
+        .iter()
+        .all(|r| r.is_finite() && *r > 0.)
+        .then(|| median(ratios))
 }
 
 // Leave the block order intact in the input. The statistic may sort its
@@ -104,7 +130,9 @@ mod tests {
         }
         let (a, b) = (&times[0][..10], &times[1][..10]);
         assert_eq!(describe(a, b, None)?, "1.2500");
+        assert_eq!(by_position(a, b, &order[..20]), Some(2.));
         order.swap(2, 3);
+        assert_eq!(by_position(a, b, &order[..20]), None);
         assert_eq!(
             describe(a, b, Some(&order[..20]))?,
             "1.2500 (order not verified)"
