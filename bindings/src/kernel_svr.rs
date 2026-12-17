@@ -1,3 +1,4 @@
+//! Epsilon-SVR with an unregularized intercept and a signed kernel expansion.
 use super::{Y, features::Input, invalid, kernels, state};
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;

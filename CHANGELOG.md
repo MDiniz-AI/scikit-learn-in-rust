@@ -27,6 +27,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
   each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+- Fit and reload weighted Python `SVR` on dense or sparse rows in the
+  default build. The previous `full` solver could predict zero on a
+  straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
+  to see when a constant is correct and why precomputed predictions
+  can differ from scikit-learn.
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
@@ -57,11 +62,6 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
-- Python `SVR` could predict zero on a straight line. Fit and reload
-  weighted dense or sparse rows in the default build. [Widen the epsilon
-  tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
-  to see when a constant is correct and why precomputed predictions
-  can differ from scikit-learn.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
