@@ -26,7 +26,36 @@ fn update(user: &mut Vector, items: &mut [Vector], pos: usize, neg: usize) {
     }
 }
 
+// The Rust launcher supplies the reference environment. The embedded
+// reader sends its training rows to a second invocation with no arguments.
+#[cfg(feature = "reference")]
+fn check() -> Result<()> {
+    use pyo3::prelude::*;
+    use std::{env, ffi::CString, fs};
+
+    let source = CString::new(include_str!("../check_movie_ranking.py"))?;
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let module = PyModule::from_code(py, &source, c"check_movie_ranking.py", c"movie_check")?;
+        let expected = module.call_method1("reconstruct", (env::current_exe()?,))?;
+        let loads = py.import("json")?.getattr("loads")?;
+        for path in env::args().skip(2) {
+            let report = loads.call1((fs::read_to_string(&path)?,))?;
+            module.call_method1("check_archive", (report, &expected))?;
+            println!(
+                "{path}: matched split, scores, coverage and 36 interval endpoints per report"
+            );
+        }
+        py.import("sys")?.getattr("stdout")?.call_method0("flush")?;
+        Ok(())
+    })
+}
+
 fn main() -> Result<()> {
+    #[cfg(feature = "reference")]
+    if std::env::args().nth(1).as_deref() == Some("--check") {
+        return check();
+    }
     // Native-endian u32s over a local pipe. Low bit = liked, upper bits
     // = position in the ascending training catalogue. No test targets.
     let mut input = io::stdin().lock();

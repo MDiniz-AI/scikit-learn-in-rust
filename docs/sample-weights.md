@@ -352,6 +352,57 @@ zero, the consensus contains many rows but no information for the refit.
 The [independent cases](../benchmarks/tests/sample_weight_reference.rs)
 distinguish this error from a failed draw.
 
+## Can negative weights draw a tree?
+
+Give four rows weights `[0, 3, 1, 2]`. A bootstrap forest draws the
+second row with probability **3/6**. Reverse every sign: the probability
+is now **−3/−6**, still one half. The tree receives a count for each row
+drawn, so its training weights are always nonnegative.
+
+`RandomForest` and `ExtraTrees` accept either common sign with
+`bootstrap=True`. The total must be finite and nonzero. Rust checks
+signs **before** division, so even a tiny negative weight among positives
+is rejected. For a fixed draw count, reversing the sign preserves every
+sampling boundary, including ties ([Lean: `bootstrap_prefix`](../proofs/Baselines.lean)).
+The [reference comparison](../benchmarks/tests/sample_weight_reference/trees.rs)
+checks the indices in scikit-learn and the out-of-bag counts in Rust.
+Each implementation uses its own random stream.
+
+**How many draws?** Try 20 rows with weights `0, 1, 2, 3, 4` repeated
+four times. Python also accepts a scalar for a constant vector. Rust
+[`fit_with_sampling`](../src/tree/forest.rs) returns the model and the
+count. Pass a fraction only when the integer `max_samples` is unset.
+
+| Python `max_samples` | Rule | Total +40 | Total −40 |
+| --- | --- | ---: | ---: |
+| `None` | Number of rows | 20 | 20 |
+| `13` | Fixed count | 13 | 13 |
+| `0.5` | Truncate half the signed total, minimum one | 20 | 1 |
+| `1.0` | Truncate the signed total, minimum one | 40 | 1 |
+
+With just one draw, each tree predicts a constant. Python warns about
+small fractional draws. If the warning becomes an exception, the prior
+labels, predictions, draw count and out-of-bag votes stay together.
+
+### What if the leaf sees the weights directly?
+
+Put rows at `0, 0, 1` with targets `0, 0, 8`. Weights `2, 1, −1` have
+positive total 2. The weighted mean is **−4**, outside the target range.
+Change the targets to class labels `0, 0, 1`: the class-1 share becomes
+**−1/2**. The pinned 1.10.0 tree really returns probabilities `[1.5, −0.5]`.
+All-negative `−2, −1, −1` also changes the regression fit: it predicts
+2 everywhere instead of splitting the two locations.
+
+A negative-mass child creates a second problem. Its weighted squared
+loss can decrease without bound. In a histogram leaf the quadratic is
+`2Gv + (H + λ)v²`. When `H + λ < 0`, choose the sign of `v` opposite
+to `G` and increase its magnitude. [Lean: `signed_leaf_ray`](../proofs/Baselines.lean)
+proves the bound `≤ −t²` for integer curvature and step magnitude `t`.
+Direct trees, forests without bootstrap, gradient boosting and histogram
+boosting therefore require nonnegative effective weights and positive
+finite mass. The [binding checks](../tests/test_tree_weights.py) cover
+all twelve classifiers and regressors.
+
 ## When does a forest balance classes?
 
 For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
@@ -364,6 +415,13 @@ With bootstrapping, `"balanced"` adjusts the draw probabilities first.
 `"balanced_subsample"` instead draws from the original weights and
 balances just the classes present in each draw. This preserves which
 rows were out of bag. Without bootstrapping the two modes agree.
+
+Even rounding can affect the number of draws. With one class-A row
+followed by eleven class-B rows, global balancing gives weights 6 and
+`6/11`. In the pinned reduction order the sum is `11.999999999999996`.
+At `max_samples=1.0` that means **11** draws. Per-draw balancing uses the
+original twelve unit weights, so it gets **12**. Set `max_samples=12`
+to request exactly twelve in both cases.
 See the [prediction comparison](../tests/test_forest.py) and
 [draw replay check](../tests/forest.rs).
 
@@ -584,6 +642,74 @@ host. Each file records the full worker hashes. The four files cover
 |---|---|---|
 | Ubuntu 26.04 | `b9c949c64246` → `0d93d0380393` | 17063771087 · `6034db8d1c3fbd393ffd3c27a498958bd93e905af6dd5fa965c7a979e64ce7ea` |
 | macOS 15 | `6bd44116c18c` → `7f1f63b3d16b` | 17064485727 · `bd4f4f61896a51749ede732d80cd94d3afc4a0b26ed968bebe69e92eb56f07af` |
+
+</details>
+
+### Can a masked row still overflow?
+
+Take two finite values, `−f64::MAX` and `f64::MAX`. Their difference
+overflows. Multiplying the resulting loss by zero would give `NaN`.
+The [power-zero path](../src/metrics/deviance.rs) checks every target
+and prediction first, then skips a zero weight **before** division. It
+also skips a nonzero weight if division by the total rounds it to zero.
+For example, the smallest positive `f64` divided by 16 disappears.
+The [boundary cases](../tests/glm.rs) check both kinds of zero, common
+negative weights, and an infinite prediction on an excluded row.
+
+For packed vectors the loop reads slices in logical order. It keeps
+`w / sum(w)` and `0.5 × residual × residual` in the original order and
+adds terms one by one. This matters: multiplying by a rounded reciprocal
+or summing partial blocks can change the last bit. Strided vectors use
+the general solver. Loss and D² matched bit for bit across the tested
+layouts; the [independent comparison](../benchmarks/tests/sample_weight_reference.rs)
+also checks both signs against scikit-learn.
+
+The [follow-up to the slower control](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49946396674)
+compared `1a1d2f1d` with `20111911` on the same two-million-row fixture.
+The packed loop won **81 of 88** deviance pairs. For repeating weights
+on Linux, it won **21 of 22**. Ratios use the median of baseline / current
+within each round, with the same reversed-pair resampling as above.
+
+| Host · order seed | Weights | Before → after (ms) | Faster | Paired ratio [95%] |
+|---|---|---:|---:|---:|
+| [Linux x86-64 · 154](profiles/weights-deviance-ubuntu-154.json) | Last only | 8.6622 → 7.1041 | 10/10 | 1.2159 [1.2137, 1.2192] |
+| | Repeating | 8.8472 → 8.2524 | 10/10 | 1.0737 [1.0719, 1.0758] |
+| [Linux x86-64 · 420](profiles/weights-deviance-ubuntu-420.json) | Last only | 8.6044 → 7.1154 | 12/12 | 1.2113 [1.2087, 1.2134] |
+| | Repeating | 8.8454 → 8.2825 | 11/12 | 1.0634 [1.0612, 1.0727] |
+| [macOS arm64 · 154](profiles/weights-deviance-macos-154.json) | Last only | 3.9208 → 3.1726 | 10/10 | 1.2279 [1.2241, 1.2342] |
+| | Repeating | 4.7758 → 4.3754 | 8/10 | 1.0601 [1.0398, 1.1227] |
+| [macOS arm64 · 420](profiles/weights-deviance-macos-420.json) | Last only | 3.9850 → 3.3078 | 11/12 | 1.2327 [1.1926, 1.2542] |
+| | Repeating | 4.9386 → 4.6492 | 9/12 | 1.0515 [1.0245, 1.0664] |
+
+**Repeating weights · separate memory pass, MiB.** Linux peak RSS changes
+direction between seeds. Growth uses each worker's own starting RSS.
+
+| Host · seed | Starting RSS | Peak RSS | Growth |
+|---|---:|---:|---:|
+| Linux · 154 | 48.8848 → 48.9199 | 49.0820 → 49.1113 | 0.1914 → 0.1914 |
+| Linux · 420 | 48.9551 → 48.9023 | 49.1465 → 49.0762 | 0.1914 → 0.1914 |
+| macOS · 154 | 48.9688 → 48.9375 | 49.0469 → 49.0156 | 0.0781 → 0.0938 |
+| macOS · 420 | 48.9062 → 48.9062 | 49.0156 → 49.0000 | 0.1094 → 0.0938 |
+
+**Controls.** Six output digests matched across 528 workers and 3,696
+timed calls. The unchanged [repeating-weight SGD control](https://github.com/dmoliveira/scikit-learn-in-rust/issues/439)
+lost all 22 Linux pairs: `0.9919 [0.9906, 0.9922]` and
+`0.9903 [0.9899, 0.9904]`. Last-only SGD won all 22 on the same host.
+On macOS the last-only summary lost seven of ten pairs at seed 154,
+then won seven of twelve at 420. These shifts do not identify a cause.
+
+<details>
+<summary>Release workers · rustc 1.100.1, one thread per process</summary>
+
+The [workflow](../.github/workflows/weighted-passes.yml) verified the
+fixture and measurement sources before building. Each archive contains
+both seeds, the source revisions and the compiler description. Full
+executable digests appear in each linked report.
+
+| Runner | Worker SHA-256 prefixes | Artifact ID and ZIP SHA-256 |
+|---|---|---|
+| Ubuntu | `57e0c53bce8b` → `935dcc2f2f96` | 17067523875 · `c6bebd67394f03b4c1ea2c795b9ea1ffff77aae2dd1764f83c1ff330e147d741` |
+| macOS 15 | `c27f0096311d` → `658b2d8d4e41` | 17065934749 · `588af9e5e0959002c892b4e2333cfbf30fb2f3c5ced7a97bee853440baf70eb3` |
 
 </details>
 

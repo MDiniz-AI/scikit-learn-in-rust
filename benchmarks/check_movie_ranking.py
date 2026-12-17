@@ -234,8 +234,10 @@ def check_archive(record, reference):
         if not (0 < rss["baseline"] <= rss["peak"] and rss["growth"] == rss["peak"] - rss["baseline"]):
             raise ValueError("invalid sampled memory")
         check(report, reference)
-    if first.count("new") != 2 or len(set(workers.values())) != 2:
-        raise ValueError("expected balanced order and two builds")
+    if first.count("new") != 2 or workers["base"][0] == workers["new"][0]:
+        raise ValueError("expected balanced order and two revisions")
+    if workers["base"][1] == workers["new"][1]:
+        raise ValueError("identical worker digests measure repeatability, not two builds")
 
 
 if __name__ == "__main__":

@@ -1515,6 +1515,12 @@ block. The result has 108 columns. Compare logistic regression with constant
 training class probabilities. F1 uses `>50K` as positive. These labels
 describe a historical US census sample, not current or individual prospects.
 
+**Can a perfect copy have zero importance?** [Shuffle age, its copy or
+both](docs/research/permutation.md) on the same held-out rows. Compare
+two feature budgets in native histogram boosting. The exercise includes
+a two-row calculation, five development folds and twelve independent
+synthetic controls.
+
 #### Bike Sharing: can a calendar predict a future year?
 
 ```sh
@@ -2012,8 +2018,18 @@ warm-user timings separately: 5,702 users fall back to popularity.
 The guide includes a full-sort control, an independent replay and paired
 user intervals. Only aggregates and digests are published.
 
+Check the recorded [four-pair comparisons](docs/research/ranking.md#check-the-pairs-offline)
+without downloading any ratings:
+
+```sh
+cargo xtask movie-ranking --check docs/research/movie-ranking-*-pairs.json
+```
+
+To run the experiment and independently replay it with the verified cache:
+
 ```sh
 RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
+cargo xtask movie-ranking --replay target/ranks.json
 ```
 
 ### Scaling experiments

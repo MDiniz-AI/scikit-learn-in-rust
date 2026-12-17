@@ -5,8 +5,9 @@ use sklearn_rust::{
         ElasticNet, GammaRegressor, GlmOptions, Link, PoissonRegressor, Ridge, TweedieRegressor,
     },
     metrics::native::{
-        d2_tweedie_score, mean_gamma_deviance, mean_poisson_deviance, mean_tweedie_deviance,
-        mean_tweedie_deviance_with_sample_weight, r2_score,
+        d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
+        mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
+        r2_score,
     },
 };
 
@@ -72,6 +73,54 @@ fn deviance_checks_original_weight_signs_before_division() -> Result<()> {
     ] {
         assert!(loss(&invalid).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn weighted_squared_deviance_preserves_logical_order_and_d2() -> Result<()> {
+    // Negative strides and NaN padding distinguish logical order from
+    // memory order. Integers and eighths give an exact independent sum.
+    let strided = |v: &Vector| {
+        let mut padded = Vector::from_elem(v.len() * 2, f64::NAN);
+        padded.slice_mut(ndarray::s![..;-2]).assign(v);
+        padded.slice_move(ndarray::s![..;-2])
+    };
+    for n in [7, 8, 9, 255, 256, 257, 4099] {
+        let y = Vector::from_shape_fn(n, |i| (i % 29) as f64 / 8.);
+        let p = Vector::from_shape_fn(n, |i| y[i] + (i % 9) as f64 / 8. - 0.5);
+        let w = Vector::from_shape_fn(n, |i| (i % 5) as f64);
+        let squares: f64 = (0..n).map(|i| w[i] * ((i % 9) as f64 - 4.).powi(2)).sum();
+        let expected = squares / (64. * w.sum());
+        let loss = |y, p, w| mean_tweedie_deviance_with_sample_weight(y, p, 0., w);
+        let score = |y, p, w| d2_tweedie_score_with_sample_weight(y, p, 0., w);
+        let packed = loss(&y, &p, &w)?;
+        assert!((packed - expected).abs() < 1e-14);
+        let d2 = score(&y, &p, &w)?;
+        let (ys, ps, ws, neg) = (strided(&y), strided(&p), strided(&w), -&w);
+        for (a, b, c) in [(&ys, &p, &w), (&y, &ps, &w), (&y, &p, &ws), (&y, &p, &neg)] {
+            assert_eq!(loss(a, b, c)?.to_bits(), packed.to_bits());
+            assert_eq!(score(a, b, c)?.to_bits(), d2.to_bits());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn masks_exclude_unrepresentable_residuals_but_not_invalid_inputs() -> Result<()> {
+    let mut y = array![-f64::MAX, -f64::MAX, 2., 3.];
+    let mut p = array![f64::MAX, f64::MAX, 5., 4.];
+    // The second row has nonzero weight but its normalized weight is zero.
+    let w = array![0., -f64::from_bits(1), -8., -8.];
+    let loss = |y: &Vector, p: &Vector| mean_tweedie_deviance_with_sample_weight(y, p, 0., &w);
+    assert_eq!(loss(&y, &p)?, 5.);
+    p[2] = f64::MAX;
+    assert!(loss(&y, &p).is_err());
+    p[2] = 5.;
+    p[0] = f64::INFINITY;
+    assert!(loss(&y, &p).is_err());
+    p[0] = 1.;
+    y[1] = f64::NAN;
+    assert!(loss(&y, &p).is_err());
     Ok(())
 }
 

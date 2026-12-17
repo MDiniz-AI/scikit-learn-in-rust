@@ -204,14 +204,20 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
-            let probe=format!("const id={};",json!(id)) + "
+            let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
                 card.scrollIntoView({block:'center'});await frame();
                 const end=performance.now()+5000;
                 while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
-                const {frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                const link=card.querySelector('[data-result]');
+                // Resizing the same document preserves the last scrubbed setting.
+                const expected=firstLayout ? initial : frames.length-1;
+                if(input.valueAsNumber!==expected ||
+                    link.href!==new URL(`notebooks/${id}.html#result-${id}-${expected}`,document.baseURI).href)
+                    throw Error(`wrong link for ${id} at ${innerWidth}px: ${link.href}`);
                 control.click();
                 if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
                 for (let i=0;i<frames.length;i++) {
@@ -219,6 +225,7 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                     await img.decode();
                     if(img.alt!==frames[i][0] || await (await fetch(img.src)).text()!==frames[i][1])
                         throw Error('wrong frame '+id+' '+i);
+                    if(link.hash!==`#result-${id}-${i}`) throw Error('stale result link '+id+' '+i);
                 }
                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
                 if (id==='calibration-gap') {
@@ -1786,6 +1793,21 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     Ok(())
 }
 
+fn press(browser: &mut Browser, key: &str, code: u8) -> Result<()> {
+    for action in ["keyDown", "keyUp"] {
+        let text = if key == "Enter" && action == "keyDown" {
+            "\r"
+        } else {
+            ""
+        };
+        browser.call(
+            "Input.dispatchKeyEvent",
+            json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
+        )?;
+    }
+    Ok(())
+}
+
 fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
     browser.resize(320, 850, 1.)?;
     browser.eval(
@@ -1800,25 +1822,18 @@ fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
              throw Error('calibration should start paused with the calculation hidden');
          slider.focus()",
     )?;
-    for (key, code) in [("ArrowRight", 39), ("Tab", 9), ("Enter", 13)] {
-        if key == "Enter" {
-            ensure!(
-                browser.eval("return document.activeElement.matches('.solution summary')")? == true,
-                "Tab did not reach the calibration solution"
-            );
-        }
-        for action in ["keyDown", "keyUp"] {
-            let text = if key == "Enter" && action == "keyDown" {
-                "\r"
-            } else {
-                ""
-            };
-            browser.call(
-                "Input.dispatchKeyEvent",
-                json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
-            )?;
-        }
-    }
+    press(browser, "ArrowRight", 39)?;
+    press(browser, "Tab", 9)?;
+    ensure!(
+        browser.eval("return document.activeElement.hash")? == "#result-calibration-gap-1",
+        "Tab did not reach the two-bin comparison"
+    );
+    press(browser, "Tab", 9)?;
+    ensure!(
+        browser.eval("return document.activeElement.matches('.solution summary')")? == true,
+        "Tab did not reach the calibration solution"
+    );
+    press(browser, "Enter", 13)?;
     browser.eval(
         "await frame();
          const slider=el('chart').querySelector('input');
@@ -1833,7 +1848,49 @@ fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
     Ok(())
 }
 
-fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
+fn check_anchor(browser: &mut Browser, id: &str) -> Result<()> {
+    let direction = browser.eval(
+        "const chart=el('chart'), slider=chart.querySelector('input');
+         if (!matchMedia('(prefers-reduced-motion: reduce)').matches || chart.querySelector('.playing'))
+             throw Error('unexpected motion');
+         if (document.querySelectorAll('.anchors tbody tr').length!==Number(slider.max)+1)
+             throw Error('missing result rows');
+         chart.querySelector('button').focus();
+         return slider.valueAsNumber===Number(slider.max) ? -1 : 1",
+    )?;
+    press(browser, "Tab", 9)?;
+    let before = browser.eval("return document.activeElement.valueAsNumber")?;
+    let step = direction.as_i64().context("missing direction")?;
+    if step > 0 {
+        press(browser, "ArrowRight", 39)?;
+    } else {
+        press(browser, "ArrowLeft", 37)?;
+    }
+    press(browser, "Tab", 9)?;
+    press(browser, "Enter", 13)?;
+    let row = browser.eval(
+        "await frame();
+         const row=document.querySelector(':target'), slider=el('chart').querySelector('input');
+         if (!row || row!==document.activeElement ||
+             ![...row.cells].every(c=>slider.getAttribute('aria-valuetext').includes(c.textContent)))
+             throw Error('keyboard link did not focus the displayed result');
+         return row.id",
+    )?;
+    let selected = before.as_i64().context("missing initial setting")? + step;
+    ensure!(
+        row == format!("result-{id}-{selected}"),
+        "wrong result target: {row}"
+    );
+    Ok(())
+}
+
+fn check_books(
+    browser: &mut Browser,
+    url: &str,
+    generated: Option<&std::path::Path>,
+) -> Result<()> {
+    let root = super::root()?;
+    browser.resize(320, 850, 1.)?;
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
         if id == "calibration-gap" {
@@ -1841,7 +1898,7 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
         }
         let downloaded = browser.download("document.querySelector('a[download]').click()")?;
         ensure!(
-            downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,
+            downloaded == fs::read(root.join(format!("notebooks/{id}.ipynb")))?,
             "wrong {id} download"
         );
         let cells: Value = serde_json::from_slice(&downloaded)?;
@@ -1876,11 +1933,29 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
             visible == json!(expected),
             "reader changed the code in {id}"
         );
-        let replay = browser.download("document.querySelector('.reader a[download]').click()")?;
-        ensure!(
-            replay == fs::read(format!("{}/notebooks/{id}-motion.svg", site::SITE))?,
-            "wrong SVG replay"
-        );
+        check_anchor(browser, id).with_context(|| format!("checking {id} keyboard input"))?;
+        if let Some(dir) = generated {
+            let replay =
+                browser.download("document.querySelector('.reader a[download]').click()")?;
+            ensure!(
+                replay == fs::read(dir.join(format!("{id}-motion.svg")))?,
+                "wrong SVG replay"
+            );
+        }
+    }
+    // Load a link from a fresh document, below the chart's lazy-load threshold.
+    for (id, frame) in [("variance-layout", 6), ("ridge-cv", 14)] {
+        browser.open(&format!("{url}notebooks/{id}.html#result-{id}-{frame}"))?;
+        let target = browser.eval(
+            "const chart=el('chart'), end=performance.now()+5000;
+             while(!chart.querySelector('input') && performance.now()<end) await frame();
+             const slider=chart.querySelector('input');
+             if (chart.querySelector('img').alt!==slider.getAttribute('aria-valuetext') ||
+                 chart.nextElementSibling.querySelector('a').hash!==location.hash)
+                 throw Error('chart and link disagree');
+             return slider.valueAsNumber",
+        )?;
+        ensure!(target == frame, "wrong reopened setting for {id}: {target}");
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
@@ -1906,6 +1981,38 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
         "unexpected animated SVG sequence: {replay}"
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome and cargo xtask notebooks"]
+fn notebook_readers() -> Result<()> {
+    let root = super::root()?;
+    let temp = tempfile::tempdir_in(root.join("target"))?;
+    for name in [
+        "motion.js",
+        "highlight.js",
+        "style.css",
+        "notebooks.css",
+        "space.woff2",
+        "plex.woff2",
+        "mark.svg",
+    ] {
+        fs::copy(root.join("docs").join(name), temp.path().join(name))?;
+    }
+    let books = temp.path().join("notebooks");
+    site::copy_tree(&root.join("target/notebooks"), &books)?;
+    let url = site::preview(temp.path().to_owned(), 0)?;
+    check_books(&mut Browser::launch()?, &url, Some(&books))
+}
+
+#[test]
+#[ignore = "requires Chrome and the public Pages deployment"]
+fn published_notebook_controls() -> Result<()> {
+    check_books(
+        &mut Browser::launch()?,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+        None,
+    )
 }
 
 pub fn lessons() -> Result<()> {
@@ -2105,7 +2212,11 @@ pub fn lessons() -> Result<()> {
     check_benchmarks(&mut browser, &url)?;
     check_evidence(&mut browser, &url)?;
     check_streams(&mut browser, &url, site::SITE)?;
-    check_books(&mut browser, &url)?;
+    check_books(
+        &mut browser,
+        &url,
+        Some(&std::path::Path::new(site::SITE).join("notebooks")),
+    )?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext=function(type,...opts){return type==='webgl2'?null:get.call(this,type,...opts)}"}))?;
@@ -2163,6 +2274,7 @@ pub fn live() -> Result<()> {
         "highlight.js",
         "motion.js",
         "notebooks.css",
+        "research/notebook-anchors.json",
         "benchmarks/index.html",
         "benchmarks/report.json",
         "benchmarks/report.csv",
@@ -2268,6 +2380,11 @@ pub fn live() -> Result<()> {
         &mut browser,
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
         "docs",
+    )?;
+    check_books(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+        None,
     )?;
     println!(
         "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",
