@@ -2008,8 +2008,18 @@ warm-user timings separately: 5,702 users fall back to popularity.
 The guide includes a full-sort control, an independent replay and paired
 user intervals. Only aggregates and digests are published.
 
+Check the recorded [four-pair comparisons](docs/research/ranking.md#check-the-pairs-offline)
+without downloading any ratings:
+
+```sh
+cargo xtask movie-ranking --check docs/research/movie-ranking-*-pairs.json
+```
+
+To run the experiment and independently replay it with the verified cache:
+
 ```sh
 RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
+cargo xtask movie-ranking --replay target/ranks.json
 ```
 
 ### Scaling experiments
