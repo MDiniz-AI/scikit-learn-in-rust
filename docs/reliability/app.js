@@ -73,14 +73,23 @@ async function verifiedReport(item) {
   return report;
 }
 
-async function inspectVotes(panel, item, model) {
+// Only the named result inherits the link's intervention. A query number
+// belongs to either a weight experiment or a tree replay, never both.
+const params = new URLSearchParams(location.search);
+const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading"];
+const hasSettings = settingKeys.some(key => params.has(key));
+const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
+function checkSettings(pin, required, name) {
+  if (pin && settingKeys.some(key => pin.getAll(key).length !== (required.includes(key) ? 1 : 0)))
+    throw Error(`The requested ${name} is unavailable.`);
+}
+
+async function inspectVotes(panel, item, model, pin) {
+  checkSettings(pin, ["trace", "counts", "query"], "vote experiment");
   const replay = item.forest_replay;
   const report = await verifiedReport(replay);
   if (report.fixture_sha256 !== item.fixture_sha256 || report.sklearn !== item.reference_version)
     throw Error("These trees belong to another fixture or reference.");
-  const params = new URLSearchParams(location.search);
-  const target = params.get("model") === model && params.get("revision") === item.revision &&
-    params.get("fixture") === item.fixture_sha256 && params.has("trace");
   const comparisons = new Map([
     ["own", ["Original draws", 0, 3]],
     ["sklearn", ["Both use Python draws", 1, 3]],
@@ -90,10 +99,10 @@ async function inspectVotes(panel, item, model) {
   const query = document.createElement("select");
   for (const [id, [title]] of comparisons) counts.add(new Option(title, id));
   report.fixture.query.forEach((x, i) => query.add(new Option(`[${x.join(", ")}]`, String(i+1))));
-  if (target) {
-    counts.value = params.get("counts");
-    query.value = params.get("query");
-    if (params.get("trace") !== replay.revision || !counts.value || !query.value)
+  if (pin) {
+    counts.value = pin.get("counts");
+    query.value = pin.get("query");
+    if (pin.get("trace") !== replay.revision || !counts.value || !query.value)
       throw Error("The requested vote experiment is unavailable.");
   }
   const controls = text("div", "", "vote-controls");
@@ -130,7 +139,7 @@ async function inspectVotes(panel, item, model) {
   query.addEventListener("change", update);
   update();
   const trace = document.createElement("details");
-  trace.open = target;
+  trace.open = !!pin;
   trace.append(text("summary", "Which trees voted differently?"),
     text("p", `Separate replay at ${replay.revision}. Each leaf here predicts one class with ` +
       "certainty. Keep each splitter’s seed and change only the bootstrap counts. " +
@@ -150,7 +159,8 @@ function outputTable(outputs, tolerance, format) {
   return table;
 }
 
-function inspectWeights(model, item, fixture, outputs) {
+function inspectWeights(model, item, fixture, outputs, pin) {
+  checkSettings(pin, ["weight", "query"], "weight or query");
   const weights = fixture.last_row_weights;
   const size = 3 + fixture.query.length * 4;
   if (outputs.length !== size * weights.length || !weights.includes("0"))
@@ -160,11 +170,8 @@ function inspectWeights(model, item, fixture, outputs) {
   const weight = document.createElement("select"), query = document.createElement("select");
   for (const w of weights) weight.add(new Option(w === "drop" ? "Drop row" : w, w));
   fixture.query.forEach((x, i) => query.add(new Option(`${i+1}: [${x.join(", ")}]`, String(i+1))));
-  const params = new URLSearchParams(location.search);
-  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
-    params.get("fixture") === item.fixture_sha256 && (params.has("weight") || params.has("query"));
-  weight.value = pinned ? params.get("weight") : "0";
-  query.value = pinned ? params.get("query") : "4";
+  weight.value = pin ? pin.get("weight") : "0";
+  query.value = pin ? pin.get("query") : "4";
   if (!weight.value || !query.value) throw Error("The requested weight or query is unavailable.");
   for (const [label, input] of [["Last row weight", weight], ["Query", query]]) {
     const field = text("label", label);
@@ -204,6 +211,7 @@ function inspectWeights(model, item, fixture, outputs) {
 }
 
 function inspectReadings(model, item, fixture, outputs, pin) {
+  checkSettings(pin, ["flags", "reading"], "reading or flag setting");
   const panel = text("div", "", "votes readings");
   const controls = text("div", "", "vote-controls");
   const flags = document.createElement("select"), reading = document.createElement("select");
@@ -254,6 +262,7 @@ function inspectReadings(model, item, fixture, outputs, pin) {
 }
 
 function inspectCrossFit(model, item, fixture, outputs, pin) {
+  checkSettings(pin, ["training", "alpha"], "fit or penalty");
   const panel = text("div", "", "votes crossfit");
   const controls = text("div", "", "vote-controls");
   const training = document.createElement("select"), alpha = document.createElement("select");
@@ -324,19 +333,10 @@ async function inspectOperation(panel, model, item) {
       record.reason !== item.reason || record.representation !== item.representation)
     throw Error("Report and index disagree. Reload before interpreting this comparison.");
   const fixture = JSON.parse(record.fixture);
-  const params = new URLSearchParams(location.search);
-  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
-    params.get("fixture") === item.fixture_sha256;
-  const readingPin = pinned && (params.has("flags") || params.has("reading"));
-  const otherSettings = ["alpha","training","weight","trace","counts","query"].some(k => params.has(k));
-  if ((readingPin && (!fixture.flags || params.getAll("flags").length !== 1 ||
-      params.getAll("reading").length !== 1)) || (pinned && fixture.flags && otherSettings))
-    throw Error("The requested reading or flag setting is unavailable.");
-  const crossFitPin = pinned && (params.has("alpha") || params.has("training"));
-  if (crossFitPin && (!fixture.folds || params.has("weight") || params.has("trace") || params.has("query")))
-    throw Error("The requested fit or penalty is unavailable.");
-  if (pinned && params.has("weight") && (!fixture.last_row_weights || params.has("trace")))
-    throw Error("The requested weight or query is unavailable.");
+  const pin = uniqueResult && hasSettings && params.get("model") === model &&
+    params.get("revision") === item.revision && params.get("fixture") === item.fixture_sha256 ? params : null;
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !item.forest_replay)
+    throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
   ]);
@@ -361,9 +361,9 @@ async function inspectOperation(panel, model, item) {
       }
     });
   }
-  const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs)
-    : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, crossFitPin && params)
-    : fixture.flags ? inspectReadings(model, item, fixture, outputs, readingPin && params)
+  const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
+    : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
+    : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
     : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
   input.append(text("summary", "Training and query inputs"),
@@ -378,7 +378,7 @@ async function inspectOperation(panel, model, item) {
   if (item.forest_replay) {
     const votes = text("div", "Checking the separate tree replay…", "votes");
     panel.prepend(votes);
-    inspectVotes(votes, item, model).catch(error => {
+    inspectVotes(votes, item, model, pin).catch(error => {
       votes.textContent = `Vote replay unavailable: ${error.message}`;
     });
   }
@@ -536,7 +536,6 @@ fetch("evidence.json").then(response => {
   }
   const modules = [...new Set(data.estimators.map(row => row.module))].sort();
   $("coverage").textContent = `Across all records: ${data.direct_count} paths directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Choose a revision to see only its operation results.`;
-  const params = new URLSearchParams(location.search);
   const model = params.get("model");
   const revisions = new Set(data.estimators.flatMap(row => (row.operations ?? []).map(op => op.revision)));
   for (const revision of revisions) {
@@ -580,10 +579,9 @@ fetch("evidence.json").then(response => {
   };
   ["search", "status", "module", "scope", "revision"].forEach(id => $(id).addEventListener("input", update));
   update();
-  if (params.has("fixture") || params.has("flags") || params.has("reading") ||
+  if (params.has("fixture") || hasSettings ||
       (params.has("revision") && !revisions.has(params.get("revision")))) {
-    const unique = ["model", "revision", "fixture"].every(k => params.getAll(k).length === 1);
-    const result = unique && [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
+    const result = uniqueResult && [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
       node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
       node.dataset.revision === params.get("revision"));
     if (result) {

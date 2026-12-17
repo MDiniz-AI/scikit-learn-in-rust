@@ -409,6 +409,27 @@ fn evidence_viewer() -> Result<()> {
     check_evidence(&mut Browser::launch()?, &url)
 }
 
+fn check_operation_link(browser: &mut Browser, url: &str, expected: &str) -> Result<()> {
+    browser.open(url)?;
+    let response = browser.eval(
+        "const end=performance.now()+5000;
+         const response=()=>document.querySelector('details[open] .record')?.textContent;
+         while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+         return response()",
+    )?;
+    ensure!(
+        response.as_str().is_some_and(|s| s.contains(expected)),
+        "expected {expected:?} at {url}, got {:?}",
+        response
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(140)
+            .collect::<String>()
+    );
+    Ok(())
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -612,19 +633,28 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "bootstrap intervention lost from permalink"
     );
-    browser.open(&trace.replace("17c5f355b98d85678710a723c7c01be61be653fc", &"0".repeat(40)))?;
-    ensure!(
-        browser.eval(
-            r#"
-            const end=performance.now()+5000;
-            const missing=()=>document.querySelector('.votes')?.textContent.includes('experiment is unavailable');
-            while(!missing() && performance.now()<end) await frame();
-            return missing() && !document.querySelector('.vote-controls') &&
-                document.querySelectorAll('.record tr.outside').length===4;
-        "#,
-        )? == true,
-        "stale tree replay silently fell back or hid the original comparison"
-    );
+    let revision = "17c5f355b98d85678710a723c7c01be61be653fc";
+    for address in [
+        trace.replace(revision, &"0".repeat(40)),
+        trace.replace(&format!("&trace={revision}"), ""),
+        format!("{trace}&counts=rust"),
+        format!("{trace}&query=3"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                r#"
+                const end=performance.now()+5000;
+                const replay=()=>document.querySelector('.votes');
+                while((!replay() || replay().textContent.startsWith('Checking')) && performance.now()<end) await frame();
+                return replay()?.textContent.includes('experiment is unavailable') &&
+                    !document.querySelector('.vote-controls') &&
+                    document.querySelectorAll('.record tr.outside').length===4;
+            "#,
+            )? == true,
+            "invalid tree replay silently fell back or hid the original comparison: {address}"
+        );
+    }
     let permalink = browser.eval(
         r#"
         el('revision').value='';
@@ -649,16 +679,26 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
           !panel.querySelector('.outside') && el('cards').children.length===1;
     "#)? == true, "RidgeClassifier permalink did not preserve the result");
     let permalink = permalink.as_str().context("missing fixture permalink")?;
-    browser.open(&permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"))?;
-    ensure!(
-        browser.eval(
-            "const end=performance.now()+5000;
-             while(!el('cards').children.length && performance.now()<end) await frame();
-             return !document.querySelector('details[open]') &&
-                 el('matches').textContent.includes('exact archived result is unavailable')"
-        )? == true,
-        "missing estimator opened a different model's comparison"
-    );
+    check_operation_link(
+        browser,
+        &format!("{permalink}&query=3"),
+        "setting is unavailable",
+    )?;
+    for address in [
+        permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"),
+        format!("{url}reliability/?model=linear_model.RidgeClassifier&weight=0&query=4"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                "const end=performance.now()+5000;
+                 while(!el('cards').children.length && performance.now()<end) await frame();
+                 return !document.querySelector('details[open]') &&
+                     el('matches').textContent.includes('exact archived result is unavailable')"
+            )? == true,
+            "incomplete result link fell back at {address}"
+        );
+    }
     let link = browser.eval("return el('weight-example').href")?;
     browser.open(link.as_str().context("missing weight example")?)?;
     let share = browser.eval(r#"
@@ -694,24 +734,18 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return panel.querySelector('a').href;
     "#)?;
     let share = share.as_str().context("missing weight path link")?;
-    for (address, expected) in [
-        (share.to_owned(), "Rust 97, Python 97"),
-        (
-            share.replace("0.000011", "0.000012"),
-            "requested weight or query is unavailable",
-        ),
+    check_operation_link(browser, share, "Rust 97, Python 97")?;
+    for address in [
+        share.replace("0.000011", "0.000012"),
+        format!("{share}&weight=0.000010"),
+        format!("{share}&query=1"),
+        format!("{share}&counts=own"),
     ] {
-        browser.open(&address)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
+        check_operation_link(
+            browser,
+            &address,
+            "requested weight or query is unavailable",
         )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "weight permalink did not preserve the requested setting"
-        );
     }
     let crossfit = browser.eval("return el('crossfit-example').href")?;
     browser.open(crossfit.as_str().context("missing cross-fit example")?)?;
@@ -746,24 +780,14 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return link;
     "#)?;
     let selected = selected.as_str().context("missing fit link")?;
-    for (url, expected) in [
-        (selected.to_owned(), "Training column: [0, 0, 1, 1, 0, 0]"),
-        (
-            selected.replace("1.0000000000000002", "1.0000000000000004"),
-            "requested fit or penalty is unavailable",
-        ),
+    check_operation_link(browser, selected, "Training column: [0, 0, 1, 1, 0, 0]")?;
+    for address in [
+        selected.replace("1.0000000000000002", "1.0000000000000004"),
+        format!("{selected}&alpha=1"),
+        format!("{selected}&training=Cross-fit"),
+        format!("{selected}&counts=rust"),
     ] {
-        browser.open(&url)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
-        )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "cross-fit permalink did not preserve the requested setting"
-        );
+        check_operation_link(browser, &address, "requested fit or penalty is unavailable")?;
     }
     check_sparse_readings(browser)?;
     println!(
@@ -827,17 +851,7 @@ fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
             (format!("{shared}&flags=off"), invalid),
             (format!("{shared}&query=1"), invalid),
         ] {
-            browser.open(&url)?;
-            let response = browser.eval(
-                "const end=performance.now()+5000;
-                 const response=()=>document.querySelector('details[open] .record')?.textContent;
-                 while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-                 return response()",
-            )?;
-            ensure!(
-                response.as_str().is_some_and(|s| s.contains(expected)),
-                "lost sparse setting at {width}px"
-            );
+            check_operation_link(browser, &url, expected)?;
         }
     }
     Ok(())
