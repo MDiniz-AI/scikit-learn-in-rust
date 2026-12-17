@@ -20,6 +20,10 @@ library. It computes all pairwise distances squared with integers, grows
 the clusters from the core rows, rebuilds the input and component buffers,
 and checks the recorded partitions before reporting times.
 
+**Can the filter recover when a column contains a 1?** The
+[two-host follow-up](dbscan-9808ff5e/README.md) tests a wider gap
+and a fourth layout where removing a single neighbor changes a core decision.
+
 ## Which pairs can we skip?
 
 Each of 192 groups contains the readings `[0, 0, 1, 2, 5]`, with weights
@@ -113,7 +117,7 @@ against the original. Dense controls use the same projection rule in
 both builds. Their variability cautions against attributing small
 timing differences to the sparse filter.
 
-The [runner](../../benchmarks/studies/dbscan.py) shuffles the five
+The [original runner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/c7c81a3d0bc64349e429050d668aab483188626a/benchmarks/studies/dbscan.py) shuffles the five
 engines with seed 42, rotates the order, and follows each rotation
 with its reverse. Every engine occupies each position twice. Each
 worker measures five fits after the first and checks the final fit.

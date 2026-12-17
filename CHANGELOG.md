@@ -35,6 +35,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Fit `DBSCAN` on [sparse rows with signed weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise).
   Rust `partition` returns core row indices. Python keeps nonempty
   sparse core rows in CSR and preserves numeric dtypes on dense input too.
+- Replay [four encodings of one DBSCAN graph](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dbscan-9808ff5e/README.md)
+  with `python3 benchmarks/studies/check_dbscan.py --gap`. The strict
+  magnitude cut sped up the boundary case on both hosts, but the
+  single-axis CSR case got slower.
 
 ### Changed
 

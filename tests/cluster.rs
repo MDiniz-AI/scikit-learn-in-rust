@@ -143,6 +143,39 @@ fn sparse_zero_cut_cannot_split_a_chain_that_reaches_zero_at_the_boundary() -> R
 }
 
 #[test]
+fn magnitude_gap_preserves_an_inhibitory_neighbor_exactly_at_the_radius() -> Result<()> {
+    // At 2 the negative point still touches 1, keeping its mass at 2.
+    // Move it one ulp outward and 1 becomes core. Column 1, not column 0,
+    // is the widest; the last two rows also test the 1-to-8 separation.
+    let weights = array![2., 1., -1., 1., 2.];
+    let rule = DBSCAN::new(1.).with_min_samples(3);
+    for sign in [-1., 1.] {
+        for edge in [2_f64.next_down(), 2., 2_f64.next_up()] {
+            let rows = array![
+                [0., 1.],
+                [sign, 1.],
+                [sign * edge, 1.],
+                [sign, 8.],
+                [sign, 9.]
+            ];
+            let csr = Features::from(&rows).to_csr()?;
+            let strided = rows.t().as_standard_layout().to_owned().reversed_axes();
+            for data in [Features::from(&rows), (&strided).into(), (&csr).into()] {
+                let fit = rule.partition(data, Some(&weights))?;
+                let core: &[usize] = if edge <= 2. {
+                    &[0, 3, 4]
+                } else {
+                    &[0, 1, 3, 4]
+                };
+                assert_eq!(fit.core_sample_indices, core);
+                assert_eq!(fit.labels, array![0, 0, -1, 1, 1]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn dbscan_needs_no_workspace_per_unobserved_feature_or_neighbor_pair() -> Result<()> {
     let (n, p) = (20_000, 1_000_000_000);
     let x = CsrMatrix::new(
