@@ -10,6 +10,7 @@ const PIPELINE: [&str; 3] = [
     "linear_model.RidgeClassifier",
 ];
 const FIXTURE: &str = "15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84";
+const OPERATION: &str = "median with or without flags → scale → reload → ridge margins and labels";
 
 fn compare(row: &Measurement, expected: &[(String, f64)]) -> Result<()> {
     let names = row.outputs.as_ref().context("unnamed sparse outputs")?;
@@ -78,14 +79,15 @@ fn projection(row: &Measurement, fill: bool) -> Result<()> {
 pub(super) fn verify(records: &[Measurement]) -> Result<()> {
     for row in records
         .iter()
-        .filter(|r| r.models == PIPELINE || r.fixture_sha256 == FIXTURE)
+        .filter(|r| r.operation == OPERATION || r.fixture_sha256 == FIXTURE || r.models == PIPELINE)
     {
         let f: Value = serde_json::from_str(&row.fixture)?;
-        if row.fixture_sha256 != FIXTURE && f.get("flags").is_none() {
+        if row.operation != OPERATION && row.fixture_sha256 != FIXTURE && f.get("flags").is_none() {
             continue;
         }
         ensure!(
             row.models == PIPELINE
+                && row.operation == OPERATION
                 && row.fixture_sha256 == FIXTURE
                 && row.case == "pipeline"
                 && row.representation == "CSR → CSC → CSR"
@@ -179,10 +181,14 @@ mod tests {
         verify(rows)?;
         let path = rows.iter().position(|r| r.models == PIPELINE).unwrap();
         let source = rows[path].fixture.clone();
-        rows[path].fixture = source.replace("[[1,3]]", "[]");
-        rows[path].fixture_sha256 = digest(&rows[path].fixture);
-        assert_eq!(rows[path].outcome()?, "passed");
-        assert!(verify(rows).is_err());
+        for key in ["stored_query_zeros", "flags"] {
+            let mut altered: Value = serde_json::from_str(&source)?;
+            altered.as_object_mut().unwrap().remove(key).unwrap();
+            rows[path].fixture = serde_json::to_string(&altered)?;
+            rows[path].fixture_sha256 = digest(&rows[path].fixture);
+            assert_eq!(rows[path].outcome()?, "passed");
+            assert!(verify(rows).is_err());
+        }
         rows[path].fixture = source;
         rows[path].fixture_sha256 = FIXTURE.into();
         rows.retain(|r| r.models != ["impute.MissingIndicator"]);

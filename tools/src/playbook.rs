@@ -816,15 +816,16 @@ fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
             return panel.querySelector('a').href;
         "#)?;
         let shared = shared.as_str().context("missing sparse permalink")?;
+        let invalid = "requested reading or flag setting is unavailable";
         for (url, expected) in [
             (
                 shared.to_owned(),
                 "Last flag: 1. Predicted label: Rust 7, Python 7.",
             ),
-            (
-                shared.replace("reading=missing", "reading=other"),
-                "requested reading or flag setting is unavailable",
-            ),
+            (shared.replace("reading=missing", "reading=other"), invalid),
+            (shared.replace("&flags=on", ""), invalid),
+            (format!("{shared}&flags=off"), invalid),
+            (format!("{shared}&query=1"), invalid),
         ] {
             browser.open(&url)?;
             let response = browser.eval(

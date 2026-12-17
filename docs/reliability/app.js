@@ -328,7 +328,9 @@ async function inspectOperation(panel, model, item) {
   const pinned = params.get("model") === model && params.get("revision") === item.revision &&
     params.get("fixture") === item.fixture_sha256;
   const readingPin = pinned && (params.has("flags") || params.has("reading"));
-  if (readingPin && (!fixture.flags || ["alpha","training","weight","trace","counts","query"].some(k => params.has(k))))
+  const otherSettings = ["alpha","training","weight","trace","counts","query"].some(k => params.has(k));
+  if ((readingPin && (!fixture.flags || params.getAll("flags").length !== 1 ||
+      params.getAll("reading").length !== 1)) || (pinned && fixture.flags && otherSettings))
     throw Error("The requested reading or flag setting is unavailable.");
   const crossFitPin = pinned && (params.has("alpha") || params.has("training"));
   if (crossFitPin && (!fixture.folds || params.has("weight") || params.has("trace") || params.has("query")))
@@ -578,8 +580,10 @@ fetch("evidence.json").then(response => {
   };
   ["search", "status", "module", "scope", "revision"].forEach(id => $(id).addEventListener("input", update));
   update();
-  if (params.has("fixture") || (params.has("revision") && !revisions.has(params.get("revision")))) {
-    const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
+  if (params.has("fixture") || params.has("flags") || params.has("reading") ||
+      (params.has("revision") && !revisions.has(params.get("revision")))) {
+    const unique = ["model", "revision", "fixture"].every(k => params.getAll(k).length === 1);
+    const result = unique && [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
       node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
       node.dataset.revision === params.get("revision"));
     if (result) {
