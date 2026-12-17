@@ -73,8 +73,8 @@ from .neural_network import BernoulliRBM, MLPClassifier, MLPRegressor
 from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
     Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
-    MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
-    SplineTransformer, TargetEncoder, _OneToOne,
+    MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures,
+    PowerTransformer, QuantileTransformer, RobustScaler, SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -259,20 +259,3 @@ class StandardScaler(_OneToOne):
 
     def inverse_transform(self, X, copy=None):
         return self._apply(X, copy, True)
-
-
-class RobustScaler(_OneToOne):
-    """Center and scale by the median and interquartile range of observed values."""
-    _allow_nan = True
-
-    def fit(self, X, y=None):
-        x = _features(X, allow_nan=True)
-        model = _native.Scaler(x, "robust")
-        self.center_, self.scale_ = map(np.asarray, model.stats())
-        return self._store(model, x)
-
-    def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), False))
-
-    def inverse_transform(self, X):
-        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), True))
