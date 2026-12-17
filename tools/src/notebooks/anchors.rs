@@ -206,10 +206,9 @@ pub(super) fn table(archive: &Archive, id: &str, frames: &[(&str, &str)]) -> Res
 <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/{revision}/benchmarks/notebook_anchors.py">the independent calculation</a>.
 Calculation revision <code>{revision}</code>; scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1.
 Notebook SHA-256: <code>{hash}</code>.</p>
-<p>From the checkout containing this table, with Python 3.12:</p>
+<p>From the checkout containing this table, with Rust and <code>uv</code>:</p>
 <pre><code>cargo xtask notebooks
-python -m pip install -r benchmarks/requirements.txt
-python benchmarks/notebook_anchors.py --book {id}</code></pre>
+cargo xtask notebook-check {id}</code></pre>
 <table><caption>Expected output at each slider setting</caption><thead><tr>"#
     );
     for heading in headings {

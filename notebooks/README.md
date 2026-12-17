@@ -58,12 +58,12 @@ For the math behind two of the charts, see the Lean proofs for
 
 ```sh
 cargo xtask notebooks
-python -m pip install -r benchmarks/requirements.txt
-python benchmarks/notebook_anchors.py --book ridge-cv
+cargo xtask notebook-check ridge-cv
 ```
 
 The first command runs the Rust cells and checks their saved results.
-The last two use Python 3.12 to verify the Ridge table independently.
-Omit `--book ridge-cv` to check all 288 settings. To use
+The second uses `uv` to prepare the pinned Python 3.12 environment,
+then independently checks each Ridge result. Omit `ridge-cv` to check
+all 288 settings. To use
 the checkout in Jupyter too, replace the `:dep` line with
 `:dep sklearn_notebooks = { path = "/absolute/path/to/notebooks" }`.

@@ -39,6 +39,8 @@ Usage: cargo xtask <command>
   dataset fetch|verify NAME         Download a dataset or check local files offline
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   movie-ranking [OPTIONS]           Rank future likes against the full cached MovieLens catalogue
+  permutation [OPTIONS]             Measure or check grouped shuffles on cached Adult data
+  notebook-check [BOOK]             Independently replay one or all staged notebook tables
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
@@ -207,7 +209,10 @@ fn main() -> Result<()> {
             | "profile-histogram" | "profile-hdbscan",
             ..,
         ]
-        | ["dataset" | "streams" | "movie-ranking", ..]
+        | [
+            "dataset" | "streams" | "movie-ranking" | "permutation" | "notebook-check",
+            ..,
+        ]
         | ["reference"]
         | ["reference", _]
         | ["profile-neighbors" | "forest-replay"]

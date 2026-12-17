@@ -1519,7 +1519,12 @@ describe a historical US census sample, not current or individual prospects.
 both](docs/research/permutation.md) on the same held-out rows. Compare
 two feature budgets in native histogram boosting. The exercise includes
 a two-row calculation, five development folds and twelve independent
-synthetic controls.
+synthetic controls. With Adult cached, check the held-out losses and
+paired changes against the published numbers:
+
+```sh
+cargo xtask permutation --check docs/research/permutation-8cb80a12.json
+```
 
 #### Bike Sharing: can a calendar predict a future year?
 
