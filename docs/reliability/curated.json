@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-4b44bc8.json",
     "docs/reliability/runs/operations-e246193.json",
     "docs/reliability/runs/operations-5d5d67c.json",
     "docs/reliability/runs/operations-07f7910.json",
@@ -19,6 +20,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a",
       "e2461938dde54b1fafeee365f8c878329c47eb9f",
       "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310",
       "07f79102cc5d9eb961340d359872ca5912312d66",
@@ -4100,6 +4102,8 @@
       "module": "svm",
       "name": "LinearSVC",
       "tests": [
+        "tests/svm_linear.rs",
+        "tests/test_linear_svc.py",
         "benchmarks/tests/svm_reference.rs"
       ]
     },
@@ -4119,6 +4123,8 @@
       "module": "svm",
       "name": "LinearSVR",
       "tests": [
+        "tests/svm_linear.rs",
+        "tests/test_linear_svr.py",
         "benchmarks/tests/svm_reference.rs"
       ]
     },

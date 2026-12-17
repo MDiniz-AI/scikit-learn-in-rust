@@ -665,7 +665,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             }
             filter('scope','');
             filter('search','decision_function');
-            if(cards.children.length!==1 || !cards.textContent.includes('RidgeClassifier'))
+            if(cards.children.length!==2 || !['RidgeClassifier','LinearSVC'].every(name=>cards.textContent.includes(name)))
                 throw Error('operation filter');
             filter('search','TfidfVectorizer');
             const tfidf = [...cards.querySelectorAll('details[data-fixture]')].find(node=>
@@ -690,10 +690,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const text=rev=>sparse(rev) && !rev.startsWith('a818efc');
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
-            const direct=rev=>mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
+            const direct=rev=>svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==19 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==21 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -721,7 +722,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                    models.has('neighbors.NearestCentroid')!==text(rev) ||
                     ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
                         models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
-                    ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
+                     ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
+                     ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -732,10 +734,13 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
                     throw Error('pipeline-only scaler counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
+                if(cards.children.length!==(svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
+                   cards.textContent.includes('LinearSVC')!==svm(rev) || cards.textContent.includes('LinearSVR'))
+                    throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 const gap=rev.startsWith('5d5d67c');
-                if(cards.children.length!==(gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
                    cards.textContent.includes('MLPRegressor')!==gap ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
                    cards.textContent.includes('NearestCentroid')!==text(rev))
@@ -951,11 +956,75 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_centroids(browser)?;
     check_bayes(browser)?;
     check_restarts(browser)?;
+    check_margins(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes and 19 MLP settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP and 14 margin settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_margins(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('margin-example').href")?;
+    let link = link.as_str().context("missing one-hot margin example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Exact optimum: ash. Rust: ash. Python: sky.")?;
+        let share = browser.eval(r#"
+            const panel=document.querySelector('.margins'), raw=panel.querySelector('details');
+            const [tol,query]=panel.querySelectorAll('select');
+            if(!tol.labels.length || !query.labels.length || tol.value!=='1e-9' || query.value!=='5' ||
+               query.length!==7 || tol.length!==2) throw Error('wrong initial margin query');
+            raw.open=true;
+            let share;
+            for(const [key,python,differences] of [['1e-4','1001101',3],['1e-9','1101101',2]]) {
+                tol.value=key;
+                tol.dispatchEvent(new Event('change'));
+                for(const [j,rust] of [...'1101000'].entries()) {
+                    query.selectedIndex=j;
+                    query.dispatchEvent(new Event('change'));
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const label=bit=>bit==='1'?'sky':'ash';
+                    const expected=['1000000'[j],rust,python[j]].map(label);
+                    const href=panel.querySelector('a').href, params=new URL(href).searchParams;
+                    if(expected.some((v,i)=>rows.at(-1).cells[i+1].textContent!==v) ||
+                       rows.length!==[5,5,5,3,4,5,5][j] ||
+                       !!panel.querySelector('.changed-vote')!==(rust!==python[j]) ||
+                       raw.querySelectorAll('tbody tr').length!==32 ||
+                       raw.querySelectorAll('.outside').length!==differences ||
+                       params.get('tol')!==key || params.get('query')!==String(j+1) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error(`wrong margin: ${key} query ${j+1}`);
+                    if(j===4 && key==='1e-9' && (rows[1].cells[0].textContent!=='tone_dark' ||
+                       +rows[2].cells[2].textContent!==-3.80547e-13 || +rows[2].cells[3].textContent!==6.72249e-13))
+                        throw Error('lost the sign of the unseen hue margin');
+                    if(j===1 && key==='1e-4') share=href;
+                }
+            }
+            return share;
+        "#)?;
+        let share = share.as_str().context("missing tolerance link")?;
+        check_operation_link(
+            browser,
+            share,
+            "Exact optimum: ash. Rust: sky. Python: ash.",
+        )?;
+        check_operation_link(
+            browser,
+            &share.replace("svm.LinearSVC", "preprocessing.OneHotEncoder"),
+            "hue_missing",
+        )?;
+        for bad in [
+            link.replace("1e-9", "1e-7"),
+            link.replace("&tol=1e-9", ""),
+            link.replace("query=5", "query=05"),
+            format!("{link}&tol=1e-4"),
+            format!("{link}&step=fit"),
+        ] {
+            check_operation_link(browser, &bad, "requested tolerance or query is unavailable")?;
+        }
+    }
     Ok(())
 }
 
