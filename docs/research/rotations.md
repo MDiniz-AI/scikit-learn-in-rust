@@ -180,18 +180,27 @@ all matter near a decision boundary.
 
 ## Reproduce
 
-From the root with Python 3.12 in a virtual environment:
+From the repository root with Rust and `uv` installed:
 
 ```sh
-python -m pip install -r benchmarks/requirements.txt
-python benchmarks/studies/rotation_cloud.py
-python benchmarks/studies/check_rotations.py docs/research/rotations-0be50352.json
-mkdir -p target
-python benchmarks/studies/rotations.py --output target/rotation-repeat.json
-python benchmarks/studies/check_rotations.py target/rotation-repeat.json
+cargo xtask rotations
 ```
 
-Use a new output path. The checker shares fixture loading, rotation
+Rust prepares the pinned Python 3.12 environment. Both real datasets
+come with scikit-learn. The command redraws the 800 points, compares
+the SVG, checks the three earlier reports and replays the published
+forests. Look at **unseen nines, seeds 50–57**. The mean gain passes,
+but the throughput ratio of .331 misses the .5 requirement. The median
+of paired ratios appears alongside it for comparison.
+
+To time a fresh experiment, choose a new output path. Then check it:
+
+```sh
+cargo xtask rotations --output target/rotation-repeat.json
+cargo xtask rotations --check target/rotation-repeat.json
+```
+
+The checker shares fixture loading, rotation
 and numeric hashing. It regenerates schedules by stream address, checks
 the original 32 inputs, ranks candidate costs by integer cross-products,
 and routes both sets of query IDs while growing each tree in heap order.
