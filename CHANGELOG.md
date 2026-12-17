@@ -29,6 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `cargo xtask profile-summary` now reports the first-to-second timing
   ratio alongside the build comparison for balanced, seeded runs.
 
+- Fit `DBSCAN` on [sparse rows with signed weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise).
+  Rust `partition` returns core row indices. Python keeps nonempty
+  sparse core rows in CSR and preserves numeric dtypes on dense input too.
+
 ### Fixed
 
 - [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)

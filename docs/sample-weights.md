@@ -19,6 +19,69 @@ Labels alone miss this change. The [independent comparison](../benchmarks/tests/
 also checks the core indices and their coordinates on 10,000 rows, including
 duplicates and points exactly on the boundary.
 
+## Can a missingness flag turn a border point into noise?
+
+Start with these five sparse rows. The third feature is zero whenever
+observed. Its median fills the single gap with zero. With radius 5 and
+minimum mass 4, which point will lose its cluster if we append a flag?
+
+| Row | Coordinates | Weight | Mass without flag | Mass with flag |
+|---:|---|---:|---:|---:|
+| 0 | `(0, 0, 0)` | 2 | 4 | 4 |
+| 1 | `(0, 0, NaN)` | 1 | 4 | 3 |
+| 2 | `(3, 4, 0)` | 1 | 4 | 3 |
+| 3 | `(6, 8, 0)` | 0 | 1 | 1 |
+| 4 | `(0, 100, 0)` | −4 | −4 | −4 |
+
+**Row 3 loses its cluster, even though its own mass stays at 1.**
+The distance between rows 1 and 2 goes from 5 to √26. Row 2 loses
+one unit of mass, so it stops being a core point. It still touches
+core row 0, but a border point cannot extend the cluster to row 3.
+The negative weight at row 4 is too far away to affect any other row.
+
+```python
+import numpy as np
+from scipy.sparse import csc_matrix
+from sklearn_rust import DBSCAN, Pipeline, SimpleImputer
+
+x = csc_matrix([[0., 0., 0.], [0., 0., np.nan], [3., 4., 0.],
+                [6., 8., 0.], [0., 100., 0.]])
+for flags in (False, True):
+    model = Pipeline([("fill", SimpleImputer(strategy="median", add_indicator=flags)),
+                      ("group", DBSCAN(eps=5, min_samples=4))])
+    model.fit(x, group__sample_weight=[2, 1, 1, 0, -4])
+    fit = model.named_steps["group"]
+    print(fit.core_sample_indices_.tolist(), fit.labels_.tolist())
+# [0, 1, 2] [0, 0, 0, 0, -1]
+# [0] [0, 0, 0, -1, -1]
+```
+
+DBSCAN itself requires finite rows. A stored zero and an omitted coordinate
+have the same distance. Python copies core rows in training order, retaining
+their numeric dtype and the CSR matrix or array family, including for CSC
+input. With no core rows, `components_` is a dense float64 array of shape
+`(0, n_features)`, as in scikit-learn 1.10.0. In Rust, `partition` returns
+indices without copying core features. The existing dense `fit` and
+`fit_with_sample_weight` methods also return their coordinates.
+
+## Can a constant feature move a cluster?
+
+Put the four rows at 0, 1, 2 and 5. Set `eps=1` and `min_samples=2`.
+The nearest other point to 5 is three units away. Appending the same
+coordinate `2**36` to every row should keep 5 isolated.
+
+On this CSR input scikit-learn 1.10.0 instead puts all four points in
+one cluster. Its squared norms and dot products contain `2**72`. The
+spacing above that value in float64 is `2**20`: even adding 25 leaves
+the norm squared unchanged. Subtracting the rounded terms gives a
+distance of zero. Rust [subtracts coordinates first](sparse-distances.md)
+and returns `[0, 0, 0, -1]` on both dense and CSR rows.
+
+Run `python -m pytest -q tests/test_cluster.py -k dbscan` with the
+[pinned packages](../benchmarks/requirements.txt) and a rebuilt wheel.
+The [checks](../tests/test_cluster.py) reproduce that difference, compare
+the pipeline after reload and test exact-radius ties and failed refits.
+
 ## Is a zero sum enough to reject a batch?
 
 - **DBSCAN** accepts negative weights. Reject an all-zero vector, but
