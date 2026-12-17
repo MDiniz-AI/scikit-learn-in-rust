@@ -601,6 +601,50 @@ def test_invalid_threshold_score_preserves_the_previous_winner(invalid):
     assert_array_equal(model.predict(x), [0, 1] * 2)
 
 
+def test_interpolated_threshold_preserves_a_small_positive_score():
+    # The first fold's knots are 0, 1, 2. At 1.5 the average of 1 and
+    # -(1 - 2**-53) is 2**-54. The second fold contributes zero.
+    x = np.array([0., 2., 1., 3.])[:, None]
+    last = -np.nextafter(1., 0.)
+    scores = iter([0., 1., last, 0., 0., 0.])
+    model = rust.TunedThresholdClassifierCV(
+        _ThresholdMargins(), cv=[([2, 3], [0, 1]), ([0, 1], [2, 3])], thresholds=3,
+        scoring=lambda y, p: next(scores), store_cv_results=True,
+    ).fit(x, [0, 1] * 2)
+    assert_array_equal(model.cv_results_["thresholds"], [0., 1.5, 3.])
+    assert_array_equal(model.cv_results_["scores"], [0., 2.**-55, last / 2])
+    assert model.best_threshold_ == 1.5
+    assert model.best_score_ == 2.**-55
+    assert_array_equal(model.predict(x), [0, 1, 0, 1])
+
+
+def test_interpolated_threshold_does_not_break_a_tie_between_positive_scores():
+    # Interpolating .1 and .9 at 1.3 between 1 and 2 rounds to .34.
+    # Rounding the slope first gives the next larger float instead.
+    x = np.array([0., 2., 1.3, 2.6])[:, None]
+    scores = iter([.34, .1, .9, 0., 0., -2.])
+    model = rust.TunedThresholdClassifierCV(
+        _ThresholdMargins(), cv=[([2, 3], [0, 1]), ([0, 1], [2, 3])], thresholds=3,
+        scoring=lambda y, p: next(scores), store_cv_results=True,
+    ).fit(x, [0, 1] * 2)
+    assert_array_equal(model.cv_results_["scores"], [.17, .17, -.55])
+    assert model.best_threshold_ == 0.
+    assert_array_equal(model.predict(x), [1, 1, 1, 1])
+
+
+def test_threshold_common_grid_can_span_opposite_finite_margins():
+    limit = np.finfo(float).max
+    x = np.array([-limit, 0., 0., limit])[:, None]
+    with np.errstate(all="raise"):
+        model = rust.TunedThresholdClassifierCV(
+            _ThresholdMargins(), cv=[([2, 3], [0, 1]), ([0, 1], [2, 3])], thresholds=3,
+            scoring="accuracy", store_cv_results=True,
+        ).fit(x, [0, 1] * 2)
+    assert_array_equal(model.cv_results_["thresholds"], [-limit, 0., limit])
+    assert_array_equal(model.cv_results_["scores"], [.5, .75, 1.])
+    assert model.best_threshold_ == limit
+
+
 @pytest.mark.parametrize("base,method", [
     (rust.RidgeClassifier, "auto"), (rust.RidgeClassifier, "decision_function"),
     (rust.LogisticRegression, "auto"), (rust.LogisticRegression, "predict_proba"),

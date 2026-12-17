@@ -28,6 +28,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `cargo xtask live` checks linked forecast files as bytes. A temporary
   HTTP error now names the file and status and gets one retry unless
   the server asks the client to wait.
+- `TunedThresholdClassifierCV` now keeps [small differences between cutoff scores](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner)
+  when interpolating across folds, even when a scorer reuses its output.
+  A close winner can differ from scikit-learn's rounded interpolation.
 
 ## 0.13.0 — 2026-12-17
 

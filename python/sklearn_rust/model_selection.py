@@ -656,11 +656,6 @@ class FixedThresholdClassifier(_ThresholdClassifier):
 _CUTOFF_SCALE = 1 << 1074
 
 
-def _cutoff_units(value):
-    numerator, denominator = float(value).as_integer_ratio()
-    return numerator * (_CUTOFF_SCALE // denominator)
-
-
 def _add_cutoff_scores(total, scores):
     if isinstance(total, np.ndarray):
         # Keep the usual floating-point mean for the bounded built-in metrics.
@@ -668,7 +663,52 @@ def _add_cutoff_scores(total, scores):
         return
     # Signed validation scores can cancel after a large or overflowing prefix.
     for i, value in enumerate(scores):
-        total[i] += _cutoff_units(value)
+        numerator, denominator = value.as_integer_ratio()
+        total[i] += numerator << (_CUTOFF_SCALE.bit_length() - denominator.bit_length())
+
+
+def _common_units(*values):
+    """Express binary64 inputs as integers over their largest denominator."""
+    ratios = [value.as_integer_ratio() for value in values]
+    scale = max(d for _, d in ratios)  # All denominators are powers of two.
+    return [n * (scale // d) for n, d in ratios], scale
+
+
+def _cutoff_grid(lo, hi, count):
+    lo, hi = float(lo), float(hi)
+    if not math.isfinite(lo) or not math.isfinite(hi):
+        raise ValueError("Expected finite responses for threshold tuning")
+    if math.isfinite(hi - lo):
+        # linspace replaces the final step with hi even if that step overflows.
+        with np.errstate(over="ignore", under="ignore"):
+            if np.isclose(lo, hi):
+                raise ValueError("Cannot optimize the decision threshold with constant predictions")
+            return np.linspace(lo, hi, count)
+    # The endpoints are finite but their difference is not representable.
+    (a, b), scale = _common_units(lo, hi)
+    steps = count - 1
+    return np.fromiter((((steps - i) * a + i * b) / (steps * scale) for i in range(count)),
+                       float, count=count)
+
+
+def _interpolate_cutoffs(grid, knots, scores):
+    """Extend endpoint scores and round each interior score just once."""
+    if np.array_equal(grid, knots) and np.all(knots[1:] > knots[:-1]):
+        return scores
+    # Equality selects the last occurrence of a repeated knot.
+    right = knots.searchsorted(grid, side="right")
+    left = np.maximum(right - 1, 0)
+    right = np.minimum(right, len(knots) - 1)
+    values = scores[left]
+    between = (grid > knots[left]) & (values != scores[right])
+    for i in np.flatnonzero(between):
+        lo, hi = left[i], right[i]
+        # Even a finite rounded slope can erase a small winning score.
+        # The common coordinate scale cancels in the weighted average.
+        (a, t, b), _ = _common_units(knots[lo], grid[i], knots[hi])
+        (x, y), scale = _common_units(scores[lo], scores[hi])
+        values[i] = ((b - t) * x + (t - a) * y) / ((b - a) * scale)
+    return values
 
 
 class TunedThresholdClassifierCV(_ThresholdClassifier):
@@ -752,9 +792,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 held_x = _take_rows(x, score_idx)
             response = self._scores(m, held_x, method)
             if automatic:
-                grid = np.linspace(response.min(), response.max(), count)
-                if np.isclose(grid[0], grid[-1]):
-                    raise ValueError("Cannot optimize the decision threshold with constant predictions")
+                grid = _cutoff_grid(response.min(), response.max(), count)
             held_out = y_arr[test]
             scores = np.empty(count)
             if custom:
@@ -774,9 +812,9 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 _add_cutoff_scores(total, scores)
 
         if automatic:
-            grid = np.linspace(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
+            grid = _cutoff_grid(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
             for knots, scores in curves:
-                _add_cutoff_scores(total, np.interp(grid, knots, scores))
+                _add_cutoff_scores(total, _interpolate_cutoffs(grid, knots, scores))
         if custom:
             divisor = len(splits) * _CUTOFF_SCALE
             mean = np.fromiter((value / divisor for value in total), float, count=count)
