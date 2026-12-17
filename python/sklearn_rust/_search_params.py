@@ -19,6 +19,24 @@ def _row_count(value):
     return None
 
 
+def _take_rows(value, rows):
+    """Select positions, not index labels. A pairwise block also selects columns."""
+    if value is None:
+        return None
+    if isinstance(value, np.ndarray):
+        return value[rows]
+    if hasattr(value, "iloc"):
+        if isinstance(rows, tuple):
+            # np.ix_ produces two broadcastable arrays; iloc wants two vectors.
+            rows = tuple(axis.ravel() for axis in rows)
+        return value.iloc[rows]
+    if hasattr(value, "shape"):
+        return value[rows]
+    # Keep ragged sequences and mixed-type labels intact.
+    indices = np.flatnonzero(rows) if rows.dtype.kind == "b" else rows
+    return [value[i] for i in indices]
+
+
 class _SearchParams:
     """Plan once per search; gather only the current fit or score's arguments."""
 
@@ -50,15 +68,7 @@ class _SearchParams:
 
     def _take(self, key, rows):
         value = self.full[key]
-        if key not in self._rows:
-            return value
-        if hasattr(value, "iloc"):
-            return value.iloc[rows]
-        if hasattr(value, "shape"):
-            return value[rows]
-        # Keep ragged sequences and mixed-type labels intact.
-        indices = np.flatnonzero(rows) if rows.dtype.kind == "b" else rows
-        return [value[i] for i in indices]
+        return _take_rows(value, rows) if key in self._rows else value
 
     def fit(self, train):
         if not self._rows:

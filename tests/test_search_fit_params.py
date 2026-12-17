@@ -7,6 +7,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import model_selection as ref
 from sklearn.linear_model import Ridge
+from sklearn.preprocessing import OneHotEncoder
 
 import sklearn_rust as rust
 
@@ -108,15 +109,70 @@ def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_ta
     assert side.format == "coo"
 
 
-def test_series_uses_positions_even_when_index_labels_look_like_row_numbers():
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+def test_perfect_weighted_score_does_not_hide_rounded_class_ids(kind):
+    labels = [0, 2**63, 2**63 + 1]
+    x = np.tile(np.eye(3), (4, 1))
+    opts = dict(n_iter=2, random_state=1) if kind == "RandomizedSearchCV" else {}
+    model = getattr(rust, kind)(rust.RidgeClassifier(), {"alpha": [.1, 1.]}, cv=2, **opts)
+    model.fit(x, labels * 4, sample_weight=[1, 2, 4] * 4)
+    assert model.best_score_ == 1.
+    # Comparing an ndarray to the original list can itself promote both to float.
+    assert model.classes_.tolist() == model.predict(x[:3]).tolist() == labels
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+def test_search_preserves_named_rows_through_weighted_sparse_pipeline(kind):
+    pd = pytest.importorskip("pandas")
+    x = pd.DataFrame({"hue": ["sky", "ash"] * 6, "tone": ["dark", "light", "mid"] * 4},
+                     index=[4, 4, 7, 1, 6, 2] * 2)
+    y = pd.Series([1, 0] * 6, name="answer", index=np.arange(12)[::-1])
+    w = pd.Series([1., 2., 3., 0.] * 3, index=y.index)
+    query = pd.DataFrame({"hue": ["unknown", "sky"], "tone": ["mid", "new"]})
+
+    class Checked(rust.LinearSVC):
+        def fit(self, X, y, sample_weight=None):
+            assert sparse.issparse(X)
+            assert y.name == "answer" and y.index.equals(sample_weight.index)
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    class Split(ref.KFold):
+        def split(self, X, target, groups=None):
+            assert X is x and target is y
+            return super().split(X, target, groups)
+
+    # Use an encoder which records the input names to isolate the outer search.
+    encode = rust.Pipeline([("kind", OneHotEncoder(handle_unknown="ignore"))])
+    pipe = rust.Pipeline([("features", encode), ("svm", Checked())])
+    opts = dict(n_iter=2, random_state=3) if kind == "RandomizedSearchCV" else {}
+    grid = {"svm__C": [.025, .1]}
+    cv = Split(3, shuffle=True, random_state=3)
+    actual = getattr(rust, kind)(pipe, grid, cv=cv, **opts).fit(x, y, svm__sample_weight=w)
+    control = getattr(ref, kind)(pipe, grid, cv=cv, error_score="raise", **opts)
+    control.fit(x, y, svm__sample_weight=w)
+    assert_array_equal(actual.feature_names_in_, ["hue", "tone"])
+    features = actual.best_estimator_.named_steps["features"]
+    assert_array_equal(features.get_feature_names_out(),
+                       ["hue_ash", "hue_sky", "tone_dark", "tone_light", "tone_mid"])
+    assert_array_equal(actual.decision_function(query), control.decision_function(query))
+    assert_array_equal(actual.cv_results_["mean_test_score"], control.cv_results_["mean_test_score"])
+    actual.set_params(refit=False).fit(x, y, svm__sample_weight=w)
+    assert not hasattr(actual, "feature_names_in_")
+
+
+def test_series_and_pairwise_frames_use_positions_even_when_labels_look_like_row_numbers():
     pd = pytest.importorskip("pandas")
     x = np.arange(8.)[:, None]
     y = x.ravel() ** 2
     w = pd.Series(np.arange(1., 9.), index=np.arange(8)[::-1])
-    folds = [([2, 0, 3, 1], [7, 4, 5])]
-    control = ref.GridSearchCV(Ridge(), {}, cv=folds).fit(x, y, sample_weight=w)
-    model = rust.GridSearchCV(rust.Ridge(), {}, cv=folds).fit(x, y, sample_weight=w)
-    assert_allclose(model.best_score_, control.best_score_, rtol=0, atol=1e-12)
+    gram = x @ x.T
+    frame = pd.DataFrame(gram, index=w.index, columns=w.index)
+    train, test = [2, 0, 3, 1, 1], [7, 4, 5]
+    pipe = rust.Pipeline([("center", rust.KernelCenterer()), ("reg", rust.Ridge())])
+    model = rust.GridSearchCV(pipe, {}, cv=[(train, test)]).fit(frame, y, reg__sample_weight=w)
+    pipe.fit(gram[train][:, train], y[train], reg__sample_weight=w.to_numpy()[train])
+    expected = pipe.score(gram[test][:, train], y[test])
+    assert_allclose(model.best_score_, expected, rtol=0, atol=1e-12)
 
 
 def test_warn_once_if_score_cannot_use_fit_weights():

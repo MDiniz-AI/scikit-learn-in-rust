@@ -10,8 +10,8 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _not_fitted, _pairwise_input_of, _seed, _tags_of)
-from ._search_params import _SearchParams
+                    _integer, _label_array, _not_fitted, _pairwise_input_of, _seed, _tags_of)
+from ._search_params import _SearchParams, _take_rows
 
 
 def _class_target(y):
@@ -175,7 +175,7 @@ def _search_ranks(scores):
 
 
 def _search_input(X, y):
-    x = X if hasattr(X, "tocsr") else np.asarray(X)
+    x = X if hasattr(X, "tocsr") or hasattr(X, "iloc") else np.asarray(X)
     if not x.ndim or (y is not None and not y.ndim):
         raise TypeError("Expected at least one dimension for X and y")
     if y is not None and y.shape[0] != x.shape[0]:
@@ -208,10 +208,10 @@ def _fold_indices(est, x, train, test):
 def _fit_score(est, x, y, train, test, routed):
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
-    _with_target(est.fit, x[fit_idx], None if y is None else y[train], routed.fit(train))
+    _with_target(est.fit, _take_rows(x, fit_idx), _take_rows(y, train), routed.fit(train))
     # Count both row selections in fit time, but gather validation rows
     # after fit so the two feature copies do not have to coexist.
-    x_test, y_test = x[score_idx], None if y is None else y[test]
+    x_test, y_test = _take_rows(x, score_idx), _take_rows(y, test)
     score_params = routed.score(test)
     fitted = perf_counter()
     score = float(_with_target(est.score, x_test, y_test, score_params))
@@ -258,14 +258,15 @@ class _BaseSearchCV(_Estimator):
         return results, len(splits)
 
     def _run_search(self, X, y, candidates, groups, fit_params):
-        y = None if y is None else np.asarray(y)
+        classifier = self._estimator_type == "classifier"
+        if y is not None and not hasattr(y, "iloc"):
+            y = _label_array(y) if classifier else np.asarray(y)
         x = _search_input(X, y)
         routed = _SearchParams(self.estimator, fit_params, x.shape[0])
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")
-        x, splits = _search_splits(self.cv, x, y, classifier=self._estimator_type == "classifier",
-                                   groups=groups)
+        x, splits = _search_splits(self.cv, x, y, classifier=classifier, groups=groups)
         results, count = self._evaluate(x, y, params, splits, routed)
         del splits  # Release explicit fold snapshots before refitting.
         # Select from the reported ranks, including the all-undefined tie.
@@ -301,6 +302,10 @@ class _BaseSearchCV(_Estimator):
     @property
     def n_features_in_(self):
         return self._refitted().n_features_in_
+
+    @property
+    def feature_names_in_(self):
+        return self._refitted().feature_names_in_
 
     def _response(self, name):
         # Before fit the template determines availability, but calls must
@@ -647,10 +652,10 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 m, held_x = self.estimator, x
             else:
                 fit_idx, score_idx = _fold_indices(self.estimator, x, train, test)
-                m = _fresh_estimator(self.estimator).fit(x[fit_idx], y_arr[train])
+                m = _fresh_estimator(self.estimator).fit(_take_rows(x, fit_idx), y_arr[train])
                 if len(m.classes_) != 2:
                     raise ValueError("Each training fold must contain both classes")
-                held_x = x[score_idx]
+                held_x = _take_rows(x, score_idx)
             response = self._scores(m, held_x, method)
             if automatic:
                 grid = np.linspace(response.min(), response.max(), count)
