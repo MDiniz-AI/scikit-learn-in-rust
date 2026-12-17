@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Group rare labels in `OrdinalEncoder` and `OneHotEncoder` with Rust
+  `CategoryOptions` or Python `min_frequency` and `max_categories`. Choose
+  a one-hot baseline per field after grouping. [Which size wins a tie?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-size-wins-a-tie)
 - Fit Python L2 one-vs-rest `LinearSVC` with sparse rows and sample
   weights in the default build. [Check the class weights and margin](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-class-wins-a-tie).
   Zero now selects the first binary label. The native solver can give
