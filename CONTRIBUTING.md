@@ -296,6 +296,13 @@ On HTTP 502, 503 or 504 it reports the affected file and retries that
 download once after one second. A `Retry-After` header, another HTTP error
 or a digest mismatch stops the check. Run the local recovery exercise with
 `cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
+
+The stream audit checks each raw timing log once against `timings.json`.
+It compares the manifest the page actually loaded at each screen width
+with the checkout, then checks every pair, control and download link.
+To count the requests across all three layouts on loopback, run
+`cargo test --locked -p xtask --bin xtask playbook::stream_studies -- --ignored --exact --nocapture`.
+
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome
 from `docs/` without building the site, run this at the repository root:

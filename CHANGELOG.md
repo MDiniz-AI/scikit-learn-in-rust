@@ -36,7 +36,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   instead of warning and fitting with only the real part. Use a boolean for
   `fit_intercept` and a positive `intercept_scaling` even when it is off.
 - `cargo xtask live` [retries a temporary Pages error once](https://github.com/dmoliveira/scikit-learn-in-rust/issues/528)
-  for the affected download. A wrong SHA-256 still fails immediately.
+  for the affected download. [Raw timing logs](https://github.com/dmoliveira/scikit-learn-in-rust/issues/534)
+  now get one check across three screen widths. A wrong SHA-256 still
+  fails immediately.
 
 ## 0.11.0 — 2026-12-17
 
