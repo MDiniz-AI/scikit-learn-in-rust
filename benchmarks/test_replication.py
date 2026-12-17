@@ -6,13 +6,16 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import math
+from pathlib import Path
 import pickle
 from statistics import quantiles
+import tempfile
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
+from check_replication import block_intervals, check as check_answers
 from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar, check_sgd,
                          day, evaluate, intervals, primary_delta, replay, summarize)
 
@@ -54,6 +57,11 @@ class ReplicationTests(unittest.TestCase):
                     for s in f["horizons"].values())
         self.assertEqual(log.getvalue().count(b"\n"), count)
         self.assertEqual(replayed["pair_log"], dict(answered=count, sha256=sha256(log.getvalue()).hexdigest()))
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, pairs = Path(tmp) / "scores.json", Path(tmp) / "pairs.jsonl"
+            summary.write_text(json.dumps(replayed))
+            pairs.write_bytes(log.getvalue())
+            check_answers([path], args.calendar, summary, pairs)
         for key in ("mode", "protocol_sha256", "transition_rule", "captures", "calendar", "reference_version"):
             self.assertEqual(replayed[key], saved[key])
         self.assertEqual(replayed["mode"], "pilot")
@@ -84,6 +92,38 @@ class ReplicationTests(unittest.TestCase):
                             self.assertEqual(observed[metric].keys(), want[metric].keys())
                             for method, value in observed[metric].items():
                                 self.assertAlmostEqual(value, want[metric][method], delta=1e-9)
+
+    def test_matching_clocks_and_hashes_do_not_prove_forecasts(self):
+        path = ROOT / "docs/streams/pilot-2026-12-16"
+        args = SimpleNamespace(captures=[path], calendar=path / "calendar.json",
+                               check_sgd=False, evaluation=False)
+        log = BytesIO()
+        report = evaluate(args, log)
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, pairs = Path(tmp) / "scores.json", Path(tmp) / "pairs.jsonl"
+            pairs.write_bytes(log.getvalue())
+            altered = json.loads(json.dumps(report))
+            daily = altered["feeds"]["traffic"]["horizons"]["5"]["daily"]["2026-12-16"]
+            for key in ("mae", "paired_minus_last"):
+                daily[key]["residual"] += 1.
+            summary.write_text(json.dumps(altered))
+            with self.assertRaisesRegex(ValueError, "traffic/5 .* residual MAE"):
+                check_answers([path], args.calendar, summary, pairs)
+
+            # Even an unscored prediction must agree independently. Change
+            # one ULP, its loss and the digest, leaving every score intact.
+            first, rest = log.getvalue().split(b"\n", 1)
+            pair = json.loads(first)
+            self.assertFalse(pair["ready"])
+            changed = math.nextafter(pair["prediction"]["residual"], math.inf)
+            pair["prediction"]["residual"] = changed
+            pair["absolute_error"]["residual"] = abs(changed - pair["value"])
+            payload = json.dumps(pair).encode() + b"\n" + rest
+            pairs.write_bytes(payload)
+            report["pair_log"]["sha256"] = sha256(payload).hexdigest()
+            summary.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "weather/3 .* prediction residual"):
+                check_answers([path], args.calendar, summary, pairs)
 
     def test_decimal_comparison_changes_only_the_weather_subgroups(self):
         path = ROOT / "docs/streams/capture"
@@ -324,6 +364,7 @@ class ForecastDecisionTests(unittest.TestCase):
                 cuts = quantiles(means, n=40, method="inclusive")
                 expected[str(block)] = [float(cuts[0]), float(cuts[-1])]
         self.assertEqual(intervals(days), expected)
+        self.assertEqual(block_intervals([None if i in holes else v for i, v in enumerate(days)]), expected)
         self.assertNotEqual(intervals([x for i, x in enumerate(days) if i not in holes]), expected)
 
     def test_whole_missing_day_differs_from_skipped_polls_inside_a_capture(self):
