@@ -18,7 +18,7 @@ import empty_documents
 
 class OperationControls(unittest.TestCase):
     def test_refitted_labels_hide_a_different_penalty(self):
-        (_, ordinary, _), (_, tied, _), _ = ridge_slopes.cases()
+        (_, ordinary), (_, tied), _ = ridge_slopes.cases()
         (train, test), = tied["options"]["cv"]
         for alpha in (1, 2):
             slopes, labels = ridge_slopes.exact(tied, train, test, alpha)
@@ -38,7 +38,7 @@ class OperationControls(unittest.TestCase):
             self.assertEqual(result[f"{layout} · Best score"], .5)
 
     def test_rejecting_a_reading_after_splitting_does_not_count(self):
-        _, (_, valid, _), (_, bad, _) = ridge_slopes.cases()
+        _, (_, valid), (_, bad) = ridge_slopes.cases()
         name = "RidgeClassifierCV"
         self.assertIn("NaN", rejection(API(), name, bad))
         self.assertIsNone(rejection(API(), name, dict(bad, x=valid["x"])))

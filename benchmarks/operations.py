@@ -520,8 +520,8 @@ def run(rust, selected=None):
                "margins can have opposite signs. A gap of 1 means a changed label.")
     for name, case, data, operation, tolerance, reason in search_weights.cases():
         yield from compare(name, case, data, operation, tolerance, reason=reason)
-    for case, data, reason in ridge_slopes.cases():
-        yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14, reason=reason)
+    for case, data in ridge_slopes.cases():
+        yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14)
 
 
 def main():

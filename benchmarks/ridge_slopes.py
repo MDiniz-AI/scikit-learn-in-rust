@@ -7,19 +7,16 @@ from scipy.sparse import csr_matrix
 
 
 OPERATION = "score two penalties → reload → selected α, slopes and refit labels"
-DIFFERENCE = ("On the five training rows the first two slopes tie. Rounding changes the "
-              "winner at +1 from 3 to 41 (gap 38) for both dense penalties and CSR α = 1. "
-              "CSR selects α = 2. The two refitted labels still agree.")
 
 
 def cases():
     common = dict(x=[[-1], [0], [-1], [1], [2], [1], [-1]], y=[3, 41, 97, 41, 3, 3, 97],
                   weights=[1] * 7, layouts=["dense", "CSR"],
                   options=dict(alphas=[1, 2], fit_intercept=False, cv=[([0, 1, 2, 3, 4], [5, 6])]))
-    yield "ordinary", dict(common, weights=[1, 1, 1, 1, 2, 1, 1]), None
-    yield "difficult", common, DIFFERENCE
+    yield "ordinary", dict(common, weights=[1, 1, 1, 1, 2, 1, 1])
+    yield "difficult", common
     yield "invalid", dict(common, x=[[-1], [None], *common["x"][2:]], layouts=["dense"],
-                          one_shot=True), None
+                          one_shot=True)
 
 
 def exact(data, train, test, alpha):
@@ -57,10 +54,16 @@ def responses(api, data, tolerance):
             slopes, labels = exact(data, rows, test, alpha)
             predicted = model.predict(x[test])
             np.testing.assert_array_equal(model.classes_, np.unique(y))
-            np.testing.assert_allclose(model.coef_[:, 0], list(map(float, slopes)),
-                                       atol=tolerance, rtol=0)
-            if not api.rust or rows != train or slopes[0] != slopes[1]:
-                np.testing.assert_array_equal(predicted, labels)
+            # On these small integer inputs the Rust sums and denominator
+            # are exact. Check the rounded ratios even if the labels agree.
+            expected = list(map(float, slopes))
+            if api.rust:
+                np.testing.assert_array_equal(model.coef_[:, 0], expected)
+            else:
+                np.testing.assert_allclose(model.coef_[:, 0], expected, atol=tolerance, rtol=0)
+            if slopes[0] == slopes[1]:
+                np.testing.assert_equal(model.coef_[0, 0], model.coef_[1, 0])
+            np.testing.assert_array_equal(predicted, labels)
             for c, slope in zip(model.classes_, model.coef_[:, 0], strict=True):
                 record(f"{prefix} · Slope {c}", slope)
             for i, label in zip(test, predicted, strict=True):
