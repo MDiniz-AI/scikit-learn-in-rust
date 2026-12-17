@@ -53,6 +53,7 @@ Usage: cargo xtask <command>
   impute-repeat --check             Check both archived runners, both schedules and the decision
   impute-repeat --check PAIRS AA BB Compare a fresh schedule against both controls
   query-repeat PAIRS DRIVER LIB OUT Replay dense queries with one installed extension
+  query-repeat --check              Verify the mixed and all-absent query archives
   query-repeat --check PAIRS AA BB  Check both extension controls against the original run
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline

@@ -1,6 +1,6 @@
 //! A correct-looking control can still come from a different runner.
 //! Bind the observations to the exact input bytes and actual launch order.
-use super::{Study, digest, impute, side, summarize, worker_hashes};
+use super::{Study, digest, impute, query, side, summarize, worker_hashes};
 use crate::profile_summary::median;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -109,11 +109,17 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
     }
     let mut out = format!(
         "Seed {} · {} workers per report · matched A/B, A/A and B/B schedules and results\n\
-         Median within-round ratios; only A/B compares builds. Above 1 favors B.\n\n\
-         | {columns} | B faster | A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|\n",
+         Median within-round ratios; only A/B compares builds. Above 1 favors B.\n",
         source["order_seed"],
         rows.len()
     );
+    let header = if study == Study::Query {
+        out.push_str("Brackets span the middle 95% of all 3,125 block resamples. A clear change must pass 1 and both same-build ranges.\n");
+        " A/B | A/A | B/B | B vs A |\n|---|---|---:|---:|---:|---:|---|"
+    } else {
+        " A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|"
+    };
+    writeln!(out, "\n| {columns} | B faster |{header}")?;
     let mut assessment = None;
     for ((case, setting), times) in cases {
         if (case, setting) == ("Rows", "fit") {
@@ -121,10 +127,15 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         }
         let wins = times[0].iter().filter(|&&r| r > 1.).count();
         let rounds = times[0].len();
-        let [ab, aa, bb] = times.map(median);
+        let comparison = if study == Study::Query {
+            query::comparison(times)
+        } else {
+            let [ab, aa, bb] = times.map(median);
+            format!("{ab:.4} | {aa:.4} | {bb:.4}")
+        };
         writeln!(
             out,
-            "| {case} | {setting} | {wins}/{rounds} | {ab:.4} | {aa:.4} | {bb:.4} |"
+            "| {case} | {setting} | {wins}/{rounds} | {comparison} |"
         )?;
     }
     let row_loss = assessment.map(|(loss, explanation)| {

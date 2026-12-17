@@ -43,6 +43,7 @@ impl Study {
     pub fn run(self, args: &[&str]) -> Result<()> {
         match args {
             ["--check"] if self == Self::Impute => impute::archive(),
+            ["--check"] if self == Self::Query => query::archive(),
             ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
             [input, driver, lib, output] if self == Self::Query => {
                 replay(self, input, driver, Some(lib), output)
@@ -55,7 +56,7 @@ impl Study {
                     Self::Weights => ("weight-repeat", "PAIRS AA BB"),
                     Self::Impute => ("impute-repeat", "[PAIRS AA BB]"),
                     Self::Query => anyhow::bail!(
-                        "usage: cargo xtask query-repeat PAIRS DRIVER LIB OUT | --check PAIRS AA BB"
+                        "usage: cargo xtask query-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
                     ),
                 };
                 anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")

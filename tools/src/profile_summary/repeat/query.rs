@@ -1,9 +1,70 @@
 //! An installed vocabulary has two moving parts: the wrapper and the
 //! extension. A control must load the chosen pair in both schedule slots.
-use super::{check_rate, ratios, sha256, side};
+use super::{Study, check, check_rate, digest, ratios, sha256, side};
+use crate::profile_summary::{measurement, median};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write, fs};
+
+#[cfg(test)]
+mod tests;
+
+// The archive hash covers the three original files, including all trials,
+// in A/B, A/A, B/B order. A fresh replay has its own measurements.
+const ARCHIVES: &[(&str, &str, &str)] = &[
+    (
+        "d731c24",
+        "mixed",
+        "2c95ed73504dd7f3f5e7de8f582e735b032c4bb9207cbd41cb36d6fa09c51ba7",
+    ),
+    (
+        "d731c24",
+        "absent",
+        "65b7e717619e0b75fe536ea3b32d8b0b4b5365283b9fc55c54aa9df18cefc729",
+    ),
+];
+
+fn triplet(revision: &str, fixture: &str) -> Result<[Vec<u8>; 3]> {
+    let root = crate::root()?.join("docs/profiles");
+    let read = |slot: &str| fs::read(root.join(format!("query-{revision}-{fixture}-{slot}.json")));
+    Ok([read("ab")?, read("aa")?, read("bb")?])
+}
+
+pub(super) fn archive() -> Result<()> {
+    let mut out = String::new();
+    for &(revision, fixture, expected) in ARCHIVES {
+        let files = triplet(revision, fixture)?;
+        ensure!(
+            digest(&files.concat()) == expected,
+            "changed {revision} {fixture} query archive"
+        );
+        let checked = check::read(Study::Query, &files)?;
+        writeln!(out, "## {revision} · {fixture}\n\n{}", checked.text)?;
+    }
+    print!("{out}");
+    Ok(())
+}
+
+// Compare unrounded endpoints. Even a range entirely above one may
+// overlap a same-build range on a noisy schedule.
+pub(super) fn comparison(times: [Vec<f64>; 3]) -> String {
+    let [ab, aa, bb] = times.each_ref().map(|v| ratios::interval(v));
+    let verdict = if ab.0 > 1. && ab.0 > aa.1 && ab.0 > bb.1 {
+        "faster"
+    } else if ab.1 < 1. && ab.1 < aa.0 && ab.1 < bb.0 {
+        "slower"
+    } else {
+        "unclear"
+    };
+    let [main, before, after] = times.map(median);
+    let show = |m: f64, (lo, hi): (f64, f64)| format!("{m:.4} [{lo:.4}, {hi:.4}]");
+    format!(
+        "{} | {} | {} | {verdict}",
+        show(main, ab),
+        show(before, aa),
+        show(after, bb)
+    )
+}
 
 pub(super) fn same_answers(a: &Value, b: &Value) -> bool {
     [
@@ -31,7 +92,7 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
     } else {
         &report["host"]
     };
-    let (widths, queries): (&[(u64, u64)], u64) = match report["study"].as_str() {
+    let (widths, queries, expected): (&[(u64, u64)], u64, &str) = match report["study"].as_str() {
         Some("dense-query-v1") => {
             ensure!(
                 report["rows"] == 32768
@@ -39,14 +100,22 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
                     && report["seeds"] == json!([552, 553]),
                 "different document generator"
             );
-            (&[(32, 46995), (512, 51109)], 8193)
+            (
+                &[(32, 46995), (512, 51109)],
+                8193,
+                "f6b5c8e545ca0e1d272bc55842d116022172026ecd3879f66cd79ceba3cbb591",
+            )
         }
         Some("dense-query-absent-v1") => {
             ensure!(
                 report["rows"] == 8192 && report["query"] == "alternating blank and unknown",
                 "different all-absent fixture"
             );
-            (&[(8192, 0)], 2048)
+            (
+                &[(8192, 0)],
+                2048,
+                "0bfa7423416a0785aa1ed65b31018375fb229ff5d4ed0b6a088cdb77f13b5690",
+            )
         }
         _ => anyhow::bail!("expected a dense query study"),
     };
@@ -69,6 +138,7 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
         "expected ten rounds of query pairs"
     );
     let mut cases = BTreeMap::new();
+    let mut workload = Vec::with_capacity(runs.len());
     let mut wrappers = [None; 2];
     let mut inputs = BTreeMap::new();
     let mut common = None;
@@ -106,28 +176,49 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
                 && *common.get_or_insert(env) == env,
             "extension, wrapper, input or environment changed"
         );
-        for key in ["vocabulary_sha256", "query_sha256", "csr_sha256"] {
-            sha256(&result[key])?;
-        }
+        // Pin the exact launch log and answers, even if all three runs
+        // were shuffled or edited identically. Use positional fields so
+        // changing JSON object key order cannot change the digest.
+        workload.push([
+            &row["round"],
+            &row["build"],
+            &job["output"],
+            &job["width"],
+            &result["inputs_sha256"],
+            &result["vocabulary_sha256"],
+            &result["query_sha256"],
+            &result["csr_sha256"],
+        ]);
         let (first, order) = cases.entry((output, width)).or_insert((result, Vec::new()));
         let phase = &result["transform"];
         let limit = if output == "tfidf_f64" { 1e-13 } else { 0. };
         ensure!(
             same_answers(first, result)
+                && result.as_object().is_some_and(|m| m.len() == 11)
                 && result["query_entries"] == entries
                 && result["max_abs_error"]
                     .as_f64()
                     .is_some_and(|e| (0. ..=limit).contains(&e))
+                && phase.as_object().is_some_and(|m| m.len() == 6)
                 && phase["trials_ms"].as_array().is_some_and(|a| a.len() == 7),
             "different query results or missing measurements"
         );
         check_rate(phase, queries)?;
+        let [time, start, _, _] = measurement(phase)?;
+        ensure!(
+            start > 0. && phase["median_ms"].as_f64() == Some(time),
+            "expected a measured RSS baseline and the exact middle trial"
+        );
         order.push((round, slot));
     }
     ensure!(
         cases.len() == 3 * widths.len()
             && cases.values().all(|(_, order)| ratios::balanced(order, 10)),
         "expected complete reversed query schedules"
+    );
+    ensure!(
+        digest(&serde_json::to_vec(&workload)?) == expected,
+        "launch order, inputs, vocabulary or outputs differ from the registered query study"
     );
     Ok(())
 }
