@@ -182,7 +182,7 @@ class MaxAbsScaler(_Extrema):
             out /= self.scale_
 
     def _sparse(self, x, inverse, clip):
-        from scipy.sparse import csr_array, sparray
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
         if self._narrow:
             out = x.astype(_float_dtype(x), copy=True).tocsr()
@@ -851,7 +851,7 @@ class OneHotEncoder(_Transformer):
         if self.sparse_output and model.n_features_out() == 0:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
-            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+            from scipy.sparse import csr_matrix
             return csr_matrix(model.transform(table, False), dtype=dtype)
         out = _unpack(model.transform(table, bool(self.sparse_output)))
         return out.astype(dtype, copy=False)
