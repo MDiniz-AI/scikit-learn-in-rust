@@ -203,6 +203,56 @@ function inspectWeights(model, item, fixture, outputs) {
   return panel;
 }
 
+function inspectReadings(model, item, fixture, outputs, pin) {
+  const panel = text("div", "", "votes readings");
+  const controls = text("div", "", "vote-controls");
+  const flags = document.createElement("select"), reading = document.createElement("select");
+  flags.add(new Option("No flags", "off"));
+  flags.add(new Option("Append flags", "on"));
+  reading.add(new Option("Implicit zero", "absent"));
+  reading.add(new Option("Stored zero", "zero"));
+  reading.add(new Option("Stored NaN", "missing"));
+  flags.value = pin ? pin.get("flags") : "off";
+  reading.value = pin ? pin.get("reading") : "absent";
+  if (!flags.value || !reading.value) throw Error("The requested reading or flag setting is unavailable.");
+  for (const [label, input] of [["Training fit", flags], ["Last reading (x3)", reading]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", ""), result = text("div", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "All six recorded decisions at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this fit and reading");
+  function draw() {
+    const prefix = `Flags ${flags.value} · query ${reading.selectedIndex + 1} · `;
+    const rows = outputs.filter(([key]) => key.startsWith(prefix))
+      .map(([key, ...rest]) => [key.slice(prefix.length), ...rest]);
+    const [, rust, python] = rows.find(([key]) => key === "Label");
+    const flag = rows.find(([key]) => key === "Flag x3");
+    const [first, second] = fixture.query[reading.selectedIndex];
+    const fill = rows.find(([key]) => key === "Filled x3")[1];
+    status.textContent = `After filling: [${first}, ${second}, ${fill}]. ${flag ? `Last flag: ${flag[1]}.` : "No flags."} ` +
+      `Predicted label: Rust ${rust}, Python ${python}.`;
+    result.replaceChildren(outputTable(rows, item.tolerance));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      flags:flags.value, reading:reading.value})}`;
+  }
+  flags.onchange = reading.onchange = draw;
+  draw();
+  panel.append(text("strong", "Can a zero change the prediction?"),
+    text("p", "The last sensor’s training median is zero. Switch from a stored zero to a gap. " +
+      "Does the answer change? Try each of the two recorded fits on the same three queries."),
+    controls, status, result,
+    text("p", "Input slots count stored entries in the query. Column x2 had no training values, " +
+      "so only x0, x1 and x3 remain. A positive ridge margin selects 99; otherwise 7."),
+    raw, share, " · ", link("benchmarks/sparse_readings.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/sparse_readings.py"));
+  return panel;
+}
+
 function inspectCrossFit(model, item, fixture, outputs, pin) {
   const panel = text("div", "", "votes crossfit");
   const controls = text("div", "", "vote-controls");
@@ -277,6 +327,11 @@ async function inspectOperation(panel, model, item) {
   const params = new URLSearchParams(location.search);
   const pinned = params.get("model") === model && params.get("revision") === item.revision &&
     params.get("fixture") === item.fixture_sha256;
+  const readingPin = pinned && (params.has("flags") || params.has("reading"));
+  const otherSettings = ["alpha","training","weight","trace","counts","query"].some(k => params.has(k));
+  if ((readingPin && (!fixture.flags || params.getAll("flags").length !== 1 ||
+      params.getAll("reading").length !== 1)) || (pinned && fixture.flags && otherSettings))
+    throw Error("The requested reading or flag setting is unavailable.");
   const crossFitPin = pinned && (params.has("alpha") || params.has("training"));
   if (crossFitPin && (!fixture.folds || params.has("weight") || params.has("trace") || params.has("query")))
     throw Error("The requested fit or penalty is unavailable.");
@@ -308,6 +363,7 @@ async function inspectOperation(panel, model, item) {
   }
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, crossFitPin && params)
+    : fixture.flags ? inspectReadings(model, item, fixture, outputs, readingPin && params)
     : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
   input.append(text("summary", "Training and query inputs"),
@@ -524,8 +580,10 @@ fetch("evidence.json").then(response => {
   };
   ["search", "status", "module", "scope", "revision"].forEach(id => $(id).addEventListener("input", update));
   update();
-  if (params.has("fixture") || (params.has("revision") && !revisions.has(params.get("revision")))) {
-    const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
+  if (params.has("fixture") || params.has("flags") || params.has("reading") ||
+      (params.has("revision") && !revisions.has(params.get("revision")))) {
+    const unique = ["model", "revision", "fixture"].every(k => params.getAll(k).length === 1);
+    const result = unique && [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
       node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
       node.dataset.revision === params.get("revision"));
     if (result) {
