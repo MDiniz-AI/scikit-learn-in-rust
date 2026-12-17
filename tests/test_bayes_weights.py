@@ -9,6 +9,7 @@ from sklearn import naive_bayes
 from sklearn.base import clone
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.pipeline import Pipeline
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -98,6 +99,34 @@ def test_a_zero_weight_code_can_reverse_a_prediction():
         again = pickle.loads(pickle.dumps(wide)).partial_fit([[0]], [7], sample_weight=.5)
         assert_array_equal(again.n_categories_, [1])
         assert_allclose(again.predict_proba([[0]])[0, 0], 35 / 57, rtol=1e-14)
+
+
+def test_category_weights_can_remove_a_class_but_cannot_make_codes_fractional():
+    model = rust.CategoricalNB().fit(X, Y, sample_weight=[0., 1., 0., 0.])
+    tags = get_tags(model).input_tags
+    assert tags.categorical and not tags.sparse
+    assert_array_equal(model.predict(X), [41] * len(X))
+    for rows, reason in [(sparse.csr_array(X), "sparse"), (X / 2, "integer categories")]:
+        for op in (model.fit, model.partial_fit):
+            with pytest.raises(ValueError, match=reason):
+                op(rows, Y, sample_weight=WEIGHTS)
+        with pytest.raises(ValueError, match=reason):
+            model.predict(rows)
+    assert_array_equal(model.class_count_, [0., 1., 0.])
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_only_refitting_can_change_the_weighted_feature_width(name):
+    model = getattr(rust, name)().fit(X, Y, sample_weight=WEIGHTS)
+    narrow = X[:, :1]
+    with pytest.raises(ValueError, match="expecting 2 features"):
+        model.partial_fit(narrow, Y, sample_weight=WEIGHTS)
+    with pytest.raises(ValueError, match="expecting 2 features"):
+        model.predict(narrow)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(X + 1j, Y, sample_weight=WEIGHTS)
+    assert_array_equal(model.class_count_, [.75, 2., 0.])
+    assert model.fit(narrow, Y, sample_weight=WEIGHTS).n_features_in_ == 1
 
 
 def test_binarize_before_weighting_even_on_a_wide_sparse_table():

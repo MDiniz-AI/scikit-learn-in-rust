@@ -98,6 +98,14 @@ class GaussianNB(_BaseNB):
 
 
 class _IncrementalNB(_BaseNB):
+    def _input(self, X, *, reset=False):
+        x = self._checked_matrix(X, None if reset else self.n_features_in_)
+        if self._sparse_input:
+            return _features(x)
+        if hasattr(x, "tocsr"):
+            raise ValueError("CategoricalNB requires dense category codes; sparse input is unsupported")
+        return _array(x)
+
     def __setstate__(self, state):
         # Earlier models stored the effective smoothing in the native fit.
         # Keep using the supplied value on the next batch as well.
@@ -126,7 +134,7 @@ class _IncrementalNB(_BaseNB):
         return masses
 
     def _start(self, X, labels, codes, alpha, sample_weight):
-        x = self._input(X)
+        x = self._input(X, reset=True)
         weights = _weight_vector(sample_weight, len(codes))
         model = self._factory(x, codes, len(labels), self._settings(alpha), self._prior(), weights)
         self.classes_ = labels
@@ -163,6 +171,11 @@ class CategoricalNB(_IncrementalNB):
         self.class_prior = class_prior
         self.min_categories = min_categories
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.categorical = True
+        return tags
+
     def _settings(self, alpha):
         sizes = ()
         if self.min_categories is not None:
@@ -178,7 +191,6 @@ class CategoricalNB(_IncrementalNB):
 
 
 class _DiscreteNB(_IncrementalNB):
-    _input = staticmethod(_features)
     _factory = _native.Discrete
 
     @property
