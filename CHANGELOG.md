@@ -16,6 +16,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
 
+### Changed
+
+- `cargo xtask profile-summary` now splits seeded time ratios by which
+  build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  to see whether a speedup holds in both launch orders.
+
 ## 0.12.0 — 2026-12-17
 
 What happens when a customer orders a color you never saw in training?
