@@ -47,6 +47,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `RidgeCV` and `RidgeClassifierCV` now check inputs before taking the
   first fold. `RidgeCV` also accepts scalar sample weights, reports
   multi-output support and checks query width and complex values.
+- The [forecast replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/)
+  retries a temporary HTTP error once for the affected study file and
+  shows which chart recovered. Other charts keep their loaded data.
 
 ## 0.12.0 — 2026-12-17
 
