@@ -58,19 +58,47 @@ function comparisonTable(title, columns, rows, format = number) {
 // Fetch the original report only on demand. Never substitute a newer run
 // for a stale index entry, even if it used the same fixture.
 const reports = new Map();
-async function verifiedReport(item) {
-  if (!reports.has(item.report)) {
-    reports.set(item.report, fetch(sitePath(item.report)).then(async response => {
-      if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
-      const bytes = await response.arrayBuffer();
-      const hash = await crypto.subtle.digest("SHA-256", bytes);
-      const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
-      return {sha256, report: JSON.parse(new TextDecoder().decode(bytes))};
+class ReportError extends Error {}
+async function readReport(item) {
+  const response = await fetch(sitePath(item.report), {cache: "no-cache"});
+  if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
+  const bytes = await response.arrayBuffer();
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
+  if (sha256 !== item.report_sha256) throw Error("Report SHA-256 differs from the index.");
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function verifiedReport(item) {
+  // Share a pending request across cards, but never cache a failed read.
+  const key = `${item.report_sha256}:${item.report}`;
+  if (!reports.has(key)) {
+    reports.set(key, readReport(item).catch(error => {
+      reports.delete(key);
+      throw new ReportError(error.message);
     }));
   }
-  const {sha256, report} = await reports.get(item.report);
-  if (sha256 !== item.report_sha256) throw Error("Report SHA-256 differs from the index.");
-  return report;
+  return reports.get(key);
+}
+
+async function showReport(panel, load, prefix = "") {
+  try {
+    await load();
+  } catch (error) {
+    const status = text("div", prefix + error.message);
+    status.setAttribute("role", "status");
+    panel.replaceChildren(status);
+    if (!(error instanceof ReportError)) return;
+    const retry = text("button", "Retry report");
+    retry.type = "button";
+    retry.addEventListener("click", () => {
+      panel.tabIndex = -1;
+      panel.focus({preventScroll: true});
+      status.textContent = "Checking report…";
+      showReport(panel, load, prefix);
+    }, {once: true});
+    status.append(" ", retry);
+  }
 }
 
 // Only the named result inherits the link's intervention. A query number
@@ -378,9 +406,7 @@ async function inspectOperation(panel, model, item) {
   if (item.forest_replay) {
     const votes = text("div", "Checking the separate tree replay…", "votes");
     panel.prepend(votes);
-    inspectVotes(votes, item, model, pin).catch(error => {
-      votes.textContent = `Vote replay unavailable: ${error.message}`;
-    });
+    showReport(votes, () => inspectVotes(votes, item, model, pin), "Vote replay unavailable: ");
   }
 }
 
@@ -452,9 +478,7 @@ function render(row, runs, operations, revision) {
     details.addEventListener("toggle", function show() {
       if (!details.open) return;
       details.removeEventListener("toggle", show);
-      inspectOperation(panel, model, item).catch(error => {
-        panel.textContent = error.message;
-      });
+      showReport(panel, () => inspectOperation(panel, model, item));
     });
     card.append(details);
   }

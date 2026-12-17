@@ -430,6 +430,54 @@ fn check_operation_link(browser: &mut Browser, url: &str, expected: &str) -> Res
     Ok(())
 }
 
+fn check_report_recovery(browser: &mut Browser) -> Result<()> {
+    browser.eval(r#"
+        const until = async (check, where) => {
+            const end=performance.now()+5000;
+            while(!check() && performance.now()<end) await frame();
+            if(!check()) throw Error(where);
+        };
+        const rows=[...el('cards').querySelectorAll('details[data-revision^="a818efc"]')];
+        const [a,b]=rows.filter(d=>d.dataset.model==='linear_model.RidgeClassifier');
+        const forest=rows.find(d=>d.querySelector('summary').textContent.includes('stochastic'));
+        const original=window.fetch;
+        let attempts=0, trees=0;
+        window.fetch=async (path,...args) => {
+            if(path==='runs/operations-a818efc.json') {
+                if(++attempts===1) return new Response('',{status:503});
+                if(attempts===2) return new Response('{}');
+            }
+            if(path==='../profiles/forest-votes.json' && ++trees===1) throw TypeError('offline');
+            return original(path,...args);
+        };
+        const failed = node => node.querySelector('.record [role=status] button');
+        const loaded = node => node.querySelector('.record tbody tr');
+        try {
+            a.open=true;
+            await until(()=>a.textContent.includes('503'),'missing HTTP diagnostic');
+            b.open=true;
+            await until(()=>b.textContent.includes('SHA-256 differs') || b.textContent.includes('503'),
+                        'missing archive diagnostic');
+            if(attempts!==2 || !b.textContent.includes('SHA-256 differs') || loaded(a) || loaded(b))
+                throw Error('a failed request poisoned another result or unverified output was shown');
+            failed(a).click();
+            failed(b).click();
+            await until(()=>loaded(a) && loaded(b),'shared archive retry');
+            forest.open=true;
+            await until(()=>failed(forest),'tree replay failure');
+            if(forest.querySelectorAll('.record tr.outside').length!==4 || forest.querySelector('.vote-controls'))
+                throw Error('optional replay hid the original votes');
+            failed(forest).click();
+            await until(()=>forest.querySelector('.vote-controls'),'tree replay retry');
+            if(attempts!==3 || trees!==2 || !forest.textContent.includes('Rust 1/7, Python 1/7'))
+                throw Error('repeated a verified request or loaded the wrong tree replay');
+        } finally {
+            window.fetch=original;
+        }
+    "#)?;
+    Ok(())
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -448,6 +496,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         }
         return paths.size;
     "#)?;
+    check_report_recovery(browser)?;
     let mut coverage = Value::Null;
     for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
