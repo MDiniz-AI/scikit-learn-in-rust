@@ -1,0 +1,69 @@
+"""Keep search fit arguments aligned with rows, independently of kernel columns."""
+import warnings
+from collections.abc import Mapping
+from inspect import signature
+
+import numpy as np
+
+from ._base import _csr_rows
+
+
+def _row_count(value):
+    if isinstance(value, (str, bytes, Mapping)):
+        return None
+    shape = getattr(value, "shape", None)
+    if shape is not None:
+        return shape[0] if len(shape) else None
+    if hasattr(value, "__len__") and hasattr(value, "__getitem__"):
+        return len(value)
+    return None
+
+
+class _SearchParams:
+    """Plan once per search; gather only the current fit or score's arguments."""
+
+    def __init__(self, estimator, params, n):
+        self.full = params.copy()
+        self._rows = set()
+        for key, value in params.items():
+            name = key.rsplit("__", 1)[-1]
+            # A separate validation set can happen to have n rows too.
+            if name in ("X_val", "y_val", "sample_weight_val"):
+                continue
+            if hasattr(value, "__array__") and not hasattr(value, "__getitem__"):
+                value = np.asarray(value)
+            size = _row_count(value)
+            if size != n:
+                if name == "sample_weight" and size is not None:
+                    raise ValueError(f"Expected {n} rows for {key}, got {size}")
+                continue
+            self.full[key] = _csr_rows(value) if hasattr(value, "tocsr") else value
+            self._rows.add(key)
+
+        # A named step's weight is private to that step. Only an unprefixed
+        # weight can also affect the estimator's default validation score.
+        self._weighted = params.get("sample_weight") is not None
+        if self._weighted and "sample_weight" not in signature(estimator.score).parameters:
+            warnings.warn("The estimator's score does not support sample_weight; "
+                          "validation scores will be unweighted.", UserWarning, stacklevel=4)
+            self._weighted = False
+
+    def _take(self, key, rows):
+        value = self.full[key]
+        if key not in self._rows:
+            return value
+        if hasattr(value, "iloc"):
+            return value.iloc[rows]
+        if hasattr(value, "shape"):
+            return value[rows]
+        # Keep ragged sequences and mixed-type labels intact.
+        indices = np.flatnonzero(rows) if rows.dtype.kind == "b" else rows
+        return [value[i] for i in indices]
+
+    def fit(self, train):
+        if not self._rows:
+            return self.full
+        return {key: self._take(key, train) for key in self.full}
+
+    def score(self, test):
+        return {"sample_weight": self._take("sample_weight", test)} if self._weighted else {}

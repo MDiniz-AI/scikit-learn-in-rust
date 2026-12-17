@@ -1,0 +1,162 @@
+"""Can changing just the destination of a weight change a search winner?"""
+import pickle
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
+from sklearn import model_selection as ref
+from sklearn.linear_model import Ridge
+
+import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_only_a_top_level_weight_reaches_validation(kind, nested):
+    x, y = np.ones((6, 1)), [0, 0, 1] * 2
+    model = rust.DummyClassifier(strategy="constant")
+    if nested:
+        model = rust.Pipeline([("inner", rust.Pipeline([("guess", model)]))])
+    prefix = "inner__guess__" if nested else ""
+    params = {prefix + "sample_weight": [1, 1, 5] * 2}
+    space = {prefix + "constant": [0, 1]}
+    opts = dict(n_iter=2, random_state=3) if kind == "RandomizedSearchCV" else {}
+    actual = getattr(rust, kind)(model, space, cv=2, **opts).fit(x, y, **params)
+    control = getattr(ref, kind)(model, space, cv=2, error_score="raise", **opts).fit(x, y, **params)
+    expected = [2/3, 1/3] if nested else [2/7, 5/7]
+    for key in ("split0_test_score", "split1_test_score", "mean_test_score"):
+        assert_array_equal(actual.cv_results_[key], expected)
+        assert_array_equal(actual.cv_results_[key], control.cv_results_[key])
+    assert actual.best_index_ == control.best_index_ == (0 if nested else 1)
+    winner = actual.best_estimator_
+    if nested:
+        winner = winner.named_steps["inner"].named_steps["guess"]
+    assert_array_equal(winner.class_prior_, [2/7, 5/7])
+    # The fit weights do not become defaults for later calls to score.
+    assert actual.score(x, y) == control.score(x, y) == (2/3 if nested else 1/3)
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
+def test_masks_gaps_and_duplicate_rows_match_weighted_ridge(kind, storage):
+    rng = np.random.default_rng(228)
+    x = rng.normal(size=(31, 4))
+    y = x[:, 1] + rng.normal(size=len(x))
+    w = rng.integers(0, 5, size=len(y))
+    rows = np.arange(len(y))
+    splits = [(np.array([9, 3, 1, 1, 2, 14, 7, 18, 19, 25], dtype=np.uint16), [15, 6, 0, 22, 23]),
+              (rows % 3 != 1, rows % 3 == 1)]
+    grid = {"alpha": [.01, .1, 1., 10.]}
+    opts = dict(n_iter=3, random_state=7) if kind == "RandomizedSearchCV" else {}
+
+    class Weights:
+        def __array__(self, dtype=None, copy=None):
+            return np.asarray(w.copy() if copy else w, dtype=dtype)
+
+    control = getattr(ref, kind)(Ridge(), grid, cv=splits, **opts).fit(x, y, sample_weight=w)
+    actual = getattr(rust, kind)(rust.Ridge(), grid, cv=splits, **opts)
+    actual.fit(storage(x), y, sample_weight=Weights())
+    for key, values in control.cv_results_.items():
+        if key.endswith("_test_score"):
+            assert_allclose(actual.cv_results_[key], values, atol=1e-12, rtol=0)
+    assert actual.best_params_ == control.best_params_
+    saved = pickle.loads(pickle.dumps(actual))
+    assert_allclose(saved.predict(x), control.predict(x), atol=1e-12, rtol=0)
+
+
+def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_target():
+    # A square side array is still metadata: select its rows, never its columns.
+    x = np.arange(36).reshape(6, 6)
+    ids = np.arange(6)
+    groups = np.array(["a", "b", "a", "b", "b", "a"])
+    weights = ids + 10
+    side = sparse.coo_matrix(x)
+    records = [[i] * (i + 1) for i in range(6)]
+    validation = (x.copy(), ids.copy())
+    train = np.array([5, 0, 2, 2])
+    test = groups == "b"
+    seen = []
+
+    class Split:
+        def split(self, X, y, **kwargs):
+            assert y is None and list(kwargs) == ["groups"] and kwargs["groups"] is groups
+            yield train, test
+
+    class Probe(rust.KernelRidge):
+        def fit(self, X, *, sample_weight, side_data, log, held, X_val, y_val, sample_weight_val):
+            rows = np.asarray(sample_weight) - 10
+            seen.append(rows.tolist())
+            assert_array_equal(X, x[np.ix_(rows, rows)])
+            assert side_data.format == "csr"
+            assert_array_equal(side_data.toarray(), x[rows])
+            assert log == [records[i] for i in rows]
+            assert held is validation
+            assert X_val is x and y_val is ids and sample_weight_val is weights
+            return self
+
+        def score(self, X, *, sample_weight):
+            assert_array_equal(X, x[test][:, train])
+            assert_array_equal(sample_weight, weights[test])
+            return sum(sample_weight)
+
+    model = rust.GridSearchCV(Probe(kernel="precomputed"), {"alpha": [1., 2.]}, cv=Split())
+    model.fit(x, groups=groups, sample_weight=weights.tolist(), log=records, side_data=side,
+              held=validation, X_val=x, y_val=ids, sample_weight_val=weights)
+    assert seen == [train.tolist(), train.tolist(), ids.tolist()]
+    assert model.best_score_ == weights[test].sum()
+    assert side.format == "coo"
+
+
+def test_series_uses_positions_even_when_index_labels_look_like_row_numbers():
+    pd = pytest.importorskip("pandas")
+    x = np.arange(8.)[:, None]
+    y = x.ravel() ** 2
+    w = pd.Series(np.arange(1., 9.), index=np.arange(8)[::-1])
+    folds = [([2, 0, 3, 1], [7, 4, 5])]
+    control = ref.GridSearchCV(Ridge(), {}, cv=folds).fit(x, y, sample_weight=w)
+    model = rust.GridSearchCV(rust.Ridge(), {}, cv=folds).fit(x, y, sample_weight=w)
+    assert_allclose(model.best_score_, control.best_score_, rtol=0, atol=1e-12)
+
+
+def test_warn_once_if_score_cannot_use_fit_weights():
+    class UnweightedScore(rust.DummyClassifier):
+        def score(self, X, y):
+            return super().score(X, y)
+
+    x, y = np.ones((6, 1)), [0, 0, 1] * 2
+    model = rust.GridSearchCV(UnweightedScore(), {"strategy": ["prior", "most_frequent"]}, cv=2)
+    with pytest.warns(UserWarning, match="does not support sample_weight") as caught:
+        model.fit(x, y, sample_weight=[1, 1, 5] * 2)
+    assert len(caught) == 1
+    assert model.best_score_ == 1/3
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_fold_length_weight_fails_before_drawing_or_consuming_splits(nested):
+    rng, control = np.random.RandomState(4), np.random.RandomState(4)
+    folds = iter([([0, 1, 2], [3, 4, 5])])
+    model = rust.Pipeline([("reg", rust.Ridge())]) if nested else rust.Ridge()
+    prefix = "reg__" if nested else ""
+    search = rust.RandomizedSearchCV(model, {prefix + "alpha": [1., 2., 3.]}, n_iter=1,
+                                     random_state=rng, cv=folds, refit=False)
+    with pytest.raises(ValueError, match="sample_weight"):
+        search.fit(np.ones((6, 1)), np.arange(6), **{prefix + "sample_weight": [1, 2, 3]})
+    assert next(folds)[0] == [0, 1, 2]
+    assert_array_equal(rng.rand(10), control.rand(10))
+
+
+def test_failed_weighted_refit_preserves_previous_predictions_and_scores():
+    class Checked(rust.Ridge):
+        def fit(self, X, y, sample_weight=None):
+            if len(X) == 8 and sample_weight is not None:
+                raise ValueError("full refit refused")
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    x = np.arange(8.)[:, None]
+    search = rust.GridSearchCV(Checked(), {}, cv=2).fit(x, x.ravel())
+    scores, y = search.cv_results_, search.predict(x)
+    with pytest.raises(ValueError, match="full refit refused"):
+        search.fit(x, -x.ravel(), sample_weight=np.arange(1., 9.))
+    assert search.cv_results_ is scores
+    assert_array_equal(search.predict(x), y)

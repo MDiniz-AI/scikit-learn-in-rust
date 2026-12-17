@@ -11,6 +11,7 @@ import numpy as np
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _not_fitted, _pairwise_input_of, _seed, _tags_of)
+from ._search_params import _SearchParams
 
 
 def _class_target(y):
@@ -188,9 +189,11 @@ def _search_splits(cv, x, y, *, classifier, groups):
     return (x.tocsr() if hasattr(x, "tocsr") else x), splits
 
 
-def _with_target(method, x, y):
+def _with_target(method, x, y, params=None):
     """An unsupervised fit or score may only take X."""
-    return method(x) if y is None else method(x, y)
+    if not params:
+        return method(x) if y is None else method(x, y)
+    return method(x, **params) if y is None else method(x, y, **params)
 
 
 def _fold_indices(est, x, train, test):
@@ -202,15 +205,16 @@ def _fold_indices(est, x, train, test):
     return np.ix_(train, train), np.ix_(test, train)
 
 
-def _fit_score(est, x, y, train, test):
+def _fit_score(est, x, y, train, test, routed):
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
-    _with_target(est.fit, x[fit_idx], None if y is None else y[train])
+    _with_target(est.fit, x[fit_idx], None if y is None else y[train], routed.fit(train))
     # Count both row selections in fit time, but gather validation rows
     # after fit so the two feature copies do not have to coexist.
     x_test, y_test = x[score_idx], None if y is None else y[test]
+    score_params = routed.score(test)
     fitted = perf_counter()
-    score = float(_with_target(est.score, x_test, y_test))
+    score = float(_with_target(est.score, x_test, y_test, score_params))
     return score, fitted - start, perf_counter() - fitted
 
 
@@ -225,7 +229,7 @@ class _BaseSearchCV(_Estimator):
         # objects in the results, but fit fresh steps in every fold and refit.
         return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
 
-    def _evaluate(self, x, y, candidates, splits):
+    def _evaluate(self, x, y, candidates, splits, routed):
         scores = np.empty((len(candidates), len(splits)))
         # Only scores need a column per fold. Reuse timing storage per row.
         times = np.empty((2, len(splits)))
@@ -234,7 +238,7 @@ class _BaseSearchCV(_Estimator):
         for i, params in enumerate(candidates):
             for j, (train, test) in enumerate(splits):
                 scores[i, j], times[0, j], times[1, j] = _fit_score(
-                    self._candidate(params), x, y, train, test)
+                    self._candidate(params), x, y, train, test, routed)
             means[:, i] = times.mean(axis=1)
             stds[:, i] = times.std(axis=1)
         results = dict(_parameter_columns(candidates))
@@ -253,15 +257,16 @@ class _BaseSearchCV(_Estimator):
         results["rank_test_score"] = _search_ranks(average)
         return results, len(splits)
 
-    def _run_search(self, X, y, candidates, groups):
+    def _run_search(self, X, y, candidates, groups, fit_params):
         y = None if y is None else np.asarray(y)
         x = _search_input(X, y)
+        routed = _SearchParams(self.estimator, fit_params, x.shape[0])
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")
         x, splits = _search_splits(self.cv, x, y, classifier=self._estimator_type == "classifier",
                                    groups=groups)
-        results, count = self._evaluate(x, y, params, splits)
+        results, count = self._evaluate(x, y, params, splits, routed)
         del splits  # Release explicit fold snapshots before refitting.
         # Select from the reported ranks, including the all-undefined tie.
         best = int(results["rank_test_score"].argmin())
@@ -269,7 +274,7 @@ class _BaseSearchCV(_Estimator):
         if self.refit:
             model = self._candidate(params[best])
             start = perf_counter()
-            _with_target(model.fit, x, y)
+            _with_target(model.fit, x, y, routed.full)
             self.refit_time_ = perf_counter() - start
             self.best_estimator_ = model
         else:
@@ -367,8 +372,9 @@ class GridSearchCV(_BaseSearchCV):
         self.cv = cv
         self.refit = refit
 
-    def fit(self, X, y=None, *, groups=None):
-        return self._run_search(X, y, _grid_candidates(self.param_grid), groups)
+    def fit(self, X, y=None, *, groups=None, **fit_params):
+        """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
+        return self._run_search(X, y, _grid_candidates(self.param_grid), groups, fit_params)
 
 
 def _sample_positions(size, count, random_state):
@@ -447,10 +453,11 @@ class RandomizedSearchCV(_BaseSearchCV):
         self.refit = refit
         self.random_state = random_state
 
-    def fit(self, X, y=None, *, groups=None):
+    def fit(self, X, y=None, *, groups=None, **fit_params):
+        """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
         candidates = _parameter_samples(self.param_distributions, _integer(self.n_iter, "n_iter", 1),
                                         self.random_state)
-        return self._run_search(X, y, candidates, groups)
+        return self._run_search(X, y, candidates, groups, fit_params)
 
 
 class _ThresholdClassifier(_Classifier):
