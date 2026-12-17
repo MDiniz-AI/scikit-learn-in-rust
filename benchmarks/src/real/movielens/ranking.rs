@@ -33,6 +33,9 @@ type Factors = [f32; RANK];
     about = "Predict the next eligible four-star like after 2019-01-01 UTC. Requires the verified MovieLens 25M cache."
 )]
 struct Options {
+    /// Check selection against a fresh stable sort of every candidate per user.
+    #[arg(long)]
+    full_sort: bool,
     /// Write aggregate results to a new JSON file instead of standard output.
     #[arg(long)]
     output: Option<PathBuf>,
@@ -205,20 +208,40 @@ fn factorize(data: &Data) -> (Vec<Factors>, Vec<Factors>) {
     (people, items)
 }
 
-fn top(scores: &mut [f32], seen: &[u32]) -> Vec<usize> {
+fn top(scores: &mut [f32], seen: &[u32], full_sort: bool) -> Result<Vec<usize>> {
     for &i in seen {
         scores[i as usize] = f32::NEG_INFINITY;
     }
     let mut ids: Vec<_> = (0..scores.len())
         .filter(|&i| scores[i].is_finite())
         .collect();
-    let compare = |&a: &usize, &b: &usize| scores[b].total_cmp(&scores[a]).then(a.cmp(&b));
+    ensure!(
+        ids.len() == scores.len() - seen.len(),
+        "non-finite candidate score"
+    );
+    // Both signed zeros are ties. Compact IDs follow ascending movie ID.
+    let by_score = |&a: &usize, &b: &usize| scores[b].partial_cmp(&scores[a]).unwrap();
+    if full_sort {
+        ids.sort_by(by_score);
+        ids.truncate(K);
+        return Ok(ids);
+    }
+    let compare = |a: &usize, b: &usize| by_score(a, b).then(a.cmp(b));
     if ids.len() > K {
         ids.select_nth_unstable_by(K, compare);
         ids.truncate(K);
     }
     ids.sort_unstable_by(compare);
-    ids
+    Ok(ids)
+}
+
+fn popular_unseen(order: &[usize], seen: &[u32]) -> Vec<usize> {
+    order
+        .iter()
+        .copied()
+        .filter(|&id| seen.binary_search(&(id as u32)).is_err())
+        .take(K)
+        .collect()
 }
 
 fn metrics(ids: &[usize], target: usize) -> (usize, [f64; 3]) {
@@ -255,19 +278,35 @@ fn intervals(rows: &[[f64; 3]]) -> Vec<[f64; 2]> {
         .collect()
 }
 
-fn evaluate(data: &Data) -> Result<Value> {
+fn latency(times: &mut [f64]) -> Option<[f64; 2]> {
+    times.sort_unstable_by(f64::total_cmp);
+    (!times.is_empty()).then(|| [times[times.len() / 2], times[times.len() * 95 / 100]])
+}
+
+fn evaluate(data: &Data, full_sort: bool) -> Result<Value> {
     let start = Instant::now();
     let (people, items) = factorize(data);
     let mut result = json!({"split":data.summary, "factor_fit_s":start.elapsed().as_secs_f64(),
         "metrics":["precision@10","recall@10","ndcg@10"],"seed":TRAIN_SEED,"rank":RANK,"epochs":3,
         "bootstrap":{"unit":"user","resamples":BOOTSTRAPS,"seed":SAMPLE_SEED},
-        "k":K, "relevance_stars":4, "candidates":"all unseen training movies"});
+        "full_sort":full_sort, "k":K, "relevance_stars":4, "candidates":"all unseen training movies"});
+    let start = Instant::now();
     let popularity: Vec<_> = data.fans.iter().map(|fans| fans.len() as f32).collect();
+    // A single training-only order suffices for the baseline and for
+    // users without a prior like. Filtering never changes relative order.
+    let mut order = Vec::new();
+    if !full_sort {
+        order.extend(0..items.len());
+        order.sort_by_key(|&id| std::cmp::Reverse(data.fans[id].len()));
+    }
+    result["popularity_fit_s"] = json!(start.elapsed().as_secs_f64());
     let mut baseline = Vec::new();
     for method in ["popularity", "item_cosine", "pairwise"] {
         let mut scores = vec![0.; items.len()];
         let mut covered = vec![false; items.len()];
         let mut times = Vec::new();
+        let mut warm_times = Vec::new();
+        let mut fallback_times = Vec::new();
         let mut rows = Vec::new();
         let mut warm = Vec::new();
         let mut fallback = Vec::new();
@@ -276,7 +315,7 @@ fn evaluate(data: &Data) -> Result<Value> {
         for &(i, target) in &data.queries {
             let user = &data.users[i];
             let clock = Instant::now();
-            match (method, user.last) {
+            let ids = match (method, user.last) {
                 ("item_cosine", Some((_, anchor))) => {
                     let anchor = anchor as usize;
                     scores.fill(0.);
@@ -288,16 +327,22 @@ fn evaluate(data: &Data) -> Result<Value> {
                     for (j, s) in scores.iter_mut().enumerate() {
                         *s /= (popularity[anchor] * popularity[j].max(1.)).sqrt();
                     }
+                    top(&mut scores, &user.seen, full_sort)?
                 }
                 ("pairwise", Some(_)) => {
                     for (score, movie) in scores.iter_mut().zip(&items) {
                         *score = dot(&people[i], movie);
                     }
+                    top(&mut scores, &user.seen, full_sort)?
                 }
-                _ => scores.copy_from_slice(&popularity),
-            }
-            let ids = top(&mut scores, &user.seen);
-            times.push(clock.elapsed().as_secs_f64() * 1000.);
+                _ if full_sort => {
+                    scores.copy_from_slice(&popularity);
+                    top(&mut scores, &user.seen, true)?
+                }
+                _ => popular_unseen(&order, &user.seen),
+            };
+            let elapsed = clock.elapsed().as_secs_f64() * 1000.;
+            times.push(elapsed);
             ensure!(
                 ids.len() == K.min(items.len() - user.seen.len()),
                 "invalid candidate count"
@@ -312,8 +357,10 @@ fn evaluate(data: &Data) -> Result<Value> {
             rows.push(score);
             if user.last.is_some() {
                 warm.push(score);
+                warm_times.push(elapsed);
             } else {
                 fallback.push(score);
+                fallback_times.push(elapsed);
             }
             for j in ids {
                 covered[j] = true;
@@ -327,7 +374,6 @@ fn evaluate(data: &Data) -> Result<Value> {
             .zip(&baseline)
             .map(|(a, b)| std::array::from_fn(|j| a[j] - b[j]))
             .collect();
-        times.sort_unstable_by(f64::total_cmp);
         let count = covered.iter().filter(|&&v| v).count();
         let gained = delta.iter().filter(|d| d[1] > 0.).count();
         let lost = delta.iter().filter(|d| d[1] < 0.).count();
@@ -339,7 +385,10 @@ fn evaluate(data: &Data) -> Result<Value> {
             "warm":(!warm.is_empty()).then(|| average(&warm)), "warm_users":warm.len(),
             "no_past_likes":(!fallback.is_empty()).then(|| average(&fallback)),
             "coverage":count as f64/items.len() as f64,"recommended_items": count,
-            "query_ms_p50_p95":[times[times.len()/2],times[times.len()*95/100]],
+            "query_total_s":times.iter().sum::<f64>()/1000.,
+            "query_ms_p50_p95":latency(&mut times),
+            "warm_query_ms_p50_p95":latency(&mut warm_times),
+            "no_past_likes_query_ms_p50_p95":latency(&mut fallback_times),
         });
     }
     Ok(result)
@@ -361,7 +410,7 @@ pub fn run() -> Result<()> {
     let (mut result, baseline, peak) = profile(|| {
         let mut archive = zip::ZipArchive::new(MOVIELENS.open(0)?)?;
         let data = load(archive.by_name("ml-25m/ratings.csv")?, 25_000_095)?;
-        evaluate(&data)
+        evaluate(&data, args.full_sort)
     })?;
     result["elapsed_s"] = json!(start.elapsed().as_secs_f64());
     result["dataset"] = json!(MOVIELENS);
@@ -396,10 +445,13 @@ mod tests {
         assert_eq!(data.summary["cold_users"], 1);
         assert_eq!(data.summary["no_target"], 1);
         assert_eq!(data.summary["future_likes_outside_catalog"], 1);
-        let ids = top(&mut [100., 1., 2.], &data.users[0].seen);
+        let ids = top(&mut [100., 1., 2.], &data.users[0].seen, false)?;
         assert_eq!(ids, [2, 1]);
         assert_eq!(metrics(&ids, 1), (2, [0.5, 1., 1. / 3f64.log2()]));
-        assert_eq!(top(&mut [0.; 12], &[0]), (1..=10).collect::<Vec<_>>());
+        assert_eq!(
+            top(&mut [0.; 12], &[0], false)?,
+            (1..=10).collect::<Vec<_>>()
+        );
         assert_eq!(metrics(&ids, 0), (0, [0.; 3]));
         Ok(())
     }
@@ -413,13 +465,18 @@ mod tests {
         let data = load(input.as_slice(), 14)?;
         assert_eq!(data.queries, [(0, 1), (5, 0), (6, 1)]);
         assert_eq!(data.summary["no_target"], 1);
-        let result = evaluate(&data)?;
+        let result = evaluate(&data, false)?;
+        let oracle = evaluate(&data, true)?;
         // Popularity order is 30,10,20,40. After prior ratings are removed
         // the three lists have lengths 2,4,3. All three hits are second.
         let discount = 1. / 3f64.log2();
         assert_eq!(result["popularity"]["rank_counts"][2], 3);
         let precision = (0.5 + 0.25 + 1. / 3.) / 3.;
         for method in ["popularity", "item_cosine", "pairwise"] {
+            assert_eq!(
+                result[method]["ordered_sha256"],
+                oracle[method]["ordered_sha256"]
+            );
             assert_eq!(result[method]["macro"][0], precision);
             assert_eq!(result[method]["macro"][1], 1.);
             assert_eq!(result[method]["warm_users"], 1);
@@ -439,6 +496,34 @@ mod tests {
         assert_eq!(result["item_cosine"]["warm"][2], 1.);
         assert_eq!(result["item_cosine"]["rank_counts"][1], 1);
         assert_eq!(result["item_cosine"]["rank_counts"][2], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn full_sort_and_selection_resolve_boundary_ties_and_reject_missing_scores() -> Result<()> {
+        for full_sort in [true, false] {
+            let mut scores = [
+                -0.,
+                4.,
+                0.,
+                3.,
+                2.,
+                2.,
+                -0.,
+                0.,
+                -0.,
+                0.,
+                0.,
+                0.,
+                0.,
+                f32::NAN,
+            ];
+            assert!(top(&mut scores, &[1], full_sort).is_err());
+            let ids = top(&mut scores, &[1, 13], full_sort)?;
+            assert_eq!(ids, [3, 4, 5, 0, 2, 6, 7, 8, 9, 10]);
+            assert_eq!(metrics(&ids, 10), (10, [0.1, 1., 1. / 11f64.log2()]));
+            assert_eq!(metrics(&ids, 11), (0, [0.; 3]));
+        }
         Ok(())
     }
 
