@@ -86,7 +86,10 @@ impl DBSCAN {
         // this one-dimensional window, even for duplicate or boundary points.
         let projected;
         let (key, groups) = match x {
-            Features::Dense(rows) => (rows.column(widest_dense(rows)), None),
+            Features::Dense(rows) => {
+                let (axis, groups) = dense_projection(rows, self.eps);
+                (rows.column(axis), groups)
+            }
             Features::Sparse(rows) => {
                 let (axis, groups) = sparse_projection(rows, self.eps);
                 projected = Vector::from_shape_fn(n, |i| rows.value(i, axis));
@@ -172,57 +175,104 @@ impl DBSCAN {
     }
 }
 
-fn widest_dense(rows: &Matrix) -> usize {
-    rows.columns()
-        .into_iter()
-        .enumerate()
-        .map(|(j, col)| {
-            let lo = col.iter().copied().fold(f64::INFINITY, f64::min);
-            let hi = col.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            (j, hi - lo)
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .unwrap()
-        .0
+struct Column {
+    nonzero: usize,
+    lo: f64,
+    hi: f64,
+    inner: f64,
+    outer: f64,
+}
+
+impl Default for Column {
+    fn default() -> Self {
+        Self {
+            nonzero: 0,
+            lo: f64::INFINITY,
+            hi: f64::NEG_INFINITY,
+            inner: 0.,
+            outer: f64::INFINITY,
+        }
+    }
+}
+
+impl Column {
+    fn observe_nonzero(&mut self, value: f64, eps: f64) {
+        self.nonzero += 1;
+        self.lo = self.lo.min(value);
+        self.hi = self.hi.max(value);
+        if value.abs() <= eps {
+            self.inner = self.inner.max(value.abs());
+        } else {
+            self.outer = self.outer.min(value.abs());
+        }
+    }
+
+    fn spread(&self, n: usize) -> f64 {
+        if self.nonzero < n {
+            self.hi.max(0.) - self.lo.min(0.)
+        } else {
+            self.hi - self.lo
+        }
+    }
+
+    // For |a| <= eps < |b|, |b-a| >= |b|-|a| >= outer-inner.
+    // A strict gap forbids an edge; equality must keep the two sides together.
+    fn separates(&self, n: usize, eps: f64) -> bool {
+        let both_sides = self.outer.is_finite() && (self.nonzero < n || self.inner > 0.);
+        both_sides && self.outer - self.inner > eps
+    }
+}
+
+fn dense_projection(rows: &Matrix, eps: f64) -> (usize, Option<Vec<usize>>) {
+    let (n, p) = rows.dim();
+    let mut groups = None;
+    let mut widest = (0, 0.);
+    for (j, col) in rows.columns().into_iter().enumerate() {
+        let mut range = Column::default();
+        for &value in col {
+            if value != 0. {
+                range.observe_nonzero(value, eps);
+            }
+        }
+        let spread = range.spread(n);
+        if spread >= widest.1 {
+            widest = (j, spread);
+        }
+        if range.separates(n, eps) {
+            // Neighbors must share the first separated column where their
+            // magnitude exceeds eps, or both have none. Keep only that ID.
+            let ids = groups.get_or_insert_with(|| vec![p; n]);
+            for (id, &value) in ids.iter_mut().zip(col) {
+                if *id == p && value.abs() > eps {
+                    *id = j;
+                }
+            }
+        }
+    }
+    (widest.0, groups)
 }
 
 fn sparse_projection(rows: &CsrMatrix, eps: f64) -> (usize, Option<Vec<usize>>) {
     let (n, p) = rows.shape();
-    let mut ranges = HashMap::new();
+    let mut ranges = HashMap::<_, Column>::new();
     for (j, v) in rows.entries() {
-        if v == 0. {
-            continue;
+        if v != 0. {
+            ranges.entry(j).or_default().observe_nonzero(v, eps);
         }
-        let (count, lo, hi, separated) = ranges.entry(j).or_insert((0, v, v, true));
-        *count += 1;
-        *lo = lo.min(v);
-        *hi = hi.max(v);
-        *separated &= v.abs() > eps;
     }
-    // Include zero only when at least one row has an explicit or implicit zero.
     // Resolve equal spreads like the dense scan, independent of hash order.
     let axis = ranges
         .iter()
-        .map(|(&j, &(count, lo, hi, _))| {
-            let spread = if count < n {
-                hi.max(0.) - lo.min(0.)
-            } else {
-                hi - lo
-            };
-            (j, spread)
-        })
+        .map(|(&j, range)| (j, range.spread(n)))
         .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
         .map_or(p - 1, |(j, _)| j);
 
-    // In a separated column no nonzero can reach zero within eps. Neighbors
-    // must therefore share the same first such column, or both have none.
-    // One small nonzero anywhere invalidates the cut for the entire column.
-    ranges.retain(|_, (count, _, _, separated)| *separated && *count < n);
+    ranges.retain(|_, range| range.separates(n, eps));
     let groups = (!ranges.is_empty()).then(|| {
         (0..n)
             .map(|i| {
                 rows.row(i)
-                    .find(|(j, v)| *v != 0. && ranges.contains_key(j))
+                    .find(|(j, v)| v.abs() > eps && ranges.contains_key(j))
                     .map_or(p, |(j, _)| j)
             })
             .collect()
