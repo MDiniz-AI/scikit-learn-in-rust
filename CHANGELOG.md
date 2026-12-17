@@ -31,6 +31,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   It checks training, extrapolation, clipping and inverse transforms
   separately. Pass a new directory instead to measure both revisions locally.
 
+### Changed
+
+- `MinMaxScaler` clips packed rows faster in the [33-feature comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-two-single-pass-loops-take-different-times)
+  on Linux and macOS. Run `cargo xtask profile-extrema --packed NEW_DIR`
+  to compare both loops on your machine.
+
 ### Fixed
 
 - `ComplementNB(norm=True)` now gives equal probabilities when every

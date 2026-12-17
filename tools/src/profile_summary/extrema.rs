@@ -21,12 +21,8 @@ const WIDTH: u64 = 33;
 const LAYOUTS: [&str; 2] = ["Rows", "Columns"];
 const TASKS: [&str; 4] = ["Fit", "Transform", "Clip", "Inverse"];
 const RUNNER: &str = "25fc7978c0a227351f604cd5b999b0518e08ddac99efa74c839f927809850222";
-const SCALERS: [&str; 2] = [
-    "b9f7f8bf8d26c69fd8b88818aa4853a73a8982c1cf10048bc29f7baeccf9cc7b",
-    "baa874659231b50f3d2f73e828dd5df1c4c547899d2adb43bed79b80887ccb2d",
-];
 
-fn check(result: &Value, build: usize, layout: usize, task: usize) -> Result<Measurement> {
+fn check(result: &Value, scaler: &str, layout: usize, task: usize) -> Result<Measurement> {
     let rows = if task == 0 { TRAIN } else { HELD };
     let strides = |n| if layout == 0 { [WIDTH, 1] } else { [1, n] };
     let grid = &*grid::GRID;
@@ -39,7 +35,7 @@ fn check(result: &Value, build: usize, layout: usize, task: usize) -> Result<Mea
     ensure!(
         result.as_object().is_some_and(|o| o.len() == 8)
             && result["runner_sources_sha256"] == RUNNER
-            && result["scaler_sha256"] == SCALERS[build],
+            && result["scaler_sha256"] == scaler,
         "unexpected measurement or scaler sources"
     );
     ensure!(
@@ -116,6 +112,18 @@ impl Case {
 }
 
 pub(super) fn summarize(report: &Value) -> Result<String> {
+    // The first rounded map serves as the original candidate and the
+    // follow-up baseline. Identify it by both its role and its source.
+    let first = &report["runs"][0];
+    let build = side(first)?;
+    let study = [&run::LAYOUT, &run::PACKED]
+        .into_iter()
+        .find(|study| first["result"]["scaler_sha256"] == study.scalers[build])
+        .context("unknown MinMaxScaler comparison")?;
+    render(report, study)
+}
+
+fn render(report: &Value, study: &run::Study) -> Result<String> {
     let hashes = worker_hashes(report)?;
     let host = report["host"].as_str().context("missing host")?;
     ensure!(
@@ -175,7 +183,7 @@ pub(super) fn summarize(report: &Value) -> Result<String> {
         );
         let mut pair = [[0.; 4]; 2];
         for (index, row) in [(first, a), (1 - first, b)] {
-            pair[index] = check(&row["result"], index, layout, task)
+            pair[index] = check(&row["result"], study.scalers[index], layout, task)
                 .with_context(|| format!("round {round}, {job}, build {index}"))?;
             case.order.push((round as u64, index));
         }
@@ -192,8 +200,10 @@ pub(super) fn summarize(report: &Value) -> Result<String> {
         case.render(&key, &mut times, &mut memory)?;
     }
     let [a, b] = hashes.map(|s| &s[..12]);
+    let [before, after] = study.revisions.map(|s| &s[..8]);
+    let label = study.label;
     Ok(format!(
-        "{host}\n\n\
+        "**{label}** · `{before}` → `{after}`\n\n{host}\n\n\
         {} fresh workers · 7 calls each · seed {seed} · baseline `{a}` → current `{b}`\n\n\
         Checked 32,771 training rows, 65,537 independent probes, 33 features, strides and exact answers.\n\n\
         ### Time (ms)\n\n\

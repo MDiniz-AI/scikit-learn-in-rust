@@ -358,7 +358,7 @@ Read across one row before comparing operations.
   [1.0862, 1.1126] and [1.0740, 1.1084]. The M1 split 11/22; both
   ranges crossed one. In its first run, launching the old build first
   or second gave ratios of 1.1913 and 0.8482. The local M5 lost 22/22,
-  adding 0.548 and 0.520 ms per batch. [Track the regression](https://github.com/dmoliveira/scikit-learn-in-rust/issues/502).
+  adding 0.548 and 0.520 ms per batch. [Try a different row traversal](#can-two-single-pass-loops-take-different-times).
 - **Row fit:** no consistent gain. In the second M1 recording the new
   fit won only 3/12, adding 16.5 µs per batch, ratio 0.9760 [0.8583, 0.9943].
 - **Columns:** all four operations won every hosted pair. The comparison
@@ -408,6 +408,62 @@ before calculating ratios. On Linux at seed 497, row clipping started
 at 27.836 → 27.840 MiB and peaked at 44.406 → 44.410 MiB. Both added
 16.570 MiB: the second pass reused the output. Sampling every 0.5 ms
 can miss brief peaks. [Run on Linux and macOS](.github/workflows/extrema.yml).
+
+### Can two single-pass loops take different times?
+
+Yes. Contiguous slices won **44/44 hosted row-clipping pairs** and
+22/22 local pairs. Both loops compute `score = reading * scale + offset`
+and clip it before writing. The [baseline](https://github.com/dmoliveira/scikit-learn-in-rust/commit/b0720b1afdc14a4b7d343fdb69a41fa6c3595946)
+broadcasts two parameter vectors over the matrix. The [candidate](https://github.com/dmoliveira/scikit-learn-in-rust/commit/9f7941d9a504f4d069e253b6c836d46f716265f7)
+walks four contiguous slices: the input row, scale, offset and output
+row. Each starts at column zero again for the next observation. The
+[tests](tests/preprocess.rs) cover a short last lane, signed zero,
+overflow, NaNs and reversed inputs. Columns and strided rows use the
+existing paths.
+
+**Why keep the two roundings?** Fit on 10¹⁵ and 10¹⁵ + 3. At 10¹⁵ + 1,
+subtracting first gives about 0.3333. Multiplying first and then adding
+the offset gives 0.3125. Both lie inside the interval, so clipping
+cannot hide the difference. The [continuation check](benchmarks/tests/continuation_reference/numeric.rs)
+compares both layouts with scikit-learn after a restart.
+
+The [first trial](https://github.com/dmoliveira/scikit-learn-in-rust/issues/502#issuecomment-7803429428)
+only changed the bounds check. Its row-clipping ratio was 1.0004
+[0.9785, 1.0134] with 5/10 wins, so we dropped it. The table below uses
+fresh builds of the **two single-pass loops** with the same probes and
+launch orders as above. Above one favors contiguous slices.
+
+| Host and seed | Row clipping, ms | Paired ratio [block range] | Wins | Baseline first / current first | Column clipping ratio |
+|---|---:|---:|---:|---:|---:|
+| Linux EPYC [497](docs/profiles/extrema-packed-linux-497.json) | 2.1161 → 1.7677 | 1.2126 [1.1565, 1.2446] | 10/10 | 1.2329 / 1.1924 | 1.0019 |
+| Linux EPYC [167](docs/profiles/extrema-packed-linux-167.json) | 2.1094 → 1.7757 | 1.1821 [1.1708, 1.1914] | 12/12 | 1.1725 / 1.1926 | 0.9983 |
+| Virtual M1 [497](docs/profiles/extrema-packed-macos-497.json) | 3.8389 → 2.6001 | 1.5681 [1.5167, 1.6220] | 10/10 | 1.5798 / 1.4706 | 0.9952 |
+| Virtual M1 [167](docs/profiles/extrema-packed-macos-167.json) | 4.1376 → 2.6952 | 1.5113 [1.5017, 1.7872] | 12/12 | 1.5221 / 1.5108 | 0.9967 |
+| M5 Pro [497](docs/profiles/extrema-packed-m5-497.json) | 1.5155 → 0.7046 | 2.1411 [2.1313, 2.1762] | 10/10 | 2.1340 / 2.1482 | 0.9931 |
+| M5 Pro [167](docs/profiles/extrema-packed-m5-167.json) | 1.5073 → 0.7075 | 2.1467 [2.1041, 2.1754] | 12/12 | 2.1426 / 2.1510 | 1.0044 |
+
+The [hosted comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50037456186)
+saved a paired median 0.3751 and 0.3234 ms per Linux batch, and 1.4563
+and 1.4784 ms per M1 batch. On the local M5 Pro the savings were 0.8065
+and 0.8041 ms. Compare within each run: Linux used an EPYC 9V74 here
+and a 9V45 in the original experiment.
+
+- **Controls.** All six column clipping ranges included one. The unchanged
+  Linux row inverse went from 1.0022 [1.0011, 1.0038] to 0.9979
+  [0.9912, 0.9988] between seeds, a 4.1 µs loss on the second seed.
+  All 14 other ranges on each Apple host included one.
+- **Memory.** The median paired change in extra RSS for row clipping was
+  zero except on the second M1 run (+0.047 MiB). There, starting RSS
+  fell by 0.102 MiB and peak RSS fell by 0.062 MiB in paired medians.
+  A lower peak can accompany a larger increase from the starting point.
+
+`cargo xtask profile-extrema --check` replays all twelve recordings.
+Use a fresh directory for a new comparison:
+
+```sh
+cargo xtask profile-extrema --packed target/packed
+cargo xtask profile-summary target/packed/extrema-497.json target/packed/extrema-167.json
+```
 
 ### Does copying a fitted model need a file format?
 

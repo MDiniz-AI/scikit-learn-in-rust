@@ -1,6 +1,6 @@
 //! Export immutable source trees without switching the caller's checkout.
-//! Only the example is new; both revisions already have the paired runner.
-use super::{hex, summarize, worker_hashes};
+//! Every revision uses the same example, paired runner and clock.
+use super::{hex, render, worker_hashes};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -10,27 +10,83 @@ use std::{
     process::{Command, Stdio},
 };
 
-const BEFORE: &str = "7947be428c621926291adf25a0a84bc769539bfe";
-const AFTER: &str = "c1db66d764d7c43c3a1217ee80d71d83ed93a7cd";
 const EXAMPLE: &str = "benchmarks/examples/extrema.rs";
-const RECORDINGS: [(&str, &str); 3] = [
+const AFFINE: &str = "baa874659231b50f3d2f73e828dd5df1c4c547899d2adb43bed79b80887ccb2d";
+
+pub(super) struct Study {
+    pub label: &'static str,
+    pub revisions: [&'static str; 2],
+    pub scalers: [&'static str; 2],
+    changes: &'static [u8],
+}
+
+pub(super) const LAYOUT: Study = Study {
+    label: "MinMaxScaler layouts",
+    revisions: [
+        "7947be428c621926291adf25a0a84bc769539bfe",
+        "c1db66d764d7c43c3a1217ee80d71d83ed93a7cd",
+    ],
+    scalers: [
+        "b9f7f8bf8d26c69fd8b88818aa4853a73a8982c1cf10048bc29f7baeccf9cc7b",
+        AFFINE,
+    ],
+    changes: b"src/preprocessing/scaling.rs\nsrc/preprocessing/scaling/checkpoint.rs\n",
+};
+
+pub(super) const PACKED: Study = Study {
+    label: "MinMaxScaler packed row clipping",
+    revisions: [
+        "b0720b1afdc14a4b7d343fdb69a41fa6c3595946",
+        "9f7941d9a504f4d069e253b6c836d46f716265f7",
+    ],
+    scalers: [
+        AFFINE,
+        "ca42283c77d1e356366e289ee98eb6fc77f5564606f92d0dc6d05eb288ecc90b",
+    ],
+    changes: b"src/preprocessing/scaling.rs\n",
+};
+
+const RECORDINGS: &[(&Study, &str, &str)] = &[
     (
+        &LAYOUT,
         "linux",
         "3180438dc9796db0f2fd40100409a2dd5db638f5b34cf7896d58b61ec617f2d6",
     ),
     (
+        &LAYOUT,
         "macos",
         "79d1c1703d4357addf5f9453e100d2132c6a130d168dcea14fb0501fb43bd478",
     ),
     (
+        &LAYOUT,
         "m5",
         "d5a935dcc65920cac0f173cc837501138f2cc658df0c4f9676d63a79641aadc4",
+    ),
+    (
+        &PACKED,
+        "packed-linux",
+        "3adefb018c344d83b44f99f64d0ae95cb04e8d17e310bb1389b0da852c0cbdd8",
+    ),
+    (
+        &PACKED,
+        "packed-macos",
+        "73daf2b5713e5cb79c16b6e89aa5707ef756a641ad059a7870695b75f93d596b",
+    ),
+    (
+        &PACKED,
+        "packed-m5",
+        "dabacfeb8f9dd0e421e03b958ab5dc23535dcfa3bca73f4ab2fe72e9bf4e5bb8",
     ),
 ];
 
 // The archived pair pins all samples and executables in seed order.
 // A fresh pair can change both binaries but must keep them across seeds.
-fn pair(prefix: &str, files: [&[u8]; 2], frozen: Option<[&str; 2]>) -> Result<String> {
+fn pair(
+    study: &Study,
+    prefix: &str,
+    files: [&[u8]; 2],
+    frozen: Option<[&str; 2]>,
+) -> Result<String> {
     let [a, b]: [Value; 2] = [
         serde_json::from_slice(files[0])?,
         serde_json::from_slice(files[1])?,
@@ -46,12 +102,12 @@ fn pair(prefix: &str, files: [&[u8]; 2], frozen: Option<[&str; 2]>) -> Result<St
     );
     Ok(format!(
         "## {prefix}-497.json\n\n{}\n## {prefix}-167.json\n\n{}\n",
-        summarize(&a)?,
-        summarize(&b)?
+        render(&a, study)?,
+        render(&b, study)?
     ))
 }
 
-fn recorded(host: &str, digest: &str) -> Result<String> {
+fn recorded(study: &Study, host: &str, digest: &str) -> Result<String> {
     let root = crate::root()?.join("docs/profiles");
     let read = |seed| fs::read(root.join(format!("extrema-{host}-{seed}.json")));
     let (a, b) = (read(497)?, read(167)?);
@@ -59,13 +115,13 @@ fn recorded(host: &str, digest: &str) -> Result<String> {
         hex(Sha256::new().chain_update(&a).chain_update(&b)) == digest,
         "changed {host} recordings"
     );
-    pair(&format!("extrema-{host}"), [&a, &b], None)
+    pair(study, &format!("extrema-{host}"), [&a, &b], None)
 }
 
 pub fn archive() -> Result<String> {
     let mut results = String::new();
-    for (host, digest) in RECORDINGS {
-        results.push_str(&recorded(host, digest)?);
+    for &(study, host, digest) in RECORDINGS {
+        results.push_str(&recorded(study, host, digest)?);
     }
     Ok(results)
 }
@@ -81,7 +137,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>> {
         .output()?;
     ensure!(
         output.status.success(),
-        "need local history for {BEFORE} and {AFTER}: {}",
+        "need local history for {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(output.stdout)
@@ -111,7 +167,9 @@ fn freeze(dir: &Path, name: &str, revision: &str) -> Result<PathBuf> {
         "tools",
     ])?;
     tar::Archive::new(source.as_slice()).unpack(tree.path())?;
-    fs::copy(EXAMPLE, tree.path().join(EXAMPLE))?;
+    if !tree.path().join(EXAMPLE).exists() {
+        fs::copy(EXAMPLE, tree.path().join(EXAMPLE))?;
+    }
     let target = tree.path().join("target");
     eprintln!("Freezing {name} at {revision}");
     crate::run(
@@ -138,13 +196,15 @@ fn freeze(dir: &Path, name: &str, revision: &str) -> Result<PathBuf> {
     Ok(worker)
 }
 
-pub fn run(output: &str) -> Result<()> {
+pub fn run(output: &str, packed: bool) -> Result<()> {
+    let study = if packed { &PACKED } else { &LAYOUT };
+    let [before, after] = study.revisions;
     let changes = git(&[
         "diff",
         "--no-ext-diff",
         "--name-only",
-        BEFORE,
-        AFTER,
+        before,
+        after,
         "--",
         "Cargo.toml",
         "Cargo.lock",
@@ -154,13 +214,13 @@ pub fn run(output: &str) -> Result<()> {
         "benchmarks/examples",
     ])?;
     ensure!(
-        changes == b"src/preprocessing/scaling.rs\nsrc/preprocessing/scaling/checkpoint.rs\n",
+        changes == study.changes,
         "unexpected estimator or measurement changes"
     );
     fs::create_dir(output).context("choose a new directory for both workers and the reports")?;
     let dir = Path::new(output).canonicalize()?;
-    let baseline = freeze(&dir, "baseline", BEFORE)?;
-    let current = freeze(&dir, "current", AFTER)?;
+    let baseline = freeze(&dir, "baseline", before)?;
+    let current = freeze(&dir, "current", after)?;
     let digest =
         |path: &Path| -> Result<String> { Ok(hex(Sha256::new().chain_update(fs::read(path)?))) };
     let hashes = [digest(&baseline)?, digest(&current)?];
@@ -193,6 +253,7 @@ pub fn run(output: &str) -> Result<()> {
     println!(
         "{}",
         pair(
+            study,
             "extrema",
             [&a, &b],
             Some(hashes.each_ref().map(String::as_str))
