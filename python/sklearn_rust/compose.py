@@ -7,13 +7,15 @@ from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator
                     _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
                     _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
+from ._column_inverse import _ColumnInverse
 
 
-class ColumnTransformer(_Transformer):
+class ColumnTransformer(_ColumnInverse, _Transformer):
     """Fit each column branch independently, even when templates are shared.
 
     Inspect ``transformers_`` for the fitted branches, including any
     ``remainder`` applied to unselected columns in their original order.
+    ``lineage_`` maps their input columns to fitted output slices.
     Supervised encoders may return cross-fitted training values that differ
     from ``transform(X)``.
     With a sparse branch, training density strictly below ``sparse_threshold``
@@ -101,6 +103,7 @@ class ColumnTransformer(_Transformer):
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
         result = _stack_blocks(blocks, len(arr), sparse=sparse)
+        self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
         self.n_features_in_ = arr.shape[1]
@@ -109,16 +112,25 @@ class ColumnTransformer(_Transformer):
     def _active_branches(self):
         if not hasattr(self, "transformers_"):
             raise _not_fitted()
-        return ((name, trans, idx) for name, trans, idx in self.transformers_ if idx and trans != "drop")
+        return ((i, name, trans, idx) for i, (name, trans, idx) in enumerate(self.transformers_)
+                if idx and trans != "drop")
+
+    def _check_width(self, i, name, width):
+        # Older pickles have fitted branches but no recorded output slices.
+        if hasattr(self, "lineage_"):
+            span = self.lineage_[i].output
+            if width != span.stop - span.start:
+                raise ValueError(f"Branch {name!r} does not match the fitted output width")
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Name each fitted branch using its original input positions."""
         branches = self._active_branches()
         names = _input_names(self.n_features_in_, input_features)
         blocks = []
-        for name, trans, idx in branches:
+        for i, name, trans, idx in branches:
             selected = names[idx]
             out = selected if trans == "passthrough" else _transform_names(name, trans, selected)
+            self._check_width(i, name, len(out) if np.ndim(out) == 1 else None)
             blocks.append((name, out))
         return _stack_names(blocks, self.verbose_feature_names_out)
 
@@ -128,9 +140,11 @@ class ColumnTransformer(_Transformer):
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
-        for _, trans, idx in branches:
+        for i, name, trans, idx in branches:
             sub = arr[:, idx]
-            blocks.append(sub if trans == "passthrough" else _feature_block(trans.transform(sub)))
+            block = sub if trans == "passthrough" else _feature_block(trans.transform(sub))
+            self._check_width(i, name, block.shape[1])
+            blocks.append(block)
         return _stack_blocks(blocks, len(arr), sparse=self.sparse_output_)
 
 
