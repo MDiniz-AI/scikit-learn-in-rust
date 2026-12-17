@@ -32,6 +32,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   now retry once with a fresh Chrome profile if the browser stays alive
   but never opens DevTools. An early exit or failed check still stops the run.
 
+- The [forecast replay](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#does-saving-one-bike-of-error-in-twenty-forecasts-count-as-a-win)
+  now keeps paired errors exact through resampling. A tie at the practical
+  threshold could previously count as a win.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing
