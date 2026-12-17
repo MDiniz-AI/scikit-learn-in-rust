@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fix `MultiLabelBinarizer` column order before reading any rows with
+  `from_classes` in Rust or `classes=` in Python.
+  [Can a new column recover a missing label?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
 - Choose `RobustScaler` percentiles, scale sparse columns without
   centering, or reuse writable arrays with `copy=False`. [Why does one
   missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-missing-zero-change-a-score)
@@ -25,6 +28,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check Python types through `RidgeClassifier`, `LogisticRegression` and
   their `CV` variants, from sparse rows to labels and margins.
   [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
+
+### Changed
+
+- Python `MultiLabelBinarizer` now returns integer indicators and warns
+  once per batch about ignored labels. Use `result.astype(float)` if
+  you need floating-point output. A tuple of scalar labels stays one key.
 
 ### Fixed
 

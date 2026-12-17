@@ -16,6 +16,7 @@ use sklearn_rust::{
 #[path = "preprocessing_reference/robust.rs"]
 mod robust;
 
+// MultiLabelBinarizer starts from a declared order; no rows are used to fit it.
 #[path = "preprocessing_reference/multilabel.rs"]
 mod multilabel;
 
