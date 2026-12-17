@@ -907,6 +907,8 @@ For named measurements, Python's `DictVectorizer` returns CSR by default.
 Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
 keeps explicit zeros and skips unseen names. Try [lesson 105](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook)
 to tell a zero reading from an absent gauge.
+[Select two columns with the same display name](docs/fitted-state.md#can-two-columns-both-be-called-1)
+and recover their separate readings after reloading the model.
 
 ### Check word boundaries before training
 

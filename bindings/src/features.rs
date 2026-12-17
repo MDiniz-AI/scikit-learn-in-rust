@@ -206,6 +206,11 @@ impl DictVec {
         self.0.vocabulary.clone()
     }
 
+    fn restrict(&self, py: Python<'_>, columns: Vec<usize>) -> PyResult<(Self, Vec<usize>)> {
+        let (model, order) = py.detach(|| self.0.restrict(&columns)).map_err(invalid)?;
+        Ok((Self(model), order))
+    }
+
     #[pyo3(signature = (rows, sparse=false))]
     fn transform<'py>(
         &self,

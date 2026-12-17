@@ -173,6 +173,13 @@ restores the original imports before running the cases. It requires
 users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
 boundaries the upstream suite misses, including checkpoint reloads.
 
+For `DictVectorizer`, run `--dictionary --upstream` and `--dictionary`
+in separate processes. Both must collect all 38 cases in the same
+order. The only supplied fixture is seed 566 for the vocabulary shuffle.
+Run `cargo xtask reference dictionary_reference` for wide numeric
+records and [test the Python key identities](tests/test_dict_vectorizer.py)
+after selection and reload. Display names alone can hide a swapped column.
+
 For `FeatureHasher`, pass `--feature-hasher` first. This mode runs the
 12 public cases without requiring pandas. It excludes the one test that
 only calls scikit-learn's private Cython seed function.

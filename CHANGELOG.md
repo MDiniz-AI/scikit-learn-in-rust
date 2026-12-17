@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Select dictionary columns with `DictVectorizer.restrict` and recover
+  nonzero readings with `inverse_transform`. Python accepts a mask or
+  ordered indices. Rust returns a compact dictionary and a permutation.
+  [Follow the columns through a reload](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-two-columns-both-be-called-1).
 - Extract [image patches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/patches.md) from a batch with Rust `PatchExtractor::transform_batch`
   or Python `PatchExtractor`. Scan all positions or draw a count or
   fraction per image with replacement. Color channels stay together.
@@ -66,6 +70,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `DictVectorizer(sort=False)` now distinguishes keys such as `1`
+  and `"1"`. Use `sort=False` when keys cannot be sorted together.
+  Earlier pickles keep string lookup until you refit. For the output
+  width use `len(model.vocabulary_)` in place of `n_features_in_`.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
