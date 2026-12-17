@@ -119,6 +119,19 @@ uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
 ```
 
+On macOS with Homebrew OpenBLAS, use the editable `maturin develop`
+command above for `full` tests. If you need to test a wheel installation
+and Maturin [cannot locate a GCC library](https://github.com/dmoliveira/scikit-learn-in-rust/issues/538)
+such as `@rpath/libgcc_s.1.1.dylib` during repair, build a **local** wheel:
+
+```sh
+uv run --no-project maturin build --locked --release --features full --auditwheel skip --out target/local-full
+```
+
+Install the exact `.whl` path Maturin prints with `uv pip install --reinstall-package scikit-learn-in-rust PATH`.
+This wheel loads OpenBLAS from the build machine’s Homebrew installation.
+Keep it local. The default wheel needs neither OpenBLAS nor this option.
+
 To check type hints in the installed wheel, run these commands after
 installing the default build and before switching to `full`:
 
