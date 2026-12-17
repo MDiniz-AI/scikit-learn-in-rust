@@ -1293,8 +1293,9 @@ same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 
 **Who gets a 90% interval?** [Compare split conformal with MAPIE](docs/research/intervals.md)
-on 40 simulations and check the bounds with Rust Ridge. Then change the
-order of the answers, wait longer for labels, or replay the stream windows.
+on 40 simulations with `cargo xtask intervals`. Check the bounds with Rust
+Ridge, compare coverage by group and see what happens when an answer
+arrives five forecasts later.
 
 For a small batch exercise, run `cargo run --locked -p sklearn-bench --example traffic`.
 Fit five models on two prefixes and [compare their forecasts on the same 11 issues](docs/streams/README.md#five-frozen-models-on-one-road).

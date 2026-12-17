@@ -47,25 +47,23 @@ fn a_study_cannot_replace_a_report_or_fit_with_a_damaged_cache() {
 }
 
 #[test]
-fn rotation_replay_rejects_ambiguous_or_unsafe_paths_before_setup() {
+fn bundled_replays_reject_ambiguous_or_unsafe_paths_before_setup() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::write(root.join("study.json"), "original").unwrap();
-    reject(
-        root,
-        &["rotations", "--check", "missing.json"],
-        "missing study",
-    );
-    reject(
-        root,
-        &["rotations", "--output", "study.json"],
-        "choose a new report",
-    );
-    reject(
-        root,
-        &["rotations", "--check", "study.json", "--output", "new.json"],
-        "cannot be used with",
-    );
+    for study in ["rotations", "intervals"] {
+        reject(root, &[study, "--check", "missing.json"], "missing study");
+        reject(
+            root,
+            &[study, "--output", "study.json"],
+            "choose a new report",
+        );
+        reject(
+            root,
+            &[study, "--check", "study.json", "--output", "new.json"],
+            "cannot be used with",
+        );
+    }
     assert_eq!(
         fs::read_to_string(root.join("study.json")).unwrap(),
         "original"

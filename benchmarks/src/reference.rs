@@ -363,7 +363,8 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
 // see the same options as a standalone invocation, never a shell command.
 fn research() -> Result<()> {
     let mut args = env::args().skip(2);
-    let (script, native) = match args.next().as_deref() {
+    let mode = args.next();
+    let (script, native) = match mode.as_deref() {
         Some("notebook-check") => ("benchmarks/notebook_anchors.py", false),
         Some("permutation") => ("benchmarks/permutation_groups.py", true),
         Some("check-permutation") => ("benchmarks/check_permutation_groups.py", true),
@@ -371,10 +372,25 @@ fn research() -> Result<()> {
         Some("check-masked-nmf") => ("benchmarks/studies/check_masked_nmf.py", true),
         Some("rotations") => ("benchmarks/studies/rotations.py", false),
         Some("check-rotations") => ("benchmarks/studies/check_rotations.py", false),
+        Some("intervals") => ("benchmarks/studies/intervals.py", false),
+        Some("check-intervals") => ("benchmarks/studies/check_intervals.py", true),
         _ => anyhow::bail!("unknown reference calculation"),
     };
-    let run = |py: Python<'_>, args: std::iter::Skip<env::Args>| -> Result<()> {
+    let run = |py: Python<'_>, mut args: std::iter::Skip<env::Args>| -> Result<()> {
         let sys = py.import("sys")?;
+        if matches!(mode.as_deref(), Some("intervals" | "check-intervals")) {
+            let packages = args.next().context("missing MAPIE installation")?;
+            sys.getattr("path")?
+                .call_method1("insert", (0, &packages))?;
+            let module = py
+                .import("mapie")?
+                .getattr("__file__")?
+                .extract::<std::path::PathBuf>()?;
+            ensure!(
+                module.starts_with(packages),
+                "MAPIE imported from outside the study"
+            );
+        }
         if script.starts_with("benchmarks/studies/") {
             sys.getattr("path")?
                 .call_method1("insert", (0, "benchmarks/studies"))?;
