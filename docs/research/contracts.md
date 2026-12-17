@@ -252,16 +252,52 @@ from the current repository root in a fresh environment:
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
 python -I -m mypy --follow-imports=silent \
   benchmarks/bayes_types.py benchmarks/cluster_types.py \
-  benchmarks/neighbor_types.py benchmarks/pipeline_types.py
+  benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
+  benchmarks/projection_types.py
 ```
 
 The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
-[neighbor](../../benchmarks/neighbor_types.py) and
-[pipeline](../../benchmarks/pipeline_types.py) examples check the types
+[neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py)
+and [projection](../../benchmarks/projection_types.py) examples check the types
 visible to callers, including sparse queries and nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+## Can a known word disappear in a projection?
+
+Train on three words and keep two axes. Which of `rose` and `snow`
+will the inverse transform recover?
+
+```python
+import numpy as np
+from sklearn_rust import CountVectorizer, TruncatedSVD
+
+words = CountVectorizer(sparse_output=True)
+rows = words.fit_transform(["goal goal goal", "rain rain", "rose"])
+topics = TruncatedSVD(2, random_state=42).fit(rows)
+query = words.transform(["rose", "snow"])
+assert query.toarray().tolist() == [[0, 0, 1], [0, 0, 0]]
+axes = topics.transform(query)
+assert axes.shape == (2, 2) and axes.dtype == np.float64
+np.testing.assert_allclose(axes, 0, atol=1e-12)
+np.testing.assert_allclose(topics.inverse_transform(axes), 0, atol=1e-12)
+```
+
+**Neither.** The vocabulary drops `snow`. The training matrix is diagonal
+with singular values 3, 2 and 1, so the two leading axes drop `rose`.
+`inverse_transform` reconstructs three columns but cannot restore that
+distinction. To try the same example in scikit-learn, import the classes
+from `sklearn.feature_extraction.text` and `sklearn.decomposition` and
+use `CountVectorizer()` for sparse output.
+
+`TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` return dense
+`float64` coordinates even for sparse rows. A type checker can follow
+your subclass through `fit` and `set_params`. `IncrementalPCA.fit` can
+read sparse rows in batches; `partial_fit` takes a dense batch and
+returns the same instance. All four inverse methods take dense coordinates.
+For `KernelPCA`, train on dense rows with `fit_inverse_transform=True`
+to enable reconstruction.
 
 ## Can we predict without saved cluster labels?
 
