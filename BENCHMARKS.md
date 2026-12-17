@@ -97,6 +97,9 @@ on the same 32,768 rows. Rust reconstructs the input and nine outputs,
 then checks paired timings and sampled process memory. Look for the
 reversal: the three Boolean flags take **more** space compressed.
 Pass one or more study JSON files to check additional runs offline.
+The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](docs/research/impute-storage.md#compare-native-fits-across-builds).
+Check fit and transform separately on the original data and two layouts
+of a second dense matrix.
 
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four

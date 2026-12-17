@@ -91,6 +91,14 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     );
     route(&["src/mt19937/sampling.rs"], &JOBS, &["seed_reference"]);
     for path in [
+        "src/impute.rs",
+        "src/impute/sparse.rs",
+        "src/impute/checkpoint.rs",
+        "benchmarks/tests/continuation_reference/numeric.rs",
+    ] {
+        route(&[path], &JOBS, &["continuation_reference"]);
+    }
+    for path in [
         "src/linear_model/ridge.rs",
         "benchmarks/fixtures/ridge-classifier.json",
         "benchmarks/tests/ridge_classifier_reference.rs",
