@@ -939,6 +939,8 @@ class LogisticRegressionCV(LogisticRegression):
 
     def fit(self: _LogitCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
             *, groups: ArrayLike | None = None) -> _LogitCV:
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         if self.scoring == "warn":
             warnings.warn("The default scoring will change from accuracy to neg_log_loss. "
                           "Set scoring explicitly to select the metric.", FutureWarning, stacklevel=2)
@@ -946,6 +948,13 @@ class LogisticRegressionCV(LogisticRegression):
             raise ValueError("Expected 'accuracy' or 'neg_log_loss'")
         if self.parallel_folds is not None and self.n_jobs is not None:
             raise ValueError("Specify only one of n_jobs and parallel_folds")
+        # Check the rows before consuming a one-shot split plan. Custom
+        # splitters still receive the original objects, not integer codes.
+        design = self._checked_matrix(X)
+        classes, codes = _linear_labels(y)
+        if len(codes) != design.shape[0]:
+            raise ValueError("Expected one label per row")
+        weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
         cv = _native_cv(self.cv, X, y, groups)
         count = cv if isinstance(cv, int) else len(cv)
         parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
@@ -957,9 +966,7 @@ class LogisticRegressionCV(LogisticRegression):
         ratios = _array(self.l1_ratios).copy()
         if alphas.ndim != 1 or ratios.ndim != 1:
             raise ValueError("Expected one-dimensional alphas and l1_ratios")
-        x = _features(X)
-        classes, codes = self._labels(y)
-        weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
+        x = _features(design)
         grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
         solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
                   self.tol, self.store_paths, parallel)
@@ -974,6 +981,12 @@ class LogisticRegressionCV(LogisticRegression):
 
     def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
         model = self._fitted()
-        codes = self._known_labels(y, self.classes_)
-        w = None if sample_weight is None else _array(sample_weight)
-        return model.score(_features(X), codes, self.scoring == "neg_log_loss", w)
+        design = self._checked_matrix(X, self.n_features_in_)
+        labels = _label_array(y)
+        if labels.ndim == 2 and labels.shape[1] == 1:
+            labels = labels[:, 0]
+        codes = self._known_labels(labels, self.classes_)
+        if sample_weight is not None and np.ndim(sample_weight) == 0:
+            raise ValueError("Expected one sample weight per row")
+        w = _linear_weights(self.classes_, codes, None, sample_weight)
+        return model.score(_features(design), codes, self.scoring == "neg_log_loss", w)
