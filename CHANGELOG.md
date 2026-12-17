@@ -40,6 +40,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   squared distances can be computed exactly. [Compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md):
   the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
   on Linux. Small batches and values such as 1/3 still use the direct scan.
+- Python type checkers now preserve the fitted class instead of returning
+  `Any` for `KMeans`, `BisectingKMeans`, `MiniBatchKMeans` and `DBSCAN`.
+  [Update two clusters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-we-predict-without-saved-cluster-labels)
+  with weighted batches and predict without saving training labels.
 
 ## 0.8.0 — 2026-12-17
 
