@@ -117,8 +117,24 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         route(&[path], &JOBS, &["histogram_reference"]);
     }
     for path in [
+        "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/checkpoint.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs",
+    ] {
+        route(&[path], &JOBS, &["ordinal_reference"]);
+    }
+    route(
+        &["src/preprocessing/labels.rs"],
+        &JOBS,
+        &["ordinal_reference", "preprocessing_reference"],
+    );
+    route(
+        &["tests/encoding.rs"],
+        &["native", "benchmarks"],
+        &["ordinal_reference", "preprocessing_reference"],
+    );
+    for path in [
         "src/preprocessing.rs",
-        "src/preprocessing/labels.rs",
         "src/preprocessing/multilabel.rs",
         "src/preprocessing/scaling.rs",
         "src/preprocessing/scaling/robust.rs",
@@ -129,11 +145,7 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     ] {
         route(&[path], &JOBS, &["preprocessing_reference"]);
     }
-    for path in [
-        "tests/encoding.rs",
-        "tests/row_transforms.rs",
-        "tests/robust_scaling.rs",
-    ] {
+    for path in ["tests/row_transforms.rs", "tests/robust_scaling.rs"] {
         route(
             &[path],
             &["native", "benchmarks"],

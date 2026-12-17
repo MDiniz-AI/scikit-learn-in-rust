@@ -175,6 +175,43 @@ fn extract_seq(items: &Bound<'_, PyList>) -> PyResult<Vec<CatVal>> {
     items.iter().map(|item| extract_cat(&item)).collect()
 }
 
+// The input is column-major and ragged, unlike a training table. Keep
+// the supplied order; the native encoder builds a separate search index.
+fn declared_columns(items: &Bound<'_, PyList>) -> PyResult<Vec<Vec<CatVal>>> {
+    items
+        .iter()
+        .map(|column| {
+            let values = extract_seq(column.cast::<PyList>()?)?;
+            check_nan_last(&values).map_err(invalid)?;
+            // Object columns may mix numeric types, but the reference
+            // rejects a mixture of numbers and strings in one vocabulary.
+            let mut kinds = values.iter().filter_map(|v| match v {
+                CatVal::Null | CatVal::Nan => None,
+                CatVal::Text(_) => Some("text"),
+                CatVal::Bytes(_) => Some("bytes"),
+                _ => Some("number"),
+            });
+            if let Some(first) = kinds.next()
+                && kinds.any(|kind| kind != first)
+            {
+                return Err(pyo3::exceptions::PyTypeError::new_err(
+                    "Categories in a column must be uniformly strings or numbers",
+                ));
+            }
+            Ok(values)
+        })
+        .collect()
+}
+
+fn check_nan_last(values: &[CatVal]) -> sklearn_rust::Result<()> {
+    if let Some((_, prefix)) = values.split_last()
+        && prefix.iter().any(|v| matches!(v, CatVal::Nan))
+    {
+        return Err("Nan should be the last element in user provided categories");
+    }
+    Ok(())
+}
+
 fn extract_table(items: &Bound<'_, PyAny>) -> PyResult<Array2<CatVal>> {
     let outer: Vec<Vec<Bound<'_, PyAny>>> = items.extract()?;
     if outer.is_empty() || outer[0].is_empty() {
@@ -356,6 +393,14 @@ impl LabelBin {
 enum OrdinalModel {
     Numeric(#[serde(with = "ordinal")] OrdinalEncoder<f64>),
     Mixed(#[serde(with = "ordinal")] OrdinalEncoder<CatVal>),
+    // A different tag lets old Mixed records retain strict order checks.
+    Declared(
+        #[serde(
+            serialize_with = "ordinal::serialize",
+            deserialize_with = "ordinal::declared"
+        )]
+        OrdinalEncoder<CatVal>,
+    ),
 }
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
@@ -404,11 +449,23 @@ mod ordinal {
         table: &Array2<T>,
         missing: f64,
         unknown: Option<f64>,
+        categories: Option<Vec<Vec<T>>>,
     ) -> sklearn_rust::Result<OrdinalEncoder<T>> {
-        configure(
-            OrdinalEncoder::fit_with_missing(table, T::missing, missing)?,
+        let Some(columns) = categories else {
+            return configure(
+                OrdinalEncoder::fit_with_missing(table, T::missing, missing)?,
+                unknown,
+            );
+        };
+        if columns.iter().flatten().any(|v| !v.valid()) {
+            return Err("expected finite categories or NaN");
+        }
+        let model = configure(
+            OrdinalEncoder::from_declared_categories_with_missing(columns, T::missing, missing)?,
             unknown,
-        )
+        )?;
+        model.validate_input(table)?;
+        Ok(model)
     }
 
     pub(super) fn serialize<T: Key + Serialize, S: Serializer>(
@@ -423,6 +480,19 @@ mod ordinal {
     pub(super) fn deserialize<'de, T: Key + Deserialize<'de>, D: Deserializer<'de>>(
         d: D,
     ) -> Result<OrdinalEncoder<T>, D::Error> {
+        restore(d, OrdinalEncoder::from_categories_with_missing)
+    }
+
+    pub(super) fn declared<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<OrdinalEncoder<CatVal>, D::Error> {
+        restore(d, OrdinalEncoder::from_declared_categories_with_missing)
+    }
+
+    fn restore<'de, T: Key + Deserialize<'de>, D: Deserializer<'de>>(
+        d: D,
+        build: impl FnOnce(Vec<Vec<T>>, fn(&T) -> bool, f64) -> sklearn_rust::Result<OrdinalEncoder<T>>,
+    ) -> Result<OrdinalEncoder<T>, D::Error> {
         use serde::de::Error;
         let (columns, unknown, missing): (Vec<Vec<T>>, Option<f64>, f64) =
             Deserialize::deserialize(d)?;
@@ -433,8 +503,7 @@ mod ordinal {
                 "invalid ordinal categories or missing code",
             ));
         }
-        let model = OrdinalEncoder::from_categories_with_missing(columns, T::missing, missing)
-            .map_err(D::Error::custom)?;
+        let model = build(columns, T::missing, missing).map_err(D::Error::custom)?;
         configure(model, unknown).map_err(D::Error::custom)
     }
 }
@@ -472,20 +541,37 @@ impl OrdinalEnc {
     }
 
     #[new]
+    #[pyo3(signature = (x, unknown_value, encoded_missing_value, categories=None))]
     fn new(
         py: Python<'_>,
         x: &Bound<'_, PyAny>,
         unknown_value: Option<f64>,
         encoded_missing_value: f64,
+        categories: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let model = if let Ok(array) = x.extract::<X<'_>>() {
             let table = numbers(array)?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
-                .map(OrdinalModel::Numeric)
+            let columns = categories.map(|cols| cols.extract()).transpose()?;
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, columns))
+                .and_then(|m| {
+                    if m.has_custom_order() {
+                        return Err(
+                            "Unsorted categories are not supported for numerical categories",
+                        );
+                    }
+                    Ok(OrdinalModel::Numeric(m))
+                })
         } else {
             let table = extract_table(x)?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
-                .map(OrdinalModel::Mixed)
+            let columns = categories.map(declared_columns).transpose()?;
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, columns))
+                .map(|m| {
+                    if m.has_custom_order() {
+                        OrdinalModel::Declared(m)
+                    } else {
+                        OrdinalModel::Mixed(m)
+                    }
+                })
         };
         model.map(Self).map_err(invalid)
     }
@@ -493,7 +579,7 @@ impl OrdinalEnc {
     fn has_missing(&self) -> bool {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.has_missing(),
-            OrdinalModel::Mixed(m) => m.has_missing(),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => m.has_missing(),
         }
     }
 
@@ -505,7 +591,7 @@ impl OrdinalEnc {
                     outer.append(col.to_pyarray(py))?;
                 }
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 for col in m.categories() {
                     outer.append(cats_to_py(py, col)?)?;
                 }
@@ -527,7 +613,7 @@ impl OrdinalEnc {
                 };
                 py.detach(|| m.transform_owned(table))
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 let table = extract_table(x)?;
                 py.detach(|| m.transform(&table))
             }
@@ -547,7 +633,7 @@ impl OrdinalEnc {
                 }
                 Ok(outer)
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 let decoded = py.detach(|| m.inverse_transform(&z)).map_err(invalid)?;
                 opt_table_to_py(py, decoded)
             }
@@ -557,7 +643,17 @@ impl OrdinalEnc {
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct OneHotEnc(OneHotEncoder<CatVal>);
+pub struct OneHotEnc(#[serde(deserialize_with = "restore_one_hot")] OneHotEncoder<CatVal>);
+
+fn restore_one_hot<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<OneHotEncoder<CatVal>, D::Error> {
+    let model: OneHotEncoder<CatVal> = serde::Deserialize::deserialize(d)?;
+    for column in model.categories() {
+        check_nan_last(column).map_err(serde::de::Error::custom)?;
+    }
+    Ok(model)
+}
 
 #[pymethods]
 impl OneHotEnc {
@@ -574,11 +670,13 @@ impl OneHotEnc {
     }
 
     #[new]
+    #[pyo3(signature = (x, drop, ignore_unknown, categories=None))]
     fn new(
         py: Python<'_>,
         x: &Bound<'_, PyAny>,
         drop: Option<&str>,
         ignore_unknown: bool,
+        categories: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let drop = match drop {
             None => DropCategory::None,
@@ -587,9 +685,17 @@ impl OneHotEnc {
             Some(_) => return Err(invalid("expected None, 'first', or 'if_binary'")),
         };
         let table = extract_table(x)?;
-        py.detach(|| OneHotEncoder::fit_with_options(&table, drop, ignore_unknown))
-            .map(Self)
-            .map_err(invalid)
+        let columns = categories.map(declared_columns).transpose()?;
+        py.detach(|| {
+            let Some(columns) = columns else {
+                return OneHotEncoder::fit_with_options(&table, drop, ignore_unknown);
+            };
+            let model = OneHotEncoder::from_declared_categories(columns, drop, ignore_unknown)?;
+            model.validate_input(&table)?;
+            Ok(model)
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn categories<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -609,16 +715,34 @@ impl OneHotEnc {
         py: Python<'py>,
         x: &Bound<'_, PyAny>,
         sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
+        warn: bool,
+    ) -> PyResult<(Bound<'py, PyAny>, Vec<usize>)> {
         let table = extract_table(x)?;
-        if sparse {
+        let (drop, ignore) = self.0.options();
+        let report = ignore && (warn || drop != DropCategory::None);
+        let mut seen = vec![false; if report { table.ncols() } else { 0 }];
+        let mark = |j: usize| {
+            if report {
+                seen[j] = true;
+            }
+        };
+        let result = if sparse {
             let z = py
-                .detach(|| self.0.transform_sparse(&table))
+                .detach(|| self.0.transform_sparse_with_unknowns(&table, mark))
                 .map_err(invalid)?;
-            return output(py, z, true);
-        }
-        let z = py.detach(|| self.0.transform(&table)).map_err(invalid)?;
-        Ok(z.into_pyarray(py).into_any())
+            output(py, z, true)?
+        } else {
+            let z = py
+                .detach(|| self.0.transform_with_unknowns(&table, mark))
+                .map_err(invalid)?;
+            z.into_pyarray(py).into_any()
+        };
+        let columns = seen
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, v)| v.then_some(i))
+            .collect();
+        Ok((result, columns))
     }
 
     fn inverse<'py>(&self, py: Python<'py>, z: &Input) -> PyResult<Bound<'py, PyList>> {

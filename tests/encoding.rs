@@ -267,6 +267,123 @@ fn categorical_unknowns_and_dropped_baselines_share_a_fixed_schema() -> Result<(
 }
 
 #[test]
+fn a_declared_baseline_can_be_absent_from_training() -> Result<()> {
+    let sizes = vec![vec!["S", "M", "L"], vec!["west", "east"], vec!["shop"]];
+    let train = array![["M", "east", "shop"], ["L", "east", "shop"]];
+    let query = array![
+        ["S", "west", "shop"],
+        ["M", "east", "shop"],
+        ["L", "east", "shop"],
+        ["XL", "north", "other"],
+    ];
+    let ordinal = OrdinalEncoder::from_declared_categories(sizes.clone())?;
+    ordinal.validate_input(&train)?;
+    assert!(ordinal.validate_input(&query).is_err());
+    let ordinal = ordinal.with_unknown_value(-1.)?;
+    ordinal.validate_input(&query)?;
+    let codes = ordinal.transform(&query)?;
+    assert_eq!(
+        codes,
+        array![[0., 0., 0.], [1., 1., 0.], [2., 1., 0.], [-1., -1., -1.]]
+    );
+    let decoded = ordinal.inverse_transform(&codes)?;
+    assert_eq!(decoded.row(3).to_vec(), [None; 3]);
+    let strict =
+        OneHotEncoder::from_declared_categories(sizes.clone(), DropCategory::First, false)?;
+    strict.validate_input(&train)?;
+    assert!(strict.validate_input(&query).is_err());
+    assert!(strict.transform(&query).is_err());
+    for drop in [
+        DropCategory::None,
+        DropCategory::First,
+        DropCategory::IfBinary,
+    ] {
+        let model = OneHotEncoder::from_declared_categories(sizes.clone(), drop, true)?;
+        model.validate_input(&query)?;
+        assert!(model.validate_input(&array![["S", "west"]]).is_err());
+        assert_eq!(model.categories().collect::<Vec<_>>(), sizes);
+        let mut ignored = Vec::new();
+        let sparse = model.transform_sparse_with_unknowns(&query, |j| ignored.push(j))?;
+        assert_eq!(ignored, [0, 1, 2]);
+        ignored.clear();
+        let dense = model.transform_with_unknowns(&query, |j| ignored.push(j))?;
+        assert_eq!(ignored, [0, 1, 2]);
+        assert_eq!(dense, sparse.to_dense());
+        let mut expected = decoded.clone();
+        match drop {
+            DropCategory::First => {
+                assert_eq!(
+                    dense,
+                    array![[0., 0., 0.], [1., 0., 1.], [0., 1., 1.], [0., 0., 0.]]
+                );
+                expected.row_mut(3).assign(&decoded.row(0));
+            }
+            DropCategory::IfBinary => {
+                assert_eq!(model.drop_indices(), Some(vec![None, Some(0), None]));
+                assert_eq!(dense.row(0).to_vec(), [1., 0., 0., 0., 1.]);
+                expected[[3, 1]] = Some("west");
+            }
+            DropCategory::None => assert_eq!(dense.row(2).to_vec(), [0., 0., 1., 0., 1., 1.]),
+        }
+        assert_eq!(model.inverse_transform(&sparse)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn declared_missing_is_local_and_does_not_reorder_the_searchable_prefix() -> Result<()> {
+    let build = |categories| {
+        OrdinalEncoder::from_declared_categories_with_missing(categories, |v: &f64| v.is_nan(), -2.)
+    };
+    let nan = f64::NAN;
+    let enc = build(vec![vec![4., 2., nan], vec![nan], vec![4., 2.]])?.with_unknown_value(-1.)?;
+    let input = array![[nan, 4., nan], [2., nan, 4.], [4., nan, 2.]];
+    let codes = enc.transform_owned(input)?;
+    assert_eq!(codes, array![[-2., -1., -1.], [1., -2., 0.], [0., -2., 1.]]);
+    let restored = enc.inverse_transform(&codes)?;
+    assert!(restored[[0, 0]].unwrap().is_nan());
+    assert_eq!(restored[[0, 2]], None);
+    assert_eq!(restored[[1, 0]], Some(2.));
+    for invalid in [vec![nan, 1.], vec![nan, nan], vec![3., 1., 3.], vec![]] {
+        assert!(build(vec![invalid]).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn one_hot_reload_rebuilds_the_lookup_without_relaxing_old_records() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+
+    let top = u64::MAX;
+    let labels = vec![top, top - 2, top - 1];
+    let model =
+        OneHotEncoder::from_declared_categories(vec![labels.clone()], DropCategory::First, true)?;
+    let record = to_value(model).unwrap();
+    assert_eq!(
+        record,
+        json!({"categories":[labels], "drop":"First", "ignore_unknown":true})
+    );
+    let saved: OneHotEncoder<u64> = from_value(record).unwrap();
+    let x = array![[top - 1], [top], [top - 2]];
+    let z = saved.transform_sparse(&x)?;
+    assert_eq!(z.to_dense(), array![[0., 1.], [0., 0.], [1., 0.]]);
+    assert_eq!(saved.inverse_transform(&z)?, x.mapv(Some));
+    let sorted =
+        OneHotEncoder::from_declared_categories(vec![vec![1, 3]], DropCategory::None, false)?;
+    assert_eq!(to_value(sorted).unwrap(), json!([[[1, 3]], "None", false]));
+    for invalid in [
+        json!([[[3, 1]], "First", true]),
+        json!([[[1, 3]], "First", true, [0, 1]]),
+        json!({"categories":[[3,3]], "drop":"First", "ignore_unknown":true}),
+        json!({"categories":[[3,1]], "drop":"First", "ignore_unknown":true, "offsets":[0,1]}),
+    ] {
+        assert!(from_value::<OneHotEncoder<u64>>(invalid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn ordinal_observed_missing_is_feature_local_and_not_an_unknown() -> Result<()> {
     let nan = f64::NAN;
     let x = array![[nan, 2., nan], [4., 3., nan], [4., 7., nan]];
