@@ -40,10 +40,12 @@ struct Options {
 
 #[derive(Default)]
 struct User {
-    seen: Vec<usize>,
-    liked: Vec<usize>,
-    last: Option<(u32, usize)>,
-    future: Vec<(u32, usize)>,
+    // Both raw IDs and compact indices fit u32. Keep the large lists
+    // narrow, widening only when indexing a slice.
+    seen: Vec<u32>,
+    liked: Vec<u32>,
+    last: Option<(u32, u32)>,
+    future: Vec<(u32, u32)>,
     active: bool,
 }
 
@@ -51,12 +53,16 @@ struct Data {
     users: Vec<User>,
     // Indices below are compact; `movies` translates to sorted original IDs.
     movies: Vec<u32>,
-    fans: Vec<Vec<usize>>,
+    fans: Vec<Vec<u32>>,
     queries: Vec<(usize, usize)>,
     summary: Value,
 }
 
 fn load(input: impl Read, count: usize) -> Result<Data> {
+    ensure!(
+        u32::try_from(count).is_ok(),
+        "too many rows for compact IDs"
+    );
     let mut by_user = BTreeMap::<u32, User>::new();
     let mut catalog = BTreeMap::new();
     let mut train_hash = Sha256::new();
@@ -66,7 +72,7 @@ fn load(input: impl Read, count: usize) -> Result<Data> {
         if time >= CUTOFF {
             u.active = true;
             if stars >= 8 {
-                u.future.push((time, movie as usize));
+                u.future.push((time, movie));
             }
             return;
         }
@@ -75,10 +81,10 @@ fn load(input: impl Read, count: usize) -> Result<Data> {
             train_hash.update(n.to_le_bytes());
         }
         catalog.insert(movie, 0);
-        u.seen.push(movie as usize);
+        u.seen.push(movie);
         if stars >= 8 {
-            u.liked.push(movie as usize);
-            u.last = u.last.max(Some((time, movie as usize)));
+            u.liked.push(movie);
+            u.last = u.last.max(Some((time, movie)));
         }
     })?;
     let mut catalog_hash = Sha256::new();
@@ -87,7 +93,7 @@ fn load(input: impl Read, count: usize) -> Result<Data> {
         .enumerate()
         .map(|(i, (&id, index))| {
             catalog_hash.update(id.to_le_bytes());
-            *index = i;
+            *index = i as u32;
             id
         })
         .collect();
@@ -101,21 +107,20 @@ fn load(input: impl Read, count: usize) -> Result<Data> {
         active += usize::from(u.active);
         for list in [&mut u.seen, &mut u.liked] {
             for movie in list.iter_mut() {
-                *movie = catalog[&(*movie as u32)];
+                *movie = catalog[movie];
             }
             list.sort_unstable();
             list.dedup();
         }
         for &i in &u.liked {
-            fans[i].push(index);
+            fans[i as usize].push(index as u32);
         }
-        u.last = u.last.map(|(t, m)| (t, catalog[&(m as u32)]));
-        let target = u
-            .future
-            .drain(..)
+        u.last = u.last.map(|(t, m)| (t, catalog[&m]));
+        let target = std::mem::take(&mut u.future)
+            .into_iter()
             .filter_map(|(t, id)| {
-                if let Some(&m) = catalog.get(&(id as u32)) {
-                    u.seen.binary_search(&m).is_err().then_some((t, m))
+                if let Some(&m) = catalog.get(&id) {
+                    u.seen.binary_search(&m).is_err().then_some((t, m as usize))
                 } else {
                     cold_items += 1;
                     None
@@ -179,9 +184,10 @@ fn factorize(data: &Data) -> (Vec<Factors>, Vec<Factors>) {
             let user = &data.users[i];
             let a = &mut people[i];
             for &positive in &user.liked {
+                let positive = positive as usize;
                 let negative = loop {
                     let j = random.random_range(0..items.len());
-                    if user.seen.binary_search(&j).is_err() {
+                    if user.seen.binary_search(&(j as u32)).is_err() {
                         break j;
                     }
                 };
@@ -199,9 +205,9 @@ fn factorize(data: &Data) -> (Vec<Factors>, Vec<Factors>) {
     (people, items)
 }
 
-fn top(scores: &mut [f32], seen: &[usize]) -> Vec<usize> {
+fn top(scores: &mut [f32], seen: &[u32]) -> Vec<usize> {
     for &i in seen {
-        scores[i] = f32::NEG_INFINITY;
+        scores[i as usize] = f32::NEG_INFINITY;
     }
     let mut ids: Vec<_> = (0..scores.len())
         .filter(|&i| scores[i].is_finite())
@@ -272,10 +278,11 @@ fn evaluate(data: &Data) -> Result<Value> {
             let clock = Instant::now();
             match (method, user.last) {
                 ("item_cosine", Some((_, anchor))) => {
+                    let anchor = anchor as usize;
                     scores.fill(0.);
                     for &fan in &data.fans[anchor] {
-                        for &j in &data.users[fan].liked {
-                            scores[j] += 1.;
+                        for &j in &data.users[fan as usize].liked {
+                            scores[j as usize] += 1.;
                         }
                     }
                     for (j, s) in scores.iter_mut().enumerate() {
