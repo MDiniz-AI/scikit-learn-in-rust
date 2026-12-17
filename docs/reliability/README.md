@@ -29,6 +29,15 @@ missing value in the input. **Link to this result** keeps the estimator,
 fixture digest and revision together. The runner link uses the measured
 revision; general source links follow the main branch.
 
+**Share a setting.** Use the link inside the experiment to include the
+weight and query, training mode and penalty, flag and reading, or tree
+replay, counts and query. A repeated, missing or mixed setting can change
+the answer. For example, query 4 gives class 41 at weight `0.000010`
+but 97 at `0.000011`. A link specifying both weights is rejected. If
+the separate tree replay cannot load, the original probabilities remain
+visible. **Retry report** fetches and verifies the requested archive
+again without resetting the filters.
+
 At revision `f9bf9427caf20fa7ae1339d04da42f3f680b8a7e`, the new
 [operation archive](runs/operations-f9bf942.json) covers **10 of 207 paths**
 directly, up from zero with this revision-and-digest format. Nine were
