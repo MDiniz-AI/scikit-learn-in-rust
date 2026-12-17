@@ -134,6 +134,11 @@ scores `[0, 11/16, 55/64, 3/4]` at widths `[2, 1, ¼, 0]`. Passing
 `reg__sample_weight` trains the step. The two held-out weights `1, 2`
 only enter the six-row refit, which changes the intercept to ¼.
 
+[Put the unused row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
+Both precomputed searches pick the same width, but they predict **2.25**
+and **3.25** at 2 after refitting. Move the unused row last or switch
+to CSR to see [which columns changed](reliability/README.md#same-svr-scores-same-refit).
+
 **Solver and limits.** Python uses `SVR::fit_with_reference_updates`
 for linear, RBF, polynomial, sigmoid and dense precomputed kernels.
 The signed variables have bounds `[0, C × weight]` and
