@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Pass weights and other fit arguments through Python `GridSearchCV` and
+  `RandomizedSearchCV`. Keep named columns and original category keys in
+  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+
 ### Changed
 
 - `cargo xtask profile-summary` now splits seeded time ratios by which
