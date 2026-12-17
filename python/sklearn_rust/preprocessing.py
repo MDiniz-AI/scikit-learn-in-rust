@@ -391,6 +391,10 @@ def _to_seq_list(y):
 
 
 def _to_table_list(X):
+    # Iterating a sparse matrix can turn an entire row into one category;
+    # iterating a sparse array can instead expand every implicit zero.
+    if hasattr(X, "tocsr"):
+        raise TypeError("Sparse input is unsupported; expected a dense category table")
     if isinstance(X, np.ndarray):
         if X.ndim != 2:
             raise ValueError("Expected 2D array")
