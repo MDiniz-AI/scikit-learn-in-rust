@@ -1,10 +1,12 @@
 """Density connectivity, weighted centroid fits and streaming updates."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
-from sklearn import cluster
-from sklearn.base import clone
+from sklearn import cluster, impute, pipeline
+from sklearn.base import clone, get_tags
 from sklearn.cluster import DBSCAN
 from sklearn.datasets import make_moons
 from sklearn.metrics import adjusted_rand_score
@@ -60,6 +62,76 @@ def test_dbscan_scalar_weights_and_failed_refit():
             fit.fit(x, sample_weight=w)
         assert_array_equal(fit.labels_, [0, 0, -1, -1])
         assert_array_equal(fit.core_sample_indices_, [0])
+
+
+@pytest.mark.parametrize("factory", [sparse.csr_matrix, sparse.csc_matrix,
+                                     sparse.csr_array, sparse.csc_array])
+@pytest.mark.parametrize("dtype", [np.int32, np.float32, np.float64])
+def test_dbscan_core_rows_keep_sparse_storage_and_dtype(factory, dtype):
+    # Empty and explicitly zero rows coincide. Both touch (3,4) at eps.
+    x = factory(sparse.csr_matrix((np.array([0, 3, 4, 6, 8, 100], dtype=dtype),
+                                   [0, 0, 1, 0, 1, 1], [0, 0, 1, 3, 5, 6]), (5, 2)))
+    model = rust.DBSCAN(eps=5, min_samples=3)
+    for weights in (None, [1, 1, 1, -3, 0], -1., 2):
+        ref = DBSCAN(**model.get_params()).fit(x, sample_weight=weights)
+        assert_array_equal(model.fit_predict(x, sample_weight=weights), ref.labels_)
+        assert_array_equal(model.core_sample_indices_, ref.core_sample_indices_)
+        assert model.n_clusters_ == len(set(ref.labels_) - {-1})
+        actual, expected = model.components_, ref.components_
+        assert type(actual) is type(expected)
+        assert actual.shape == expected.shape
+        assert actual.dtype == expected.dtype
+        if sparse.issparse(expected):
+            assert not np.shares_memory(actual.data, x.data)
+            for field in ("indptr", "indices", "data"):
+                assert_array_equal(getattr(actual, field), getattr(expected, field))
+        else:
+            assert actual.shape == (0, 2)
+
+
+def test_dbscan_duplicate_coordinates_and_failed_sparse_refits(monkeypatch):
+    # In row 0, two entries cancel. Its distance from the empty row is 3.
+    x = sparse.csr_matrix(([3., 4., 0., -4.], [2, 0, 1, 0], [0, 4, 4]), (2, 3))
+    before = x.copy()
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", lambda *_: pytest.fail("densified CSR"))
+    model = rust.DBSCAN(eps=3, min_samples=2).fit(x)
+    assert_array_equal(model.labels_, [0, 0])
+    assert_array_equal(model.core_sample_indices_, [0, 1])
+    for field in ("indptr", "indices", "data"):
+        assert_array_equal(getattr(x, field), getattr(before, field))
+        assert_array_equal(getattr(model.components_, field), getattr(before, field))
+    for bad in [sparse.csr_array([[np.nan]]), sparse.csc_matrix([[np.inf]]),
+                sparse.csr_matrix([[1j]]), sparse.csr_matrix((2, 0))]:
+        with pytest.raises(ValueError):
+            model.fit(bad)
+    for w in [[0, -0.], [1, np.nan], [1]]:
+        with pytest.raises(ValueError):
+            model.fit(x, sample_weight=w)
+    assert model.n_features_in_ == 3
+    assert_array_equal(model.labels_, [0, 0])
+    assert_array_equal(model.components_.data, before.data)
+
+
+@pytest.mark.parametrize("flags", [False, True])
+def test_dbscan_missingness_flag_changes_a_weighted_border_after_imputation(flags):
+    x = sparse.csc_matrix([[0., 0., 0.], [0., 0., np.nan], [3., 4., 0.],
+                           [6., 8., 0.], [0., 100., 0.]])
+    weights = [2, 1, 1, 0, -4]
+    model = rust.Pipeline([("fill", rust.SimpleImputer(strategy="median")),
+                           ("group", rust.DBSCAN(eps=5, min_samples=4))])
+    tags = get_tags(model).input_tags
+    assert tags.sparse and tags.allow_nan
+    fitted = clone(model).set_params(fill__add_indicator=flags).fit(x, group__sample_weight=weights)
+    result = pickle.loads(pickle.dumps(fitted)).named_steps["group"]
+    ref = pipeline.Pipeline([("fill", impute.SimpleImputer(strategy="median", add_indicator=flags)),
+                             ("group", DBSCAN(eps=5, min_samples=4))])
+    expected = ref.fit(x, group__sample_weight=weights).named_steps["group"]
+    assert_array_equal(result.labels_, expected.labels_)
+    assert_array_equal(result.core_sample_indices_, expected.core_sample_indices_)
+    assert result.components_.format == "csr"
+    assert_array_equal(result.components_.toarray(), expected.components_.toarray())
+    assert_array_equal(result.core_sample_indices_, [0] if flags else [0, 1, 2])
+    assert_array_equal(result.labels_, [0, 0, 0, -1 if flags else 0, -1])
 
 
 def cloud():
