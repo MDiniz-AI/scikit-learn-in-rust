@@ -138,10 +138,14 @@ def test_dense_shape_follows_the_stream_even_if_a_callback_changes_the_list():
     def tokens(doc):
         if doc == "red":
             docs.append("red blue")
+        elif doc == "green":
+            docs.clear()
         return iter(doc.split())
 
     model = rust.CountVectorizer(analyzer=tokens, vocabulary=["blue", "red"])
     assert_array_equal(model.transform(docs), [[0, 1], [1, 0], [1, 1]])
+    docs[:] = ["blue", "green", "red"]
+    assert_array_equal(model.transform(docs), [[1, 0], [0, 0]])
 
     class Once:
         def __len__(self):

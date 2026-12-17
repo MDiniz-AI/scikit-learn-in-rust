@@ -23,18 +23,36 @@ pub(super) fn same_answers(a: &Value, b: &Value) -> bool {
 pub(super) fn schedule(report: &Value) -> Result<()> {
     let repeat = report.get("repeat");
     let host = if let Some(repeat) = repeat {
-        ensure!(report.get("host").is_none(), "ambiguous control host");
+        ensure!(
+            report.get("host").is_none() && repeat["study"] == report["study"],
+            "ambiguous control host or study"
+        );
         &repeat["source_host"]
     } else {
         &report["host"]
     };
+    let (widths, queries): (&[(u64, u64)], u64) = match report["study"].as_str() {
+        Some("dense-query-v1") => {
+            ensure!(
+                report["rows"] == 32768
+                    && report["fields"] == 8
+                    && report["seeds"] == json!([552, 553]),
+                "different document generator"
+            );
+            (&[(32, 46995), (512, 51109)], 8193)
+        }
+        Some("dense-query-absent-v1") => {
+            ensure!(
+                report["rows"] == 8192 && report["query"] == "alternating blank and unknown",
+                "different all-absent fixture"
+            );
+            (&[(8192, 0)], 2048)
+        }
+        _ => anyhow::bail!("expected a dense query study"),
+    };
     ensure!(
-        report["study"] == "dense-query-v1"
-            && report["artifact"] == "extension"
-            && report["rows"] == 32768
-            && report["holdout"] == 8193
-            && report["fields"] == 8
-            && report["seeds"] == json!([552, 553])
+        report["artifact"] == "extension"
+            && report["holdout"] == queries
             && report["order_seed"] == 562
             && report["threads"] == 1
             && host.as_str().is_some_and(|s| s.ends_with(" · release")),
@@ -45,23 +63,30 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
     let builds = super::worker_hashes(repeat.unwrap_or(report))?;
     let fixed = repeat.map(side).transpose()?;
     let runs = report["runs"].as_array().context("missing runs")?;
-    ensure!(runs.len() == 120, "expected ten rounds of six pairs");
+    let per_round = 2 * 3 * widths.len();
+    ensure!(
+        runs.len() == 10 * per_round,
+        "expected ten rounds of query pairs"
+    );
     let mut cases = BTreeMap::new();
     let mut wrappers = [None; 2];
     let mut inputs = BTreeMap::new();
     let mut common = None;
     for (i, row) in runs.iter().enumerate() {
-        let round = (i / 12 + 1) as u64;
+        let round = (i / per_round + 1) as u64;
         let job = &row["job"];
         let slot = side(row)?;
         let build = fixed.unwrap_or(slot);
         let output = job["output"].as_str().context("missing output")?;
         let width = job["width"].as_u64().context("missing width")?;
+        let &(_, entries) = widths
+            .iter()
+            .find(|&&(n, _)| n == width)
+            .context("unexpected width")?;
         ensure!(
             row["round"] == round
                 && runs[i / 2 * 2]["job"] == *job
                 && matches!(output, "count_i64" | "count_f64" | "tfidf_f64")
-                && matches!(width, 32 | 512)
                 && job["repeats"] == 7
                 && job.as_object().is_some_and(|m| m.len() == 3),
             "unexpected query or schedule at worker {}",
@@ -89,19 +114,20 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
         let limit = if output == "tfidf_f64" { 1e-13 } else { 0. };
         ensure!(
             same_answers(first, result)
-                && result["query_entries"] == if width == 32 { 46995 } else { 51109 }
+                && result["query_entries"] == entries
                 && result["max_abs_error"]
                     .as_f64()
                     .is_some_and(|e| (0. ..=limit).contains(&e))
                 && phase["trials_ms"].as_array().is_some_and(|a| a.len() == 7),
             "different query results or missing measurements"
         );
-        check_rate(phase, 8193)?;
+        check_rate(phase, queries)?;
         order.push((round, slot));
     }
     ensure!(
-        cases.len() == 6 && cases.values().all(|(_, order)| ratios::balanced(order, 10)),
-        "expected six complete reversed query schedules"
+        cases.len() == 3 * widths.len()
+            && cases.values().all(|(_, order)| ratios::balanced(order, 10)),
+        "expected complete reversed query schedules"
     );
     Ok(())
 }

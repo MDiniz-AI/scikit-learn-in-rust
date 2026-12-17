@@ -47,7 +47,8 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                 .find(|r| r["build"] == repeat["build"])
                 .context("missing slot")?;
             ensure!(
-                source["runner_sha256"] == control["runner_sha256"]
+                source["study"] == control["study"]
+                    && source["runner_sha256"] == control["runner_sha256"]
                     && source["runner_sources_sha256"] == control["runner_sources_sha256"]
                     && slot["result"]["wrapper_sha256"] == replay[0]["result"]["wrapper_sha256"],
                 "different query driver or wrapper"
@@ -89,7 +90,12 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                     Study::Impute => (job["layout"].as_str().context("missing layout")?, phase),
                     Study::Query => (
                         job["output"].as_str().context("missing output")?,
-                        if job["width"] == 32 { "32" } else { "512" },
+                        match job["width"].as_u64() {
+                            Some(32) => "32",
+                            Some(512) => "512",
+                            Some(8192) => "8192",
+                            _ => anyhow::bail!("unexpected query width"),
+                        },
                     ),
                 };
                 let time = |i: usize| {

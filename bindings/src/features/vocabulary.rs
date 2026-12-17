@@ -1,5 +1,6 @@
 //! One document at a time, with a hash index rebuilt from checked column names.
 use super::{TextWindows, Tfidf, Weighting, invalid, output, sparse_output, state, weighting};
+use bytemuck::{Zeroable, allocation::try_zeroed_vec};
 use numpy::{Element, IntoPyArray, ndarray::Array2};
 use pyo3::{prelude::*, types::PyString};
 use serde::{Deserialize, Serialize};
@@ -205,7 +206,7 @@ impl Vocabulary {
 
     // Keep one block of sorted counts alongside the final typed array.
     // Weighting is row-local, so it uses exactly the sparse reduction order.
-    fn dense_query<'py, 'a, T: Element + Default + Copy + Send>(
+    fn dense_query<'py, 'a, T: Element + Zeroable + Copy + Send>(
         &self,
         py: Python<'py>,
         rows: usize,
@@ -215,11 +216,11 @@ impl Vocabulary {
         const BLOCK: usize = 256;
         let width = self.index.width();
         let too_large = "dense document matrix too large";
-        let mut out = Vec::new();
-        // An analyzer can change the input list. Reserve from its initial
-        // length but derive the shape only from the documents actually read.
-        out.try_reserve_exact(rows.checked_mul(width).ok_or_else(|| invalid(too_large))?)
-            .map_err(|_| invalid(too_large))?;
+        // Request zeroed storage once. Clearing every block explicitly
+        // would touch even the pages containing only unknown or empty rows.
+        let len = rows.checked_mul(width).ok_or_else(|| invalid(too_large))?;
+        let mut out = try_zeroed_vec::<T>(len).map_err(|_| invalid(too_large))?;
+        let mut written = 0usize;
         loop {
             let query = read(BLOCK)?;
             let n = query.rows();
@@ -232,11 +233,18 @@ impl Vocabulary {
                     Some(weights) => weights.weight_counts(counts)?,
                     None => counts.into_parts(),
                 };
-                let start = out.len();
-                let size = n.checked_mul(width).ok_or(too_large)?;
-                out.try_reserve(size).map_err(|_| too_large)?;
-                out.resize(start + size, T::default());
-                scatter(&mut out[start..], width, parts, &convert);
+                // An analyzer may change the list. Derive the shape from
+                // the documents actually read, not the allocation hint.
+                let end = n
+                    .checked_mul(width)
+                    .and_then(|size| written.checked_add(size))
+                    .ok_or(too_large)?;
+                if end > out.len() {
+                    out.try_reserve(end - out.len()).map_err(|_| too_large)?;
+                    out.resize(end, T::zeroed());
+                }
+                scatter(&mut out[written..end], width, parts, &convert);
+                written = end;
                 Ok(())
             })
             .map_err(invalid)?;
@@ -244,6 +252,7 @@ impl Vocabulary {
                 break;
             }
         }
+        out.truncate(written);
         if out.is_empty() && self.weights.is_some() {
             return Err(invalid("expected at least one document for TF-IDF"));
         }

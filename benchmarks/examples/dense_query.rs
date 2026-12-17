@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use clap::Parser;
 use pyo3::{
     prelude::*,
-    types::{PyBytes, PyDict},
+    types::{PyBytes, PyDict, PyList},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,11 +16,17 @@ mod corpus;
 mod paired;
 use corpus::{QUERY, SEED, TERMS, TRAIN, documents};
 
+const ABSENT_WIDTH: usize = 8192;
+const ABSENT_ROWS: usize = 2048;
+
 #[derive(Parser)]
 struct Args {
     /// Installed _native extension beside its own _vocabulary.py.
     #[arg(long)]
     extension: PathBuf,
+    /// Stress zero-page residency with a 128 MiB result and no known terms.
+    #[arg(long)]
+    all_absent: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
@@ -61,6 +67,23 @@ struct Trial {
     evidence: Evidence,
 }
 
+fn absent<'py>(py: Python<'py>, train: bool, digest: &mut Sha256) -> Result<Bound<'py, PyList>> {
+    let data = PyList::empty(py);
+    for i in 0..if train { ABSENT_WIDTH } else { ABSENT_ROWS } {
+        let doc = if train {
+            format!("word{i}")
+        } else if i % 2 == 0 {
+            String::new()
+        } else {
+            "unknown".to_owned()
+        };
+        digest.update((doc.len() as u64).to_le_bytes());
+        digest.update(doc.as_bytes());
+        data.append(doc)?;
+    }
+    Ok(data)
+}
+
 fn bytes(array: &Bound<'_, PyAny>, digest: &mut Sha256) -> Result<()> {
     let value = array.call_method0("tobytes")?;
     digest.update(value.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes());
@@ -70,7 +93,7 @@ fn bytes(array: &Bound<'_, PyAny>, digest: &mut Sha256) -> Result<()> {
 fn compare(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>, weighted: bool) -> Result<f64> {
     ensure!(a.getattr("shape")?.eq(b.getattr("shape")?)?);
     ensure!(a.getattr("dtype")?.eq(b.getattr("dtype")?)?);
-    if weighted {
+    if weighted && !a.getattr("size")?.eq(0)? {
         let err = a.sub(b)?.abs()?.call_method0("max")?.extract::<f64>()?;
         ensure!(err <= 1e-13, "different IDF or TF-IDF: {err}");
         Ok(err)
@@ -97,8 +120,16 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
                 py.import("scipy")?.getattr("__version__")?,
             );
             let mut input = Sha256::new();
-            let train = documents(py, job.width, true, &mut input)?;
-            let query = documents(py, job.width, false, &mut input)?;
+            let mut split = |train| {
+                if job.width == ABSENT_WIDTH {
+                    absent(py, train, &mut input)
+                } else {
+                    documents(py, job.width, train, &mut input)
+                }
+            };
+            let train = split(true)?;
+            let query = split(false)?;
+            let rows = query.len();
             let weighted = job.output == Output::TfidfF64;
             let name = if weighted {
                 "TfidfVectorizer"
@@ -113,10 +144,10 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
                 .getattr(name)?
                 .call((), Some(&options))?
                 .call_method1("fit", (&train,))?;
-            let (transform, dense) = measure(QUERY, job.repeats, || {
+            let (transform, dense) = measure(rows, job.repeats, || {
                 Ok(model.call_method1("transform", (&query,))?)
             })?;
-            ensure!(dense.getattr("shape")?.eq((QUERY, job.width))?);
+            ensure!(dense.getattr("shape")?.eq((rows, job.width))?);
             let dtype = if job.output == Output::CountI64 {
                 "int64"
             } else {
@@ -157,6 +188,9 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
             compare(&dense, &sparse.call_method0("toarray")?, false)?;
             let oracle = reference.call_method1("transform", (&query,))?;
             oracle.call_method0("sort_indices")?;
+            if job.width == ABSENT_WIDTH {
+                ensure!(oracle.getattr("nnz")?.eq(0)?);
+            }
             let mut csr = Sha256::new();
             for key in ["indptr", "indices", "data"] {
                 let part = sparse.getattr(key)?;
@@ -194,9 +228,26 @@ fn main() -> Result<()> {
     }
     let mut args = Args::parse();
     args.pairs.extension = Some(args.extension);
+    let (widths, mut report): (&[usize], _) = if args.all_absent {
+        (
+            &[ABSENT_WIDTH],
+            serde_json::json!({
+                "study":"dense-query-absent-v1", "rows":ABSENT_WIDTH, "holdout":ABSENT_ROWS,
+                "query":"alternating blank and unknown"
+            }),
+        )
+    } else {
+        (
+            &[32, 512],
+            serde_json::json!({
+                "study":"dense-query-v1", "rows":TRAIN, "holdout":QUERY,
+                "fields":TERMS, "seeds":[SEED, SEED+1]
+            }),
+        )
+    };
     let mut jobs = Vec::new();
     for output in [Output::CountI64, Output::CountF64, Output::TfidfF64] {
-        for width in [32, 512] {
+        for &width in widths {
             jobs.push(Job {
                 output,
                 width,
@@ -215,14 +266,10 @@ fn main() -> Result<()> {
     let mut wrappers = BTreeMap::new();
     let mut cases = BTreeMap::new();
     let mut inputs = BTreeMap::new();
-    args.pairs.run(
-        &jobs,
-        serde_json::json!({
-            "study":"dense-query-v1", "host":builds::system()?,
-            "rows":TRAIN, "holdout":QUERY, "fields":TERMS, "seeds":[SEED, SEED+1],
-            "runner_sources_sha256":paired::hex(sources)
-        }),
-        |build, round, job, t: &Trial| {
+    report["host"] = serde_json::json!(builds::system()?);
+    report["runner_sources_sha256"] = serde_json::json!(paired::hex(sources));
+    args.pairs
+        .run(&jobs, report, |build, round, job, t: &Trial| {
             let shared = (t.shared_modules_sha256.clone(), t.versions.clone());
             ensure!(
                 common.get_or_insert_with(|| shared.clone()) == &shared,
@@ -255,6 +302,5 @@ fn main() -> Result<()> {
                 t.evidence.max_abs_error
             );
             Ok(())
-        },
-    )
+        })
 }

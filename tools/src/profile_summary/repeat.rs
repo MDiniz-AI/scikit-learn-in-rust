@@ -163,7 +163,7 @@ pub(super) fn identity(report: &Value) -> Result<String> {
     let study = match repeat.get("study") {
         None => Study::Weights,
         Some(tag) if tag == "impute_mean" => Study::Impute,
-        Some(tag) if tag == "dense-query-v1" => Study::Query,
+        Some(tag) if tag == "dense-query-v1" || tag == "dense-query-absent-v1" => Study::Query,
         _ => anyhow::bail!("unknown repeatability study"),
     };
     study.schedule(report)?;
@@ -208,11 +208,11 @@ fn replay(study: Study, input: &str, worker: &str, lib: Option<&str>, output: &s
         "source_sha256": digest(&bytes), "worker_sha256": hash,
     });
     if study != Study::Weights {
-        report["repeat"]["study"] = json!(if study == Study::Impute {
-            "impute_mean"
+        report["repeat"]["study"] = if study == Study::Impute {
+            json!("impute_mean")
         } else {
-            "dense-query-v1"
-        });
+            report["study"].clone()
+        };
         // A copied schedule is evidence of the original host only.
         let host = report.as_object_mut().unwrap().remove("host").unwrap();
         report["repeat"]["source_host"] = host;
