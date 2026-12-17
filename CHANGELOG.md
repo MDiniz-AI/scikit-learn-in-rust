@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and predict on dense or compressed rows. Refit to use compensated class
   means in both layouts. Near a boundary, labels can differ from the CSR
   reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
+- Try [adding a blank document](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1)
+  to a saved text classifier, then see why [switching to CSR at 0.16](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=CSR&query=3)
+  changes only the reference label.
 - Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
   The row-major fit still cost 16–39 µs more by paired median on macOS,
   but none of the four comparisons established a slowdown beyond the controls.
