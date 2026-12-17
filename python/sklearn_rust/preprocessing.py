@@ -994,6 +994,8 @@ def _category_dtype(X, values):
 
 class _Categorical(_Transformer):
     categories = "auto"  # wrappers saved before explicit vocabularies
+    min_frequency = max_categories = None
+    _frequency_enabled = False
     _allow_nan = True
 
     def __sklearn_tags__(self):
@@ -1005,6 +1007,29 @@ class _Categorical(_Transformer):
     def _named_items(val):
         # A vocabulary such as ("west", "east") is not a named estimator.
         return None
+
+    def _frequency(self):
+        if self.min_frequency is None and self.max_categories is None:
+            return None
+        count = fraction = limit = None
+        if self.min_frequency is not None:
+            if isinstance(self.min_frequency, numbers.Integral):
+                count = _integer(self.min_frequency, "min_frequency", 1)
+            elif isinstance(self.min_frequency, numbers.Real) and 0 < self.min_frequency < 1:
+                fraction = float(self.min_frequency)
+            else:
+                raise ValueError("min_frequency must be a positive count or a fraction in (0, 1)")
+        if self.max_categories is not None:
+            limit = _integer(self.max_categories, "max_categories", 1)
+        return count, fraction, limit
+
+    @property
+    def infrequent_categories_(self):
+        """Labels sharing the last code per field, or None for an ungrouped field."""
+        if not self._frequency_enabled:
+            raise AttributeError("Frequency grouping was not enabled at fit")
+        return [None if ids is None else levels[ids]
+                for levels, ids in zip(self.categories_, self._model.infrequent_indices())]
 
     def _declared(self, X, table):
         if isinstance(self.categories, str) and self.categories == "auto":
@@ -1057,15 +1082,19 @@ class OrdinalEncoder(_Categorical, _OneToOne):
     A final NaN reserves the missing code even if no training row uses it.
     An undeclared NaN follows the unknown-category policy.
     A learned None is an ordinary category, distinct from NaN.
+    ``min_frequency`` and ``max_categories`` pool rare ordinary labels
+    into one final code. Missing and unknown codes are separate.
     """
 
     def __init__(self, *, categories="auto", dtype=np.float64, handle_unknown="error", unknown_value=None,
-                 encoded_missing_value=np.nan):
+                 encoded_missing_value=np.nan, min_frequency=None, max_categories=None):
         self.categories = categories
         self.dtype = dtype
         self.handle_unknown = handle_unknown
         self.unknown_value = unknown_value
         self.encoded_missing_value = encoded_missing_value
+        self.min_frequency = min_frequency
+        self.max_categories = max_categories
 
     @staticmethod
     def _code(value, name):
@@ -1090,20 +1119,25 @@ class OrdinalEncoder(_Categorical, _OneToOne):
             if self.unknown_value is not None:
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
             unk = None
+        frequency = self._frequency()
         table = _ordinal_table(X)
         categories = self._declared(X, table)
         model = _native.OrdinalEnc(table, unk, missing,
-                                   None if categories is None else [c.tolist() for c in categories])
+                                   None if categories is None else [c.tolist() for c in categories],
+                                   frequency)
         if output.kind != "f" and np.isnan(missing) and model.has_missing():
             raise ValueError("Set encoded_missing_value to an integer or use a floating dtype")
         categories = self._levels(X, model, categories)
         dtype = categories[0].dtype
-        if any(c.dtype != dtype for c in categories):
+        if frequency is not None and model.has_infrequent():
+            dtype = np.dtype(object)
+        elif any(c.dtype != dtype for c in categories):
             dtype = _category_dtype(None, categories)
         out = model.transform(table).astype(output, copy=False) if transform else None
         self.categories_, self.n_features_in_ = categories, len(categories)
         self._numeric = isinstance(table, np.ndarray)
         self._allow_unknown = unk is not None
+        self._frequency_enabled = frequency is not None
         self._dtype, self._model = dtype, model
         return out
 
@@ -1120,7 +1154,11 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         return model.transform(table).astype(self.dtype, copy=False)
 
     def inverse_transform(self, X):
-        out = self._fitted().inverse(_array(X))
+        model = self._fitted()
+        z = _array(X)
+        if z.ndim != 2 or z.shape[1] != self.n_features_in_:
+            raise ValueError(f"Shape of the passed X data is not correct. Expected {self.n_features_in_} columns.")
+        out = model.inverse(z)
         allow_unknown = getattr(self, "_allow_unknown", self.handle_unknown == "use_encoded_value")
         return np.asarray(out, dtype=object if allow_unknown else self._dtype)
 
@@ -1131,18 +1169,22 @@ class OneHotEncoder(_Categorical):
     ``categories`` sets each block's order before dropping a baseline.
     Numeric arrays require increasing categories. ``dtype`` controls
     the indicators, not the fitted category labels.
+    Grouping with ``min_frequency`` or ``max_categories`` happens before
+    dropping. ``drop`` can also name one frequent baseline per field.
     ``feature_name_combiner`` can be a function of the input name and category.
     """
     dtype = np.float64
     feature_name_combiner = "concat"
 
     def __init__(self, *, categories="auto", drop=None, sparse_output=True, dtype=np.float64, handle_unknown="error",
-                 feature_name_combiner="concat"):
+                 min_frequency=None, max_categories=None, feature_name_combiner="concat"):
         self.categories = categories
         self.drop = drop
         self.sparse_output = sparse_output
         self.dtype = dtype
         self.handle_unknown = handle_unknown
+        self.min_frequency = min_frequency
+        self.max_categories = max_categories
         self.feature_name_combiner = feature_name_combiner
 
     @property
@@ -1160,20 +1202,28 @@ class OneHotEncoder(_Categorical):
 
     def _fit(self, X, transform):
         self._name_combiner()
-        table = _to_table_list(X)
+        frequency = self._frequency()
         if self.handle_unknown not in ("error", "ignore", "infrequent_if_exist", "warn"):
             raise ValueError("Invalid handle_unknown policy for OneHotEncoder")
         ignore = self.handle_unknown != "error"
-        warn = self.handle_unknown == "warn"
+        route = self.handle_unknown in ("warn", "infrequent_if_exist")
+        warn = self.handle_unknown == "warn" or self.drop is not None
+        drop = self.drop
+        if drop is not None and not isinstance(drop, str):
+            if isinstance(drop, (bytes, Set, Mapping)) or np.ndim(drop) != 1:
+                raise ValueError("drop must specify one category per feature")
+            drop = list(drop)
+        table = _to_table_list(X)
         categories = self._declared(X, table)
-        model = _native.OneHotEnc(table, self.drop, ignore,
-                                  None if categories is None else [c.tolist() for c in categories])
+        model = _native.OneHotEnc(table, drop, ignore,
+                                  None if categories is None else [c.tolist() for c in categories],
+                                  frequency, route)
         categories = self._levels(X, model, categories)
         out = self._transform(model, table, warn) if transform else None
         self.categories_ = categories
         self._model = model
-        self._ignore_unknown = ignore
         self._warn_unknown = warn
+        self._frequency_enabled = frequency is not None
         self.n_features_in_ = len(self.categories_)
         return out
 
@@ -1186,9 +1236,21 @@ class OneHotEncoder(_Categorical):
 
     def _output_categories(self):
         dropped = self.drop_idx_
+        groups = self._model.infrequent_indices() if self._frequency_enabled else None
         for i, categories in enumerate(self.categories_):
             index = None if dropped is None else dropped[i]
-            yield categories if index is None else np.delete(categories, index)
+            rare = None if groups is None else groups[i]
+            if rare is None:
+                yield categories if index is None else np.delete(categories, index)
+            elif index is not None and len(rare) == len(categories):
+                # All labels share one code and that code was dropped.
+                yield categories[:0]
+            else:
+                keep = np.ones(len(categories), dtype=bool)
+                keep[rare] = False
+                if index is not None:
+                    keep[index] = False
+                yield np.concatenate((categories[keep], np.array(["infrequent_sklearn"], dtype=object)))
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Return one name per output column, excluding categories dropped at fit."""
@@ -1208,10 +1270,19 @@ class OneHotEncoder(_Categorical):
         if dtype.kind not in "biufc" or dtype == np.float16:
             raise ValueError("Expected a numeric dtype supported by CSR indicators")
         sparse = bool(self.sparse_output) and model.n_features_out() != 0
-        result, unknown = model.transform(table, sparse, warn)
+        result, unknown, pooled = model.transform(table, sparse, warn)
         if unknown:
-            warnings.warn(f"Found unknown categories in columns {unknown} during transform. "
-                          "These unknown categories will be encoded as all zeros", stacklevel=3)
+            msg = f"Found unknown categories in columns {unknown} during transform. "
+            if not pooled:
+                msg += "These unknown categories will be encoded as all zeros"
+            elif len(pooled) == len(unknown):
+                msg += "These unknown categories will be encoded as the infrequent category."
+            else:
+                zeros = sorted(set(unknown).difference(pooled))
+                msg += (f"The unknown categories in columns {pooled} will be encoded as the "
+                        f"infrequent category. Those in columns {zeros} will be encoded as "
+                        "all zeros, because these columns have no infrequent category.")
+            warnings.warn(msg, stacklevel=3)
         if self.sparse_output and not sparse:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
@@ -1220,9 +1291,13 @@ class OneHotEncoder(_Categorical):
         return _unpack(result).astype(dtype, copy=False)
 
     def inverse_transform(self, X):
+        model = self._fitted()
+        shape = X.shape if hasattr(X, "shape") else np.shape(X)
+        if len(shape) != 2 or shape[1] != model.n_features_out():
+            raise ValueError(f"Shape of the passed X data is not correct. Expected {model.n_features_out()} columns.")
         if hasattr(X, "tocsr") and X.ndim == 2 and not X.shape[1] and not X.nnz:
             X = np.empty(X.shape)
-        return np.asarray(self._fitted().inverse(_features(X)), dtype=object)
+        return np.asarray(model.inverse(_features(X)), dtype=object)
 
 
 class FunctionTransformer(_Transformer):
