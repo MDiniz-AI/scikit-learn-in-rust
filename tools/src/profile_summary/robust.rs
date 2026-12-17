@@ -154,12 +154,22 @@ pub fn archive() -> Result<String> {
         "Full sort `{}` → shared ranks `{}`\n\n",
         REVISIONS[0], REVISIONS[1]
     );
-    results.push_str(&frozen::archive(
-        "robust-m5",
-        SEEDS,
-        "4e55ca3f652df6307431bfb7ced0e072d99f096726884524c03394c852a12ec3",
-        summarize,
-    )?);
+    for (prefix, digest) in [
+        (
+            "robust-linux",
+            "ec5c48519355e90729702bfe7b120a4ab248288e5e46cfa4baf85abe8cd975d4",
+        ),
+        (
+            "robust-macos",
+            "d5f19550cf36c37db14605e981f65dc01c1196bd8bb1a1932886fb30934791b9",
+        ),
+        (
+            "robust-m5",
+            "4e55ca3f652df6307431bfb7ced0e072d99f096726884524c03394c852a12ec3",
+        ),
+    ] {
+        results.push_str(&frozen::archive(prefix, SEEDS, digest, summarize)?);
+    }
     results.push_str("## Earlier local comparisons\n\n");
     let mut hash = Sha256::new();
     for (name, revisions) in [
@@ -212,8 +222,13 @@ mod tests {
     }
 
     #[test]
-    fn retain_the_failed_selectors_and_cost_of_a_copy() -> Result<()> {
+    fn retain_the_ordered_and_tied_losses_alongside_the_shuffled_wins() -> Result<()> {
         let pilots = archive()?;
+        assert_eq!(pilots.matches(" fresh workers · ").count(), 9);
+        assert!(pilots.contains("12/12 | 3.6270 [3.6051, 3.6311]"));
+        assert!(pilots.contains("3/12 | 0.9972 [0.9966, 0.9977]"));
+        assert!(pilots.contains("2/10 | 0.9287 [0.8809, 0.9964]"));
+        assert!(pilots.contains("7/12 | 1.0400 [0.9503, 1.1516]"));
         assert!(pilots.contains("12/12 | 2.8310 [2.6895, 2.9353]"));
         assert!(pilots.contains("3/10 | 0.9401 [0.8842, 0.9919]"));
         assert!(pilots.contains("0.547 → 0.656 (+0.109)"));
