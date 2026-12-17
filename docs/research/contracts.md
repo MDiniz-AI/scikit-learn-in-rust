@@ -245,6 +245,13 @@ concrete subclass. For `NearestCentroid`, centers are float64 but the
 prediction array can contain strings, wide integers or other class labels.
 The annotation leaves the label dtype open.
 
+`kneighbors_graph` and `radius_neighbors_graph` return CSR graphs, as
+do `fit_transform` and `transform` on the two graph transformers.
+The [graph example](../fitted-state.md#why-does-one-neighbor-give-two-edges)
+uses float64 edge values and one column per training row. SciPy can use
+32- or 64-bit integers for column IDs and row offsets. The type describes
+these buffers without requiring SciPy stubs.
+
 To check the installed distribution on Python 3.12, run these commands
 from the current repository root in a fresh environment:
 

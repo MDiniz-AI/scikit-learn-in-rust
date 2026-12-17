@@ -585,11 +585,53 @@ modes. `sort_results` orders radius **distances**; connectivity rows
 keep training-column order. With exact ties, the reference can return
 different IDs depending on its search method.
 
-This choice applies to dense and sparse `NearestNeighbors`. Extending it to
-k and radius classifiers, regressors and graph transformers needs
-checks of votes, weighting and graph columns. LOF and DBSCAN also need
-density and cluster checks. Backend selection, leaf size and job counts
-are separate controls.
+The same choice applies to `KNeighborsTransformer` and
+`RadiusNeighborsTransformer`. The k and radius classifiers and regressors
+still use dense Euclidean search. Backend selection, leaf size and job
+counts are separate controls.
+
+### Why does one neighbor give two edges?
+
+Imagine a graph with one column for each training row, including an
+empty document. Which row wins when the query also has no known words?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import KNeighborsTransformer, RadiusNeighborsTransformer
+
+x = csr_matrix([[3., 0.], [2., 2.], [0., 0.]])
+empty = csr_matrix((1, 2))
+links = KNeighborsTransformer(n_neighbors=1, p=1).fit(x)
+g = links.transform(empty)
+print(g.shape, g.indices.tolist(), g.data.tolist())  # (1, 3) [2, 0] [0.0, 3.0]
+print(links.kneighbors_graph().indices.tolist())    # [1, 0, 0]
+ball = RadiusNeighborsTransformer(radius=0.).fit(x)
+print(ball.transform(empty).nnz, ball.radius_neighbors_graph().nnz)  # 1 0
+```
+
+`fit_transform(x)` queries `x` explicitly. Each row can find itself.
+In distance mode, asking for **k + 1** slots leaves room for the first
+k other neighbors even after adding the row itself. The
+[rank argument](../proofs/Neighbors.lean) (`extra_graph_edge`) allows
+ties. It does not promise a diagonal edge: with three identical rows and
+two slots, Rust keeps columns 0 and 1 even for row 2. The reference can
+break cutoff ties differently.
+
+The same extra slot applies to the new query `empty`. Switch to
+`mode="connectivity"` to get just k entries of value 1. In contrast,
+omitting the query in `kneighbors_graph()` or `radius_neighbors_graph()`
+removes only the asking row. A radius includes its boundary, so a
+different row at distance zero still counts. Inspect `indices` and
+`indptr`: a dense display hides the difference between no edge and a
+stored zero. The [mixed-input checks](../tests/test_graph_transformers.py)
+also check self distances separately: direct differences give zero,
+while dense norm subtraction can leave a small rounding residual.
+
+Run `cargo xtask reference neighbor_restart_reference` for the
+[compressed comparison](../benchmarks/tests/neighbor_restart_reference.rs):
+4,097 training rows, 257 independent queries and eight nonzero values
+per row across 65,537 features. It checks both distances and both graph
+modes after a restart, including which training columns were selected.
 
 ## What is the nearest document to an unseen word?
 
