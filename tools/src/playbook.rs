@@ -693,10 +693,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
             const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
-            const direct=rev=>svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const searches=rev=>svm(rev) && !rev.startsWith('4b44bc8');
+            const direct=rev=>searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==21 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==23 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -725,7 +726,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                     ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
                         models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
                      ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
-                     ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
+                      ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
+                      ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -741,7 +743,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 const gap=rev.startsWith('5d5d67c');
-                if(cards.children.length!==(svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
                    ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
                    cards.textContent.includes('MLPRegressor')!==gap ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
@@ -959,11 +962,83 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_bayes(browser)?;
     check_restarts(browser)?;
     check_margins(browser)?;
+    check_searches(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP and 14 margin settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin and 8 search settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_searches(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('search-example').href")?;
+    let link = link.as_str().context("missing sparse search example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Selected α: Rust 1000000, Python 10000.")?;
+        let links = browser.eval(r#"
+            el('search').value='SearchCV';
+            el('search').dispatchEvent(new Event('input'));
+            const cards=[...el('cards').querySelectorAll('details[data-fixture]')];
+            for(const card of cards) card.open=true;
+            const end=performance.now()+5000;
+            while(el('cards').querySelectorAll('.search-replay').length<4 && performance.now()<end) await frame();
+            if(cards.length!==6) throw Error('wrong search revision scope');
+            const links=[];
+            for(const name of ['GridSearchCV','RandomizedSearchCV']) {
+                for(const [kind,key,choices] of [
+                    ['ordinary','route',['sample_weight','guess__sample_weight']],
+                    ['difficult','storage',['uint8','float64']],
+                ]) {
+                    const card=cards.find(c=>c.dataset.model===`model_selection.${name}` &&
+                        c.querySelector('summary').textContent.includes(kind));
+                    const panel=card.querySelector('.search-replay'), raw=panel.querySelector('details');
+                    const mode=panel.querySelector('select'), sparse=key==='storage';
+                    raw.open=true;
+                    if(!mode.labels.length || mode.length!==2 || raw.querySelectorAll('tbody tr').length!==(sparse?40:26) ||
+                        raw.querySelectorAll('.outside').length!==(sparse?16:0)) throw Error('missing search evidence');
+                    for(const choice of choices) {
+                        mode.value=choice;
+                        mode.dispatchEvent(new Event('change'));
+                        const rows=[...panel.querySelector('tbody').rows], first=rows[0].cells[0].textContent;
+                        const random=name==='RandomizedSearchCV', byte=choice==='uint8', step=choice==='guess__sample_weight';
+                        const href=panel.querySelector('a').href, params=new URL(href).searchParams;
+                        const answers=i=>rows.slice(-3).map(r=>+r.cells[i].textContent).join(',');
+                        if(!mode.value || params.get(key)!==choice || params.get('model')!==card.dataset.model ||
+                            params.get('fixture')!==card.dataset.fixture || params.get('revision')!==card.dataset.revision ||
+                            first!==(sparse?`α ${random?10000:1} · Mean`:`Constant ${random?1:0} · Mean`) ||
+                            rows.length!==(sparse?8:7) || rows.filter(r=>r.classList.contains('outside')).length!==(byte?7:0) ||
+                            document.documentElement.scrollWidth>innerWidth) throw Error(`wrong ${name} ${choice} layout`);
+                        for(const i of [1,2]) {
+                            const wrapped=byte && i===2;
+                            const winner=sparse ? (wrapped ? 10000 : 1000000) : Number(!step);
+                            const score=sparse ? (wrapped ? .75 : .333333) : (step ? .666667 : .714286);
+                            const query=sparse ? (wrapped ? '1,0,0' : '0,1,1') : `0.285714,0.714286,${step ? .666667 : .333333}`;
+                            if(+rows.at(-5).cells[i].textContent!==winner ||
+                                +rows.at(-4).cells[i].textContent!==score || answers(i)!==query)
+                                throw Error(`wrong ${name} ${choice} winner`);
+                        }
+                        links.push([href,panel.querySelector('[role=status]').textContent]);
+                    }
+                }
+            }
+            return links;
+        "#)?;
+        let links: Vec<(String, String)> = serde_json::from_value(links)?;
+        ensure!(links.len() == 8);
+        for (href, status) in links {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("uint8", "uint16"),
+            link.replace("storage=uint8", "route=sample_weight"),
+            format!("{link}&storage=float64"),
+            format!("{link}&route=guess__sample_weight"),
+        ] {
+            check_operation_link(browser, &bad, "requested search setting is unavailable")?;
+        }
+    }
     Ok(())
 }
 
