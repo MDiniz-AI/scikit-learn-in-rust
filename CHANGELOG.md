@@ -28,6 +28,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   after a label delay. Trace each forecast to its fold and row, check
   group balance and score one-vs-rest `ClassificationStats::specificity`.
 
+### Changed
+
+- `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
+  for packed dense rows with squared loss, a constant learning rate,
+  no averaging and optional L2 decay. Zero-weight rows still advance
+  the learning clock ([#421](https://github.com/dmoliveira/scikit-learn-in-rust/issues/421)).
+
 ### Fixed
 
 - Python `Pipeline` exposes the final step's supported responses by name.
