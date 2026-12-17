@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fit Python L2 one-vs-rest `LinearSVC` with sparse rows and sample
+  weights in the default build. [Check the class weights and margin](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-class-wins-a-tie).
+  Zero now selects the first binary label. The native solver can give
+  different results on short fits; L1 and Crammer–Singer still need `full`.
 - Reserve `OrdinalEncoder` codes and `OneHotEncoder` columns for levels
   absent from training with `from_declared_categories` in Rust or
   `categories=` in Python. [Why do S and XL both decode as S?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
@@ -22,6 +26,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `OneHotEncoder` warns once per transform about unknown values
   when using a drop policy with `handle_unknown="ignore"`. Use `"warn"`
   for a warning even without dropping a column. [Check the affected columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_declared_categories.py).
+
+### Fixed
+
+- Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
+  instead of warning and fitting with only the real part. Use a boolean for
+  `fit_intercept` and a positive `intercept_scaling` even when it is off.
 
 ## 0.11.0 — 2026-12-17
 
