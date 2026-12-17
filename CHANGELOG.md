@@ -16,6 +16,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.
+- Switch between [a stored zero and a missing reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero).
+  Compare the same three queries with and without missingness flags and
+  see which change flips the ridge prediction after reload.
 - Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md)
   with `cargo xtask intervals`. Compare pooled and per-simulation
   coverage by group, then measure the cost of delayed answers.
@@ -25,9 +28,6 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Use `cargo xtask weight-repeat` to [run both slots with one executable](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-launch-order-change-the-result).
   `cargo xtask profile-summary` now reports the first-to-second timing
   ratio alongside the build comparison for balanced, seeded runs.
-- Switch between [a stored zero and a missing reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero).
-  Compare the same three queries with and without missingness flags and
-  see which change flips the ridge prediction after reload.
 
 ### Fixed
 
