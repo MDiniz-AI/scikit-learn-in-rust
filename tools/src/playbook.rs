@@ -2793,26 +2793,95 @@ pub fn lessons() -> Result<()> {
 fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
     use sha2::{Digest, Sha256};
 
-    let expected: String =
-        Sha256::digest(fs::read(local).with_context(|| format!("reading {local}"))?)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-    let actual = browser
-        .eval(&format!(
-            r#"
+    #[derive(serde::Deserialize)]
+    enum Read {
+        Digest(String),
+        Http { status: u16, retry_after: bool },
+    }
+
+    let expected: String = Sha256::digest(
+        fs::read(super::root()?.join(local)).with_context(|| format!("reading {local}"))?,
+    )
+    .iter()
+    .map(|b| format!("{b:02x}"))
+    .collect();
+    let request = format!(
+        r#"
         const r=await fetch({},{{cache:'no-store'}});
-        if(!r.ok) throw Error(`HTTP ${{r.status}} for ${{r.url}}`);
+        if(!r.ok) return {{Http:{{status:r.status,retry_after:r.headers.has('Retry-After')}}}};
         const hash=await crypto.subtle.digest('SHA-256',await r.arrayBuffer());
-        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+        return {{Digest:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')}};
     "#,
-            json!(filename)
-        ))
-        .with_context(|| format!("fetching published {filename}"))?;
+        json!(filename)
+    );
+    let mut fetch = || -> Result<Read> {
+        let response = browser
+            .eval(&request)
+            .with_context(|| format!("fetching published {filename}"))?;
+        Ok(serde_json::from_value(response)?)
+    };
+    // Re-read just this file once, never a digest mismatch or a server's
+    // explicit request to wait. Report a recovered outage as well.
+    let mut response = fetch()?;
+    if let Read::Http {
+        status: status @ 502..=504,
+        retry_after: false,
+    } = response
+    {
+        eprintln!("HTTP {status} for {filename}; retrying this file once");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        response = fetch()?;
+    }
+    let actual = match response {
+        Read::Digest(hash) => hash,
+        Read::Http { status, .. } => anyhow::bail!("HTTP {status} for published {filename}"),
+    };
     ensure!(
         actual == expected,
         "published {filename} differs from checkout: SHA-256 {actual}, expected {expected}"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome; simulates temporary Pages failures over loopback"]
+fn published_file_recovery() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.open(&format!("{url}estimators.json"))?;
+    for (statuses, delay, requests, error) in [
+        (vec![503, 200], false, 2, None),
+        (vec![502, 504], false, 2, Some("HTTP 504")),
+        (vec![504, 200], false, 2, Some("SHA-256")),
+        (vec![200], false, 1, Some("SHA-256")),
+        (vec![404], false, 1, Some("HTTP 404")),
+        (vec![429], false, 1, Some("HTTP 429")),
+        (vec![503], true, 1, Some("HTTP 503")),
+    ] {
+        browser.eval(&format!(
+            r#"
+            window.originalFetch ??= window.fetch;
+            window.calls = 0;
+            const statuses = {};
+            window.fetch = async (file, options) => {{
+                if(options.cache!=='no-store') throw Error('unexpected cache policy');
+                const status = statuses[window.calls++];
+                if (status === 200 && {}) return window.originalFetch(file, options);
+                const headers = {} ? {{'Retry-After':'60'}} : {{}};
+                return new Response('wrong bytes', {{status, headers}});
+            }}"#,
+            json!(statuses),
+            error.is_none(),
+            delay
+        ))?;
+        let result = check_published_file(&mut browser, "viewer.js", "docs/viewer.js");
+        if let Some(message) = error {
+            ensure!(result.unwrap_err().to_string().contains(message));
+        } else {
+            result?;
+        }
+        ensure!(browser.eval("return window.calls")? == requests);
+    }
     Ok(())
 }
 
