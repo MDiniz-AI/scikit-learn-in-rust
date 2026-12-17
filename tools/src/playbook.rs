@@ -685,10 +685,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const sparse=rev=>!previous.some(id=>rev.startsWith(id));
             const text=rev=>sparse(rev) && !rev.startsWith('a818efc');
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
-            const direct=rev=>bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
+            const direct=rev=>mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==17 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==19 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -714,8 +715,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(models.size!==direct(rev) || models.has('impute.MissingIndicator')!==sparse(rev) ||
                    models.has('feature_extraction.CountVectorizer')!==text(rev) ||
                    models.has('neighbors.NearestCentroid')!==text(rev) ||
-                   ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
-                       models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
+                    ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
+                        models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
+                    ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -728,7 +730,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 filter('scope','tested in a pipeline');
                 if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                if(cards.children.length!==(bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(mlp(rev)?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('MLPRegressor')!==mlp(rev) ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
                    cards.textContent.includes('NearestCentroid')!==text(rev))
                     throw Error('wrong known differences at '+rev);
