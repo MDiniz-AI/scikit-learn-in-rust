@@ -1999,6 +1999,10 @@ two fall back to the global mean for unseen IDs. Cold counts are test
 Allow 1 GiB of disk and several GiB of RAM; each worker loads the sparse
 training matrix, never a dense user-by-movie table.
 
+**Is an unrated movie a zero?** [Try a two-by-two example](docs/research/masked.md)
+and replay masked versus zero-filled NMF on twelve generated matrices and
+a warm slice of MovieLens. The two-bias model wins on all five real starts.
+
 #### MovieLens 25M: will the next like make the top ten?
 
 Use the same verified cache and research terms. Rank all previously unseen

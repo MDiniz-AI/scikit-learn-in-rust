@@ -16,6 +16,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
   against the full training catalogue. Compare top-ten hits, coverage and
   query time for users with and without a previous like.
+- Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/masked.md)
+  in a masked NMF experiment. Recheck the held-out losses with sparse
+  products and the native MovieLens bias model.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
