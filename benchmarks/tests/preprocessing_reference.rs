@@ -11,6 +11,8 @@ use sklearn_rust::{
     preprocessing::{Binarizer, Norm, Normalizer, StandardScaler},
 };
 
+// RobustScaler shares training readings and both independent query
+// streams with the native sort-versus-selection study.
 #[path = "preprocessing_reference/robust.rs"]
 mod robust;
 
