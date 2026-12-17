@@ -193,3 +193,40 @@ fn zero_start_is_exact_and_a_free_pair_sets_the_learned_tube() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn rounded_block_order_breaks_a_first_step_tie_even_when_streaming() -> Result<()> {
+    let x = array![[3.], [-1.], [-2.], [-2.]];
+    let y = array![0., 0., -1., 1.];
+    let w = array![0.5, 0.5, 0.5, 1.25];
+    let mut cfg = NuSVR::new(0.5).with_kernel(Kernel::Linear);
+    cfg.c = 1.3;
+    cfg.options.max_iter = 1;
+    // At x=-1 either duplicate is one unit away, with an exact
+    // target gap of one. Accumulating the two initial blocks in
+    // order makes the gap to the +1 target slightly larger.
+    for bytes in [0, 16, 32, usize::MAX] {
+        cfg.options.cache_bytes = bytes;
+        let fit = cfg.fit_with_reference_updates(&x, &y, Some(&w), true)?;
+        assert_eq!(fit.model.support, [1, 3]);
+        assert!((fit.model.dual_coef[1] - 0.24375).abs() < 1e-15);
+        assert!((fit.model.intercept - 0.134375).abs() < 1e-15);
+        assert!((fit.epsilon - 0.378125).abs() < 1e-15);
+    }
+    Ok(())
+}
+
+#[test]
+fn cancellation_cannot_hide_a_violation_larger_than_tolerance() -> Result<()> {
+    // Subtracting a 1e20 kernel term after adding it to a target
+    // would lose *all* four targets and report a stationary zero fit.
+    let x = array![[-1e10], [0.], [1e10], [2e10]];
+    let y = array![-2., 0., 2., 4.];
+    let mut cfg = NuSVR::new(0.5).with_kernel(Kernel::Linear);
+    cfg.options.max_iter = 128;
+    cfg.options.tol = 1e-5;
+    let fit = cfg.fit_with_reference_updates(&x, &y, None, true)?;
+    assert!(fit.model.status.converged && fit.model.status.n_iter > 0);
+    assert!((fit.predict(&x)? - y).iter().all(|d| d.abs() < 1e-5));
+    Ok(())
+}

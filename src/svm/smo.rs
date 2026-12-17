@@ -194,11 +194,12 @@ pub(super) fn solve_nu_reference(
     options: KernelOptions,
     mut vars: Vec<Variable>,
     shrinking: bool,
-    mass: f64,
+    nu: f64,
 ) -> Result<Solution> {
     // The two blocks must start with the same mass on the same rows.
     // They share the kernel cache but cannot trade mass with each other.
     let (positive, negative) = vars.split_at_mut(ids.len());
+    let mass = reference::nu_mass(positive, nu);
     fill(positive, mass)?;
     fill(negative, mass)?;
     let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);

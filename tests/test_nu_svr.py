@@ -41,6 +41,19 @@ def test_free_support_on_each_edge_and_cancellation_at_full_nu():
     assert clone(model).get_params() == model.get_params()
 
 
+def test_saturated_blocks_use_both_edge_midpoints():
+    # Ten penalties of .75 at nu=.2 give exactly .75 per side in the
+    # reference reduction. One ulp less leaves both endpoints free.
+    # The zero feature gives an upper interval [64,81] and lower [0,1].
+    x = np.zeros((10, 1))
+    y = np.arange(10.) ** 2
+    model = NuSVR(kernel="linear", nu=.2, C=.75).fit(x, y)
+    assert_array_equal(model.support_, [0, 9])
+    assert_array_equal(model.dual_coef_, [[-.75, .75]])
+    assert model.intercept_[0] == 36.5
+    assert model.epsilon_ == 36.
+
+
 @pytest.mark.parametrize("kernel", ["linear", "poly"])
 def test_unlimited_and_zero_update_budgets(kernel):
     x = np.arange(-1., 3.)[:, None]

@@ -640,10 +640,7 @@ impl SVR {
                     solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
                 }
                 Regression::Nu(nu) => {
-                    // Scale each cap before accumulating in training order.
-                    // An ulp at a cap can change the free set and intercept.
-                    let mass = ids.iter().map(|&i| costs[i] * nu).sum::<f64>() / 2.;
-                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, mass)?
+                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, nu)?
                 }
             }
         } else {

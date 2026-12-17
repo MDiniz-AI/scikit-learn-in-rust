@@ -9,6 +9,79 @@ fn pack(k: f64) -> f32 {
     k as f32
 }
 
+// The arm64 reference contracts the first multiply into the addition.
+// The x86-64 wheel rounds both products separately.
+fn accumulate(k: f32, weight: f64, sum: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        f64::from(k).mul_add(weight, sum)
+    } else {
+        f64::from(k) * weight + sum
+    }
+}
+
+pub(super) fn nu_mass(positive: &[Variable], nu: f64) -> f64 {
+    // Sum scaled caps in training order. The 1.10.0 Apple Silicon
+    // wheel rounds the products in complete groups of eight and fuses
+    // only the scalar tail. Zero-weight rows have already been removed.
+    // An ulp here can change which bound is free at the first update.
+    let tail = if cfg!(target_arch = "aarch64") {
+        positive.len() % 8
+    } else {
+        0
+    };
+    let (prefix, tail) = positive.split_at(positive.len() - tail);
+    let total = prefix.iter().map(|v| v.upper * nu).sum::<f64>();
+    tail.iter().fold(total, |s, v| v.upper.mul_add(nu, s)) / 2.
+}
+
+fn nu_scores(rows: &mut Rows<'_, f32>, vars: &[Variable], options: KernelOptions) -> Vec<f64> {
+    let n = rows.ids.len();
+    let initial = || vars.iter().map(|v| -v.target).collect();
+    if options.max_iter == 0 || vars[..n].iter().all(|v| v.target == vars[0].target) {
+        return initial();
+    }
+    // Equal initial masses cancel exactly. At a working-set tie, even
+    // the last bit from accumulating the positive block before the
+    // negative block can select a different pair (and a different local
+    // minimum for a sigmoid kernel). Use the reference order for both.
+    let active = vars[..n].partition_point(|v| v.u > 0.);
+    let prefix = &vars[..active];
+    let mut scores: Vec<_> = vars[..n].iter().map(|v| -v.target).collect();
+    if active <= rows.capacity {
+        for sign in [1., -1.] {
+            for v in prefix {
+                rows.visit(v.row, pack, |j, k| {
+                    scores[j] = accumulate(k, sign * v.u, scores[j]);
+                });
+            }
+        }
+    } else {
+        // A second pass over a prefix larger than the cache would miss
+        // on every row. Stream one column through both signs instead.
+        let mut column = vec![0.; active];
+        for (j, s) in scores.iter_mut().enumerate() {
+            for (i, k) in column.iter_mut().enumerate() {
+                *k = pack(rows.entry(i, j));
+                *s = accumulate(*k, prefix[i].u, *s);
+            }
+            for (&k, v) in column.iter().zip(prefix) {
+                *s = accumulate(k, -v.u, *s);
+            }
+        }
+    }
+    // Do not let rounding alone create a KKT violation. The working
+    // gap subtracts two scores, each with its own cancellation error.
+    if scores
+        .iter()
+        .zip(vars)
+        .any(|(s, v)| !s.is_finite() || 2. * (s + v.target).abs() >= options.tol)
+    {
+        return initial();
+    }
+    scores.extend_from_within(..);
+    scores
+}
+
 fn initial_scores(rows: &mut Rows<'_, f32>, vars: &[Variable], diagonal: &[f64]) -> Vec<f64> {
     // fill() puts all the initial mass on a prefix of the positive caps.
     let active = vars.partition_point(|v| v.u > 0.);
@@ -122,7 +195,9 @@ pub(super) fn solve<const BLOCKS: usize>(
     debug_assert!(vars.iter().enumerate().all(|(i, v)| v.row == i % samples));
     let block = |i: usize| usize::from(BLOCKS == 2 && i >= samples);
     let mut order: Vec<_> = (0..n).collect();
-    let mut scores = if samples == n && vars[0].u > 0. {
+    let mut scores = if BLOCKS == 2 {
+        nu_scores(rows, vars, options)
+    } else if samples == n && vars[0].u > 0. {
         // Only OneClassSVM starts with nonzero sample coefficients.
         initial_scores(rows, vars, &diagonal)
     } else {
@@ -131,8 +206,6 @@ pub(super) fn solve<const BLOCKS: usize>(
             // ties. SVR already has the positive block first.
             order.sort_by_key(|&i| vars[i].lower < 0.);
         }
-        // In NuSVR the two initial masses cancel on each row. Applying
-        // both kernel products can round away even a constant target.
         vars.iter().map(|v| -v.target).collect()
     };
     let mut candidates: [Vec<f32>; BLOCKS] = std::array::from_fn(|_| vec![0.; samples]);
@@ -256,14 +329,7 @@ pub(super) fn solve<const BLOCKS: usize>(
             return Err("kernel pair step below floating-point resolution");
         }
         rows.visit(vars[j].row, pack, |k, v| {
-            let (left, right) = (f64::from(row[k]), f64::from(v) * dj);
-            // The arm64 reference contracts the first multiply into the
-            // addition. The x86-64 wheel rounds both products separately.
-            let change = if cfg!(target_arch = "aarch64") {
-                left.mul_add(di, right)
-            } else {
-                left * di + right
-            };
+            let change = accumulate(row[k], di, f64::from(v) * dj);
             scores[k] += change;
             if samples != n {
                 // Update both gradients separately. Reconstructing the
