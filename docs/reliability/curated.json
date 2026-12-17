@@ -2896,8 +2896,13 @@
     {
       "module": "naive_bayes",
       "name": "BernoulliNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py"],
       "theorems": [
+        {
+          "name": "mandatory_hits",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "Without smoothing, every feature with zero absence mass is present exactly when the count of such hits equals the number required."
+        },
         {
           "name": "retained_hits",
           "path": "proofs/NaiveBayes.lean",
@@ -2940,7 +2945,7 @@
     {
       "module": "naive_bayes",
       "name": "CategoricalNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py"],
       "theorems": [
         {
           "name": "declared_class_counts",
@@ -2974,7 +2979,7 @@
     {
       "module": "naive_bayes",
       "name": "ComplementNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py"],
       "theorems": [
         {
           "name": "declared_class_counts",
@@ -3094,8 +3099,13 @@
     {
       "module": "naive_bayes",
       "name": "MultinomialNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py"],
       "theorems": [
+        {
+          "name": "smoothing_switch",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "With disjoint two-word counts and prior odds 1:10¹¹, raising smoothing from 10⁻¹² to 10⁻¹⁰ moves the first win from one training token per class to ten."
+        },
         {
           "name": "seventh_token",
           "path": "proofs/NaiveBayes.lean",
