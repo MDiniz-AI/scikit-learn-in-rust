@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 import numpy as np
 
 from . import _native
-from ._base import _features, _Transformer, _unpack
+from ._base import _features, _integer, _Transformer, _unpack
 from .preprocessing import _OneToOne
 
 
@@ -118,10 +118,6 @@ class TfidfTransformer(_Tfidf, _OneToOne):
         return _output(self._fitted(), _features(X), self.sparse_output)
 
 
-def _records(X):
-    return [{str(k): float(v) for k, v in row.items()} for row in X]
-
-
 def _expanded_record(row, separator):
     """Map categorical values to numeric indicators; repeated tags count."""
     result = {}
@@ -212,18 +208,70 @@ class DictVectorizer(_Transformer):
 
 
 class FeatureHasher(_Transformer):
-    """Implements feature hashing (hashing trick) on mapping inputs."""
-    _params = ("n_features", "sparse_output")
+    """Hash mappings, (name, value) pairs or sequences of names into fixed columns.
 
-    def __init__(self, n_features=2**20, *, sparse_output=True):
+    Text names use UTF-8. Byte names are hashed directly. A string-valued
+    pair contributes one to ``name=value``. Repeated keys are additive.
+    """
+    _requires_fit = False
+    _params = ("n_features", "input_type", "dtype", "alternate_sign", "sparse_output")
+    # Wrappers saved before the three options always used signed dictionaries.
+    input_type = "dict"
+    dtype = np.float64
+    alternate_sign = True
+
+    def __init__(self, n_features=2**20, *, input_type="dict", dtype=np.float64,
+                 alternate_sign=True, sparse_output=True):
         self.n_features = n_features
+        self.input_type = input_type
+        self.dtype = dtype
+        self.alternate_sign = alternate_sign
         self.sparse_output = sparse_output
 
-    def fit(self, X, y=None):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.string = self.input_type == "string"
+        tags.input_tags.dict = self.input_type == "dict"
+        return tags
+
+    def _settings(self):
+        width = _integer(self.n_features, "n_features", 1)
+        if width > 2**31 - 1:
+            raise ValueError("n_features must fit in a signed 32-bit integer")
+        if not isinstance(self.input_type, str) or self.input_type not in ("dict", "pair", "string"):
+            raise ValueError("input_type must be 'dict', 'pair' or 'string'")
+        if not isinstance(self.alternate_sign, (bool, np.bool_)):
+            raise ValueError("alternate_sign must be a boolean")
+        dtype = np.dtype(self.dtype)
+        if dtype.kind not in "biufc" or (self.sparse_output and dtype == np.float16):
+            raise ValueError("Expected a numeric dtype supported by the output format")
+        return width, dtype
+
+    def fit(self, X=None, y=None):
+        self._settings()
         return self
 
     def transform(self, raw_X):
-        return _unpack(_native.hash_features(_records(raw_X), int(self.n_features), bool(self.sparse_output)))
+        width, dtype = self._settings()
+        (data, indices, offsets), shape = _native.hash_features(
+            raw_X, width, self.input_type, bool(self.alternate_sign))
+        # Each occurrence rounds separately. For example 1.9 + 1.9 in an
+        # integer bucket is 1 + 1, not int(3.8).
+        if dtype.kind in "iu" and data.size:
+            limits = np.iinfo(dtype)
+            if np.trunc(data.min()) < int(limits.min) or np.trunc(data.max()) >= int(limits.max) + 1:
+                raise OverflowError("feature value is outside the requested integer dtype")
+        data = data.astype(dtype, copy=False)
+        if self.sparse_output:
+            out = _unpack(((data, indices, offsets), shape))
+            out.sum_duplicates()
+            return out
+        # Dense output is also available with NumPy alone.
+        out = np.zeros(shape, dtype=dtype)
+        rows = np.repeat(np.arange(shape[0]), np.diff(offsets.view(np.intp)))
+        np.add.at(out, (rows, indices), data)
+        return out
 
 
 class HashingVectorizer(_Transformer):

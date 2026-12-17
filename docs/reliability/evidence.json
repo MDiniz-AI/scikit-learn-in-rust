@@ -5686,7 +5686,7 @@
       ],
       "imported": false,
       "source": [
-        "src/feature_extraction.rs"
+        "src/feature_extraction/hashing.rs"
       ],
       "tests": [],
       "theorems": [],

@@ -1,17 +1,33 @@
-//! Run the pinned encoder tests in a fresh process for each implementation.
+//! Run a pinned feature encoding suite in a fresh process per implementation.
 use anyhow::{Context, Result, ensure};
 use pyo3::prelude::*;
 use sha2::{Digest, Sha256};
 use sklearn_bench::builds::hex;
 use std::{env, fs, path::PathBuf};
 
-const ENCODERS: [&str; 2] = ["OneHotEncoder", "OrdinalEncoder"];
-
 fn main() -> Result<()> {
-    let upstream = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [flag] if flag == "--upstream" => true,
-        _ => anyhow::bail!("usage: encoder_suite [--upstream]"),
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    let mut flags = args.iter().map(String::as_str).peekable();
+    let hashing = flags.next_if_eq(&"--feature-hasher").is_some();
+    let upstream = flags.next_if_eq(&"--upstream").is_some();
+    ensure!(
+        flags.next().is_none(),
+        "usage: encoder_suite [--feature-hasher] [--upstream]"
+    );
+    let (module, suite, names, count): (_, _, &[&str], usize) = if hashing {
+        (
+            "sklearn.feature_extraction",
+            "test_feature_hasher",
+            &["FeatureHasher"],
+            12,
+        )
+    } else {
+        (
+            "sklearn.preprocessing",
+            "test_encoders",
+            &["OneHotEncoder", "OrdinalEncoder"],
+            267,
+        )
     };
     Python::initialize();
     Python::attach(|py| -> Result<()> {
@@ -27,36 +43,38 @@ fn main() -> Result<()> {
         }
         let sklearn = py.import("sklearn")?;
         ensure!(sklearn.getattr("__version__")?.eq("1.10.0")?);
-        let pandas = py.import("pandas")?.getattr("__version__")?;
-        let sk = py.import("sklearn.preprocessing")?;
+        if !hashing {
+            println!("pandas {}", py.import("pandas")?.getattr("__version__")?);
+        }
+        let sk = py.import(module)?;
         let source = if upstream {
             sk.clone()
         } else {
             py.import("sklearn_rust")?
         };
-        println!(
-            "{} · scikit-learn 1.10.0 · pandas {pandas}",
-            source.getattr("__file__")?
-        );
+        println!("{} · scikit-learn 1.10.0", source.getattr("__file__")?);
 
         // Parameterized tests capture the class objects at import time.
-        let originals = [sk.getattr(ENCODERS[0])?, sk.getattr(ENCODERS[1])?];
-        for (name, original) in ENCODERS.into_iter().zip(&originals) {
+        let originals = names
+            .iter()
+            .map(|&name| sk.getattr(name))
+            .collect::<PyResult<Vec<_>>>()?;
+        for (&name, original) in names.iter().zip(&originals) {
             let encoder = source.getattr(name)?;
             ensure!(encoder.is(original) == upstream);
             sk.setattr(name, encoder)?;
         }
-        let tests = py.import("sklearn.preprocessing.tests.test_encoders");
-        for (name, original) in ENCODERS.into_iter().zip(originals) {
+        let tests = py.import(format!("{module}.tests.{suite}"));
+        for (&name, original) in names.iter().zip(originals) {
             sk.setattr(name, original)?;
         }
         let tests = tests?;
-        for name in ENCODERS {
+        for &name in names {
             ensure!(tests.getattr(name)?.is(&source.getattr(name)?));
         }
         let file = tests.getattr("__file__")?.extract::<PathBuf>()?;
         println!(
-            "test_encoders.py SHA-256 {}",
+            "{suite}.py SHA-256 {}",
             hex(Sha256::new().chain_update(fs::read(&file)?))
         );
         // Pluggy inspects Python function signatures. Reject a second import
@@ -77,7 +95,7 @@ def pytest_runtest_logreport(report):
             c"encoder_audit",
         )?;
         audit.setattr("expected", tests)?;
-        let args = [
+        let mut args = vec![
             "-q",
             "--tb=short",
             "--disable-warnings",
@@ -86,9 +104,13 @@ def pytest_runtest_logreport(report):
             "no:cacheprovider",
             file.to_str().context("non-UTF-8 test path")?,
         ];
+        if hashing {
+            // This case only calls scikit-learn's private Cython seed routine.
+            args.extend(["-k", "not test_hashing_transform_seed"]);
+        }
         let rc = py
             .import("pytest")?
-            .call_method1("main", (args.to_vec(), vec![&audit]))?;
+            .call_method1("main", (args, vec![&audit]))?;
         sys.getattr("stdout")?.call_method0("flush")?;
         sys.getattr("stderr")?.call_method0("flush")?;
         let cases: Vec<String> = audit.getattr("cases")?.extract()?;
@@ -99,8 +121,8 @@ def pytest_runtest_logreport(report):
             hex(Sha256::new().chain_update(cases.join("\n")))
         );
         ensure!(
-            rc.eq(0)? && cases.len() == 267 && passed == 267,
-            "expected all 267 encoder cases to pass without skips"
+            rc.eq(0)? && cases.len() == count && passed == count,
+            "expected all {count} selected {suite} cases to pass without skips"
         );
         Ok(())
     })

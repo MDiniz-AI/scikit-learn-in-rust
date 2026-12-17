@@ -4,6 +4,42 @@ use sklearn_rust::{
 };
 
 #[test]
+fn signed_bytes_add_occurrences_and_distinguish_skipped_zeros() -> Result<()> {
+    let model = FeatureHasher(11);
+    assert_eq!(model.hash_bytes(b"\x80\xff", true)?, (7, -1.));
+    assert_eq!(model.hash_bytes(b"\x80\xff", false)?, (7, 1.));
+    assert_eq!(
+        model.signed_hash("東京")?,
+        model.hash_bytes("東京".as_bytes(), true)?
+    );
+    let rows = [
+        vec![("cat", 1.), ("cat", -1.)],
+        vec![("dog", -0.)],
+        vec![("cat", 1e20), ("cat", -1e20), ("cat", -2.)],
+        vec![],
+    ];
+    let x = model.transform_pairs(rows, false)?;
+    let j = model.signed_hash("cat")?.0;
+    assert_eq!(
+        x.into_parts(),
+        (vec![0, 1, 1, 2, 2], vec![j, j], vec![0., -2.])
+    );
+    let records = [Record::from([("cat".into(), 1.), ("dog".into(), 1.)])];
+    let one = FeatureHasher(1);
+    let collision = one.transform_sparse(&records)?;
+    assert_eq!(collision.nnz(), 1);
+    assert_eq!(collision.to_dense(), one.transform(&records)?);
+    assert!(model.transform_pairs([[("k", f64::NAN)]], true).is_err());
+    assert!(one.transform_pairs([[("k", f64::MAX); 2]], true).is_err());
+    assert!(
+        FeatureHasher(0)
+            .transform_pairs([vec![("k", 0.)]], true)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn dictionary_matches_only_training_keys_and_retains_stored_zeros() -> Result<()> {
     let model = DictVectorizer::fit(&[
         Record::from([("z".into(), 1.), ("a".into(), 2.)]),
