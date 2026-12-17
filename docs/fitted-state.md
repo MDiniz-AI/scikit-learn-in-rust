@@ -64,7 +64,7 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   [class order](#can-a-new-column-recover-a-missing-label).
-  `OrdinalEncoder` remembers which columns saw a missing
+  `OrdinalEncoder` remembers which columns saw or declared a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
@@ -696,6 +696,12 @@ rebuilds each block's position. Try the [Rust example](../tests/encoding.rs)
 with `cargo test --locked --features serde --test encoding identical_one_hot`.
 The [Lean proof](../proofs/Baselines.lean) `one_hot_zero_gap` works
 for any list of retained labels.
+
+The [declared-order example](ordinal.md#why-do-s-and-xl-both-decode-as-s)
+works even if the first shop has never sold its baseline item. A saved
+encoder keeps the catalog in output order. For a custom order it rebuilds
+a mapping from sorted rank to output position when loading. Sorted records
+retain the old format and still reject reordered or duplicate entries.
 
 An ordinal column also needs its own vocabulary. If a training NaN
 occurred only in the first column, a pair of NaNs in a new row can

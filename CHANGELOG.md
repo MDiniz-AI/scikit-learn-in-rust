@@ -9,10 +9,19 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Reserve `OrdinalEncoder` codes and `OneHotEncoder` columns for levels
+  absent from training with `from_declared_categories` in Rust or
+  `categories=` in Python. [Why do S and XL both decode as S?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
 - Fit Python `LinearSVR` on dense or sparse rows with sample weights in
   the default build. [Compare the two losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-zero-weight-row-overflow)
   and check `converged_` after a short fit. The native solver replaces
   the dense FerroLearn path, so iteration counts and predictions can differ.
+
+### Changed
+
+- Python `OneHotEncoder` warns once per transform about unknown values
+  when using a drop policy with `handle_unknown="ignore"`. Use `"warn"`
+  for a warning even without dropping a column. [Check the affected columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_declared_categories.py).
 
 ## 0.11.0 — 2026-12-17
 

@@ -27,6 +27,54 @@ pub(super) fn lookup<T: PartialOrd>(keys: &[T], value: &T) -> Result<Option<usiz
         .ok())
 }
 
+/// Sorted rank → declared position. Learned or already sorted labels need
+/// no allocation. Keep the actual labels in output order for decoding.
+#[derive(Clone, Default)]
+pub(super) struct LabelOrder(Box<[usize]>);
+
+impl LabelOrder {
+    pub(super) fn sorted<T: PartialOrd>(keys: &[T]) -> Result<Self> {
+        if keys.iter().any(|v| v.partial_cmp(v).is_none()) || !keys.is_sorted_by(|a, b| a < b) {
+            return Err("expected strictly ordered categories");
+        }
+        Ok(Self::default())
+    }
+
+    pub(super) fn declared<T: PartialOrd>(keys: &[T]) -> Result<Self> {
+        if keys.iter().any(|v| v.partial_cmp(v).is_none()) {
+            return Err("unordered category");
+        }
+        if keys.is_sorted_by(|a, b| a < b) {
+            return Ok(Self::default());
+        }
+        let mut order: Vec<_> = (0..keys.len()).collect();
+        order.sort_unstable_by(|&a, &b| keys[a].partial_cmp(&keys[b]).unwrap_or(Ordering::Equal));
+        if !order.is_sorted_by(|&a, &b| keys[a] < keys[b]) {
+            return Err(
+                "the predefined categories contain duplicate elements or incomparable keys",
+            );
+        }
+        Ok(Self(order.into_boxed_slice()))
+    }
+
+    pub(super) fn is_identity(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn lookup<T: PartialOrd>(&self, keys: &[T], value: &T) -> Result<Option<usize>> {
+        if self.is_identity() {
+            return lookup(keys, value);
+        }
+        if value.partial_cmp(value).is_none() {
+            return Err("unordered category");
+        }
+        let found = self
+            .0
+            .binary_search_by(|&i| keys[i].partial_cmp(value).unwrap_or(Ordering::Less));
+        Ok(found.ok().map(|rank| self.0[rank]))
+    }
+}
+
 /// Sorted, distinct classes. Codes run from zero to `classes().len() - 1`.
 /// Accepts strings, integers and ordered floating-point values.
 #[derive(Debug, Clone)]
