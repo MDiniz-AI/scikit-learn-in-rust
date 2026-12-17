@@ -57,12 +57,21 @@ for flags in (False, True):
 ```
 
 DBSCAN itself requires finite rows. A stored zero and an omitted coordinate
-have the same distance. Python copies core rows in training order, retaining
-their numeric dtype and the CSR matrix or array family, including for CSC
-input. With no core rows, `components_` is a dense float64 array of shape
-`(0, n_features)`, as in scikit-learn 1.10.0. In Rust, `partition` returns
-indices without copying core features. The existing dense `fit` and
-`fit_with_sample_weight` methods also return their coordinates.
+have the same distance. Python copies core rows in training order. Sparse
+matrices and arrays give CSR matrices and arrays respectively, including
+for CSC and COO input. With no core rows, `components_` is a dense float64
+array of shape `(0, n_features)`, as in scikit-learn 1.10.0. In Rust,
+`partition` returns indices without copying core features. The existing
+dense `fit` and `fit_with_sample_weight` methods also return their coordinates.
+
+**When can the dtype change?** Numeric rows keep their dtype unless
+repeated sparse coordinates need summing. Two `int8` entries of 100 in
+one position mean **200**. Converting COO to CSR in `int8` first gives
+−56, even in scikit-learn 1.10.0. Rust's Python binding sums repeated
+integer, Boolean and float32 entries in float64 for both the distance
+calculation and the returned rows. An unsorted row with unique indices
+keeps its original values, including integers above `2**53`. The distance
+calculation still uses float64.
 
 ## Can a constant feature move a cluster?
 
@@ -81,6 +90,8 @@ Run `python -m pytest -q tests/test_cluster.py -k dbscan` with the
 [pinned packages](../benchmarks/requirements.txt) and a rebuilt wheel.
 The [checks](../tests/test_cluster.py) reproduce that difference, compare
 the pipeline after reload and test exact-radius ties and failed refits.
+Try [three encodings of one radius graph](research/dbscan.md) to see
+when the same answer takes very different amounts of work.
 
 ## Is a zero sum enough to reject a batch?
 

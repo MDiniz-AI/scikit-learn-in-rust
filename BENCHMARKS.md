@@ -98,6 +98,11 @@ then checks paired timings and sampled process memory. Look for the
 reversal: the three Boolean flags take **more** space compressed.
 Pass one or more study JSON files to check additional runs offline.
 
+Run `python3 benchmarks/studies/check_dbscan.py` to reconstruct
+[three encodings of one signed radius graph](docs/research/dbscan.md).
+Check all 576 core rows and the paired costs. A single value at the
+radius can prevent the sparse filter from discarding any extra pairs.
+
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four
 representations of a second, sparse sample use independent seeds for each
