@@ -519,9 +519,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
             const revisions=[...el('revision').options].slice(1).map(o=>o.value);
             const legacy=['f9bf942','e91f7e1','69aa35b','d5a4ec1'];
-            if(revisions.length<8 || !legacy.every(id=>revisions.some(r=>r.startsWith(id))))
+            const previous=[...legacy,'ab9c0a3','dc69065','ab7a597','d4599b3'];
+            const sparse=rev=>!previous.some(id=>rev.startsWith(id));
+            if(revisions.length<9 || ![...previous,'a818efc'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==10 || invalid.length!==10*revisions.length ||
+            if(cards.children.length!==11 || invalid.length!==10*revisions.length+revisions.filter(sparse).length ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -543,15 +545,19 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 const records=[...cards.querySelectorAll('details[data-fixture]')];
                 const current=!legacy.some(id=>rev.startsWith(id));
                 const rejected=invalid.filter(node=>node.dataset.revision===rev);
-                if(new Set(rejected.map(node=>node.dataset.model)).size!==10 ||
+                const models=new Set(rejected.map(node=>node.dataset.model));
+                if(models.size!==(sparse(rev)?11:10) || models.has('impute.MissingIndicator')!==sparse(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
-                if(cards.children.length!==10 || records.some(node=>node.dataset.revision!==rev) ||
+                if(cards.children.length!==(sparse(rev)?12:10) || records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
                     throw Error('mixed historical results at '+rev);
+                filter('scope','directly compared');
+                if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
+                    throw Error('pipeline-only scaler counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(current ? 7 : 5)) throw Error('wrong pipeline scope at '+rev);
+                if(cards.children.length!==(sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 if(cards.children.length!==(current ? 3 : 1) || !cards.textContent.includes('RandomForestClassifier'))
                     throw Error('wrong known differences at '+rev);
@@ -759,10 +765,80 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             "cross-fit permalink did not preserve the requested setting"
         );
     }
+    check_sparse_readings(browser)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight and 14 cross-fit settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit and 6 sparse settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('reading-example').href")?;
+    let link = link.as_str().context("missing sparse projection link")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        browser.open(link)?;
+        let shared = browser.eval(r#"
+            const end=performance.now()+5000;
+            while(!document.querySelector('.readings select') && performance.now()<end) await frame();
+            const panel=document.querySelector('.readings');
+            if(!panel) throw Error('missing sparse results');
+            const [flags,reading]=panel.querySelectorAll('select');
+            if(flags.value!=='on' || reading.value!=='zero') throw Error('lost stored-zero setting');
+            const raw=panel.querySelector('details');
+            raw.open=true;
+            if(raw.querySelectorAll('tbody tr').length!==27 || panel.querySelector('.outside'))
+                throw Error('incomplete sparse results');
+            for(const fit of ['off','on']) {
+                flags.value=fit;
+                flags.dispatchEvent(new Event('change'));
+                for(const [i,key] of ['absent','zero','missing'].entries()) {
+                    reading.value=key;
+                    reading.dispatchEvent(new Event('change'));
+                    const expected=fit==='off'?-0.0494463413555:i===2?-0.133169933947:0.00846373364353;
+                    const label=expected>0?99:7;
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const cells=new Map(rows.map(r=>[r.cells[0].textContent,r.cells]));
+                    for(const j of [1,2]) {
+                        if(+cells.get('Input slots')[j].textContent!==(i===0?2:3) ||
+                           +cells.get('Filled x3')[j].textContent!==0 ||
+                           (fit==='on'?+cells.get('Flag x3')[j].textContent!==Number(i===2):cells.has('Flag x3')) ||
+                           +cells.get('Label')[j].textContent!==label ||
+                           +cells.get('Margin')[j].textContent!==Number(expected.toPrecision(6)))
+                            throw Error(`wrong sparse result ${fit} ${key}`);
+                    }
+                    if(!panel.querySelector('[role=status]').textContent.includes(`Rust ${label}, Python ${label}`) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error('wrong sparse announcement or overflow');
+                }
+            }
+            return panel.querySelector('a').href;
+        "#)?;
+        let shared = shared.as_str().context("missing sparse permalink")?;
+        for (url, expected) in [
+            (
+                shared.to_owned(),
+                "Last flag: 1. Predicted label: Rust 7, Python 7.",
+            ),
+            (
+                shared.replace("reading=missing", "reading=other"),
+                "requested reading or flag setting is unavailable",
+            ),
+        ] {
+            browser.open(&url)?;
+            let response = browser.eval(
+                "const end=performance.now()+5000;
+                 const response=()=>document.querySelector('details[open] .record')?.textContent;
+                 while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+                 return response()",
+            )?;
+            ensure!(
+                response.as_str().is_some_and(|s| s.contains(expected)),
+                "lost sparse setting at {width}px"
+            );
+        }
+    }
     Ok(())
 }
 
