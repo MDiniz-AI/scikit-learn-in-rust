@@ -5,6 +5,7 @@ mod checkpoint;
 mod iterative;
 pub use iterative::{ChainedImputation, ImputationOrder, ImputationStep, IterativeImputer};
 mod knn;
+mod sparse;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{ImputeStrategy, imputer as backend};
 pub use knn::{KNNImputer, NeighborImputation};
@@ -56,16 +57,10 @@ impl SimpleImputer {
     /// even when their imputed values are dropped.
     pub fn fit_with_options(&self, x: &Matrix, add_indicator: bool) -> Result<Imputation> {
         validate(x)?;
-        let mut statistics = Vector::from_elem(x.ncols(), f64::NAN);
-        let mut retained = Vec::new();
-        let mut indicator = add_indicator.then(|| MissingIndicator {
-            width: x.ncols(),
-            columns: Vec::new(),
-            error_on_new: false,
-        });
-        for (j, col) in x.columns().into_iter().enumerate() {
+        self.fit_columns(x.dim(), add_indicator, |j| {
+            let col = x.column(j);
             let present = col.iter().copied().filter(|v| !v.is_nan());
-            let (count, value) = match self.strategy {
+            match self.strategy {
                 Strategy::Mean => {
                     let (n, mean) = present.fold((0_usize, 0.), |(n, m), v| {
                         let k = (n + 1) as f64;
@@ -79,8 +74,28 @@ impl SimpleImputer {
                     let median = (!values.is_empty()).then(|| quantile(&values, 0.5));
                     (values.len(), median)
                 }
-            };
-            if count < x.nrows()
+            }
+        })
+    }
+
+    // Both representations must learn the same output layout, including
+    // indicators for dropped columns and the keep-empty zero fallback.
+    fn fit_columns(
+        &self,
+        (rows, width): (usize, usize),
+        add_indicator: bool,
+        mut statistic: impl FnMut(usize) -> (usize, Option<f64>),
+    ) -> Result<Imputation> {
+        let mut statistics = Vector::from_elem(width, f64::NAN);
+        let mut retained = Vec::new();
+        let mut indicator = add_indicator.then(|| MissingIndicator {
+            width,
+            columns: Vec::new(),
+            error_on_new: false,
+        });
+        for j in 0..width {
+            let (count, value) = statistic(j);
+            if count < rows
                 && let Some(flags) = &mut indicator
             {
                 flags.columns.push(j);
