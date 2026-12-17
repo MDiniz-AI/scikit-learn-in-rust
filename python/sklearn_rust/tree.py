@@ -61,7 +61,7 @@ class _TreeSettings(_Estimator):
             raise ValueError("Expected a nonempty dense matrix")
         return x
 
-    def _settings(self, x, weights):
+    def _settings(self, x):
         if self.splitter not in ("best", "random"):
             raise ValueError("splitter must be 'best' or 'random'")
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
@@ -98,7 +98,7 @@ class _TreeClassification(_Classifier):
 
     def _training_settings(self, x, classes, codes, sample_weight):
         w = _class_weights(classes, codes, self.class_weight, sample_weight)
-        return self._settings(x, w), w
+        return self._settings(x), w
 
     def fit(self, X, y, sample_weight=None):
         x = self._training_matrix(X)
@@ -125,7 +125,7 @@ class _TreeRegression(_Regressor):
             raise ValueError("Expected criterion='squared_error'")
         x = self._training_matrix(X)
         w = _weight_vector(sample_weight, len(x))
-        settings = self._settings(x, w)
+        settings = self._settings(x)
         model = self._factory.regressor(x, _array(y), settings, self.splitter == "random", w)
         return self._finish(model, x, settings)
 
