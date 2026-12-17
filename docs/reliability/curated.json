@@ -979,7 +979,7 @@
     {
       "module": "feature_extraction",
       "name": "DictVectorizer",
-      "source": ["src/feature_extraction/dictionary.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
+      "source": ["src/feature_extraction/dictionary.rs", "bindings/src/features/dictionary.rs", "python/sklearn_rust/feature_extraction.py"],
       "tests": ["tests/features.rs", "tests/dict_vectorizer.rs", "tests/test_text.py", "tests/test_dict_vectorizer.py", "benchmarks/examples/encoder_suite.rs", "benchmarks/pipeline_types.py", "benchmarks/tests/dictionary_reference.rs"],
       "theorems": [
         {
@@ -991,6 +991,11 @@
           "name": "dictionary_selected_nonzero",
           "path": "proofs/Baselines.lean",
           "scope": "For integer readings, if each selected slot preserves its key and value, reading the compact columns in the requested order and dropping zeros recovers exactly the selected nonzero readings."
+        },
+        {
+          "name": "dictionary_unsigned_sum",
+          "path": "proofs/Baselines.lean",
+          "scope": "For nonnegative integer contributions to a single column, reducing the running sum modulo the unsigned range at each addition agrees with reducing the total once."
         }
       ],
       "checks": [

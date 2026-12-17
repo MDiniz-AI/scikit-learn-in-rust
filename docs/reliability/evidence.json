@@ -6968,7 +6968,7 @@
       "imported": true,
       "source": [
         "src/feature_extraction/dictionary.rs",
-        "bindings/src/features.rs",
+        "bindings/src/features/dictionary.rs",
         "python/sklearn_rust/feature_extraction.py"
       ],
       "tests": [
@@ -6990,6 +6990,11 @@
           "path": "proofs/Baselines.lean",
           "name": "dictionary_selected_nonzero",
           "scope": "For integer readings, if each selected slot preserves its key and value, reading the compact columns in the requested order and dropping zeros recovers exactly the selected nonzero readings."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "dictionary_unsigned_sum",
+          "scope": "For nonnegative integer contributions to a single column, reducing the running sum modulo the unsigned range at each addition agrees with reducing the total once."
         }
       ],
       "checks": [

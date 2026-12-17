@@ -108,6 +108,17 @@ theorem dictionary_selected_nonzero {Key : Type} (chosen : List Nat)
     simp only [List.map_cons, head, List.filter_cons]
     split <;> simp only [List.map_cons, tail]
 
+-- A numeric key and a tag can land in one unsigned column. Provided
+-- the contributions are already integers, wrapping after each addition
+-- gives exactly the same residue as wrapping the final sum.
+theorem dictionary_unsigned_sum (readings : List Nat) (start modulus : Nat) :
+    readings.foldl (fun a b => (a + b) % modulus) (start % modulus) =
+      (start + readings.sum) % modulus := by
+  induction readings generalizing start with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons, Nat.mod_add_mod, ih, List.sum_cons, Nat.add_assoc]
+
 -- Two equal-width vocabularies can swap the columns of a fitted linear
 -- predictor. The score changes exactly when both counts and weights differ.
 theorem swapped_word_gap (x y a b : Int) :

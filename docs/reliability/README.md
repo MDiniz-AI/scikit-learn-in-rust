@@ -913,6 +913,12 @@ from one record. Keep the **last** column, then the **first**. Of
 16,384 stored readings in the query, 4,096 are negative zeros. Both
 implementations recover 12,288 nonzero readings. [Can two different
 keys have the same label?](../fitted-state.md#can-two-columns-both-be-called-1)
+Then try [two adjacent integer counters](../fitted-state.md#can-a-counter-go-up-without-the-matrix-changing).
+The [installed-wheel tests](../../tests/test_dict_vectorizer.py) compare
+the integer buffers before decoding. Converting either side to `float64`
+would make a missing tick at `2**53` invisible. For repeated tags,
+compare the reference after summing duplicate coordinates in its
+requested dtype. The Rust wrapper stores one entry for that sum.
 
 For `HDBSCAN`, `cargo xtask reference hdbscan_reference` checks
 [four pairs on a line](runs/hdbscan-2026-12-16.txt). Rust receives a

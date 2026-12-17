@@ -54,6 +54,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Python `DictVectorizer.fit` now collects distinct names from ordinary
+  numeric dictionaries. Queries read those mappings directly and write
+  only known features. Select columns before requesting dense output.
 - Python `PatchExtractor` now treats `(1, height, width)` as a batch
   and returns `(patches, h, w)`. The batch default is one tenth of each
   side, rounded down. Set `patch_size` for sides under ten. To keep the
@@ -75,6 +78,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `DictVectorizer` keeps [adjacent integer readings above `2**53`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing)
+  distinct with `dtype=np.int64` or `np.uint64`. Rerun `transform` on
+  the original integers to recover lost precision. Individual readings
+  must fit the requested integer type; repeated tags can wrap at its limit.
 - Python `DictVectorizer(sort=False)` now distinguishes keys such as `1`
   and `"1"`. Use `sort=False` when keys cannot be sorted together.
   Earlier pickles keep string lookup until you refit. For the output
