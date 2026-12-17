@@ -4,6 +4,7 @@
 //! child (right on a tie). Infinite features are ordered observations.
 mod batch;
 mod bins;
+mod features;
 mod tree;
 
 use crate::{
@@ -12,7 +13,6 @@ use crate::{
     mt19937::Mt19937,
     sample_weight::{self, Rules},
 };
-use rand::{SeedableRng, rngs::StdRng};
 use std::{ops::Deref, sync::Arc};
 pub use tree::{HistNode, HistTree};
 
@@ -32,7 +32,8 @@ pub struct HistBoostingOptions {
     pub min_samples_leaf: usize,
     /// Added to the summed Hessian in both split scores and leaf steps.
     pub l2_regularization: f64,
-    /// Fraction of columns sampled without replacement at each split.
+    /// Fraction of columns sampled without replacement at each split,
+    /// rounded up. Equal gains favor the first sampled column in input order.
     pub max_features: f64,
     /// None enables stopping above 10,000 samples, before weighting.
     pub early_stopping: Option<bool>,
@@ -403,11 +404,12 @@ fn train(
         .map_err(|_| "expected 32-bit seed")?;
     // The split and the cut sampler start independent streams from the
     // same derived seed. Feature subsampling has its own stream.
-    let split_seed = Mt19937::new(seed).interval(u32::MAX as usize - 1) as u32;
+    let mut seeds = Mt19937::new(seed);
+    let split_seed = seeds.interval(u32::MAX as usize - 1) as u32;
+    let feature_seed = seeds.interval(u32::MAX as usize - 1) as u32;
     // Stratification and min_samples_leaf count observations. Cuts, losses
     // and Newton statistics use their weights instead.
     let mut rows: Vec<_> = (0..x.nrows()).collect();
-    let mut rng = StdRng::seed_from_u64(cfg.random_state);
     let stopping = cfg.early_stopping.unwrap_or(rows.len() > 10_000);
     let held = if stopping && let Some(fraction) = cfg.validation_fraction {
         let classes = match y {
@@ -433,6 +435,7 @@ fn train(
         Some(vec![y.evaluate(&held, weights, &scores, &mut grad)?])
     };
     let mut trees = Vec::new();
+    let mut features = features::Features::new(x.ncols(), cfg.max_features, feature_seed);
     let mut importance = Vector::zeros(x.ncols());
     let mut stopped_early = false;
     for iter in 0..cfg.max_iter {
@@ -444,7 +447,7 @@ fn train(
                     grad.current[i] = weighted_logit(col[i], weight(weights, i));
                 }
             }
-            let tree = tree::grow(&bins, &rows, &grad.current, cfg, &mut rng)?;
+            let tree = tree::grow(&bins, &rows, &grad.current, cfg, &mut features)?;
             for node in tree.nodes() {
                 if let HistNode::Split { feature, gain, .. } = node {
                     importance[*feature] += *gain;

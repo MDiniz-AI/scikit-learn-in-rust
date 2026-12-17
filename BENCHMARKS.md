@@ -101,6 +101,11 @@ The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](doc
 Check fit and transform separately on the original data and two layouts
 of a second dense matrix.
 
+Run `python3 benchmarks/studies/check_dbscan.py` to reconstruct
+[three encodings of one signed radius graph](docs/research/dbscan.md).
+Check all 576 core rows and the paired costs. A single value at the
+radius can prevent the sparse filter from discarding any extra pairs.
+
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four
 representations of a second, sparse sample use independent seeds for each

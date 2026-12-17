@@ -381,10 +381,14 @@ conventions with `SgdPenalty::ReferenceElasticNet` and
 both Rust and the bindings keep the [arithmetic average](tests/test_stochastic.py);
 the reference can overwrite it on a later batch.
 
-`DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
-count. It queries neighborhoods on demand, so auxiliary storage is linear
-in the number of rows. Worst-case distance work remains quadratic. Sample
-weights can be negative; a point labeled `-1` is noise.
+`DBSCAN` clusters dense and sparse Euclidean rows without choosing a
+cluster count. Rust `fit_predict` returns labels; `partition(&x, Some(&w))`
+also gives core row indices and a cluster count. Python `fit` copies
+the core rows into `components_`. [Add a missingness flag](docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise)
+to see a border point become noise (`-1`) under signed weights.
+Neighborhoods are queried on demand. Workspace grows with the row count
+and, for CSR, the number of distinct stored columns. Worst-case distance
+work remains quadratic.
 
 ## 📐 Least squares on dense and sparse inputs
 

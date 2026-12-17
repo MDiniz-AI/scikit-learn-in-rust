@@ -1,5 +1,8 @@
 #![cfg(feature = "reference")]
 
+#[path = "histogram_reference/features.rs"]
+mod features;
+
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
