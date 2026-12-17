@@ -16,6 +16,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check [when three flags cost more than a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md)
   with `cargo xtask impute-summary`. Replay the output hashes, timing
   ranges and memory measurements offline.
+- Replay [three encodings of one signed DBSCAN graph](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dbscan.md)
+  with `cargo xtask dbscan-summary`. Check the returned core rows and
+  compare wall time, CPU time and memory across five engines offline.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.

@@ -9,16 +9,25 @@ their distances cut median fit time from **8.852 to 0.156 ms**. After
 the change, the filtered build took **12.908 ms**. Scikit-learn took
 **6.370 ms** on that last input and won all ten rounds.
 
-Check the [raw trials](dbscan-c7c81a3d.json) offline with Python 3.12:
+Check the [raw trials](dbscan-c7c81a3d.json) offline from the repository root:
 
 ```sh
-python3 benchmarks/studies/check_dbscan.py
+cargo xtask dbscan-summary
 ```
 
-The [checker](../../benchmarks/studies/check_dbscan.py) uses the standard
-library. It computes all pairwise distances squared with integers, grows
-the clusters from the core rows, rebuilds the input and component buffers,
-and checks the recorded partitions before reporting times.
+The [Rust replay](../../tools/src/profile_summary/dbscan.rs) reads the
+published report without loading either extension. It computes every
+[squared distance with integers](../../tools/src/profile_summary/dbscan/graph.rs),
+grows the clusters from the core rows, and rebuilds the input, weight
+and component hashes. The [original checker](../../benchmarks/studies/check_dbscan.py)
+offers an independent reconstruction.
+
+**Read one row.** In `one_hot`, `old_csr / new_csr` is 51.883 and the
+denominator won 10/10 pairs. On `boundary` that ratio is 0.962 and
+the denominator won 4/10. The last column instead divides the earlier
+launch by the later one in each round, regardless of engine. Even a
+balanced schedule can give a large value here when one engine is
+much faster. It does not isolate startup cost.
 
 ## Which pairs can we skip?
 
@@ -152,9 +161,11 @@ done
     --before-python "$root/target/dbscan-before/.venv/bin/python" \
     --output "$root/target/dbscan-repeat.json"
 )
-python3 benchmarks/studies/check_dbscan.py target/dbscan-repeat.json
+cargo xtask dbscan-summary target/dbscan-repeat.json
 ```
 
 The checker pins the published bytes. For another report it checks the
 two revisions, source hashes, versions and order against that archive.
+Keep the original JSON member order: each worker name records a launch.
 Times, memory samples and binary hashes can vary between machines.
+Pass several paths to print a separate summary for each run.
