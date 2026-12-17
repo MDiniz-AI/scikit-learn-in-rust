@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native, metrics
-from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
+from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _not_fitted, _pairwise_input_of, _seed, _tags_of)
 from ._row_types import _Rows
 from ._search_params import _SearchParams, _take_rows
@@ -190,7 +190,7 @@ def _search_input(X, y):
 def _search_splits(cv, x, y, *, classifier, groups):
     """Give the splitter the original sparse format, then slice CSR rows across fits."""
     splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
-    return (x.tocsr() if hasattr(x, "tocsr") else x), splits
+    return (_csr_rows(x) if hasattr(x, "tocsr") else x), splits
 
 
 def _with_target(method, x, y, params=None):

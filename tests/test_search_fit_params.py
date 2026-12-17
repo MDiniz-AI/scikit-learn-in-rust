@@ -6,7 +6,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import model_selection as ref
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import Ridge, RidgeClassifier
 from sklearn.preprocessing import OneHotEncoder
 
 import sklearn_rust as rust
@@ -64,6 +64,24 @@ def test_masks_gaps_and_duplicate_rows_match_weighted_ridge(kind, storage):
     assert actual.best_params_ == control.best_params_
     saved = pickle.loads(pickle.dumps(actual))
     assert_allclose(saved.predict(x), control.predict(x), atol=1e-12, rtol=0)
+
+
+def test_repeated_sparse_readings_cannot_change_the_weighted_winner():
+    # The last two readings add to 300. Reducing them in uint8 gives 44,
+    # selects alpha=10_000 and reverses all three refitted predictions.
+    readings = np.array([30, 30, 90, 30, 30, 150], dtype=np.uint8).repeat(2)
+    rows = np.arange(6).repeat(2)
+    x = sparse.coo_array((readings.copy(), (rows, np.zeros_like(rows))), shape=(6, 1))
+    y, w = [0, 1] * 3, [1, 2, 3] * 2
+    grid = {"alpha": [1., 10_000., 1_000_000.]}
+    actual = rust.GridSearchCV(rust.RidgeClassifier(), grid, cv=2).fit(x, y, sample_weight=w)
+    dense = np.array([60., 60., 180., 60., 60., 300.])[:, None]
+    expected = ref.GridSearchCV(RidgeClassifier(), grid, cv=2).fit(dense, y, sample_weight=w)
+    assert actual.best_params_ == expected.best_params_ == {"alpha": 1_000_000.}
+    for key in ("split0_test_score", "split1_test_score"):
+        assert_array_equal(actual.cv_results_[key], expected.cv_results_[key])
+    assert_array_equal(actual.predict([[60], [180], [300]]), [0, 1, 1])
+    assert_array_equal(x.data, readings, strict=True)
 
 
 def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_target():
