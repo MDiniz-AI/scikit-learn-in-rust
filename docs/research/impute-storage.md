@@ -18,10 +18,15 @@ instead costs eight bytes plus four. Its 143,360 entries and 259 offsets
 still take much less space than a dense matrix. These are array buffer
 sizes. They exclude Python object headers, fitted state and temporary copies.
 
+Run **`cargo xtask impute-summary`** from the repository root to check
+the [recorded trials](impute-213963e0.json) offline. The Rust command
+reconstructs the input and all nine output hashes before showing timings.
+It streams one dense row at a time.
+
 ## Which readings count?
 
-Column 0 repeats `[1, NaN, 1, 4]`. It fills with **2** for the mean and
-**1** for the median. Columns 1–253 take turns storing an integer from
+Column 0 repeats `[1, NaN, 1, 4]`. Its mean is **2** and its median is
+**1**. Columns 1–253 take turns storing an integer from
 −2 to 2. The absent entries count as zeros, so each median is zero.
 Column 254 stores one NaN per eight rows and otherwise stores zeros.
 Column 255 is always missing. It loses its value column but keeps its
@@ -35,6 +40,12 @@ absolute tolerance for dense values and statistics is `1e-12`. The two
 sparse implementations produced identical output buffer hashes in each
 case. This is a numeric NaN exercise; a duplicate coordinate is a sum,
 not a second row.
+
+**Why check separate hashes for dense and sparse values?** The published
+dense fit updated a running mean for 24,576 observations. It filled the
+8,192 gaps in column 0 with `1.9999999999999742`. The sparse fits divided
+the sum once and filled them with `2`. The difference is below `1e-12`,
+but rounding either value before hashing would hide which calculation ran.
 
 ## What did the process use?
 
@@ -78,21 +89,20 @@ resamples of three forward/reverse pairs. These describe one busy host
 and one sparsity pattern. They cannot predict a crossover on a different
 machine or with more columns reporting gaps.
 
-## Reproduce
+## Check another report
 
-Use [revision `213963e0`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/213963e028c6e2f8c7b601a8cb3ff0474c3cf82e)
-in a fresh Python 3.12 environment. The profile starts 54 fresh workers.
-Choose an unused output path.
+Pass a report from the [original 54-worker experiment](https://github.com/dmoliveira/scikit-learn-in-rust/blob/200d05f2392bbb89ecf43cdbee38280ee4223416/docs/research/impute-storage.md#reproduce).
+The command accepts multiple paths and prints a separate table for each.
 
 ```sh
-python -m pip install -r benchmarks/requirements.txt maturin==1.16.0 psutil==7.2.2 pytest
-maturin develop --release --locked
-cargo test --locked --features serde --test sparse_imputation
-python -m pytest -q tests/test_sparse_imputation.py
-python benchmarks/studies/impute_storage.py --output target/impute-storage.json
+cargo xtask impute-summary docs/research/impute-213963e0.json target/impute-storage.json
 ```
 
-Compare `results.source` and each case's `buffers` with the
-[recorded trials](impute-213963e0.json) before comparing time. The report
-also records the local extension digest, compiler, source hashes, load and
-thermal diagnostics. The extension digest can change across builds.
+The checker pins the published file by SHA-256, compares the study
+sources and reference versions, and checks the declared thread limit.
+It rebuilds the CSR input and the expected dense and CSC buffers, including
+stored zeros. Only after checking all six launch permutations in reversed
+pairs does it recompute the 54 worker medians and 12 range endpoints.
+The clocks and RSS samples are observations from the original host.
+The report also records its extension digest, compiler, load and thermal
+diagnostics.

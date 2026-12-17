@@ -50,6 +50,7 @@ Usage: cargo xtask <command>
   weight-repeat PAIRS WORKER OUT    Repeat a matched weight schedule with one frozen executable
   weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
+  impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
@@ -204,6 +205,7 @@ fn main() -> Result<()> {
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::weight_repeat(args),
         ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
+        ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
         ["serve"] | ["serve", _] => {
             let port = args.get(1).map_or(Ok(8000), |s| s.parse::<u16>())?;
             println!("Preview: {}", site::serve(port)?);
