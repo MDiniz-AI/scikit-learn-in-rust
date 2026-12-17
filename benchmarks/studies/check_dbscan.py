@@ -15,6 +15,8 @@ ENGINES = ("old_dense", "new_dense", "old_csr", "new_csr", "sklearn_csr")
 CASES = ("axis", "one_hot", "boundary")
 ARCHIVE = Path("docs/research/dbscan-c7c81a3d.json")
 SHA256 = "7d776f4c35431a3c7fdbbff4491665d7bc9e80ee0b26a596663db05370d9488c"
+GAP_REVISION = "9808ff5e4c8989f3743152e0ace7c6cc726ee723"
+GAP_SOURCES = "39bee298626506af159d1d89499703543ada9984990272035615ad5c79f58621"
 
 
 def match(actual, expected, name):
@@ -47,12 +49,47 @@ def size(buffers):
     return sum(int(dtype[1:]) * len(values) for dtype, values in buffers)
 
 
+def candidate_pairs(rows, neighbors, weights):
+    """Count projection pairs and expose the error from allowing unit gaps."""
+    columns = [set() for _ in range(193)]
+    for row in rows:
+        for j, v in row.items():
+            columns[j].add(v)
+    for j, values in enumerate(columns):
+        if any(j not in row for row in rows):
+            values.add(0)
+    axis = max(range(193), key=lambda j: (max(columns[j]) - min(columns[j]), j))
+    # Values here are nonnegative integers. Only the pair (1, 2) can
+    # cross from <=1 to >1 in a single step. Dropping this exception is
+    # equivalent to erroneously permitting a gap equal to the radius.
+    cuts = {j for j, values in enumerate(columns) if min(values) <= 1 < max(values)}
+    strict = {j for j in cuts if not {1, 2} <= columns[j]}
+    summary = []
+    for allowed in (set(), strict, cuts):
+        keys = [min((j for j, v in row.items() if j in allowed and v > 1), default=-1)
+                for row in rows]
+        projected = [row.get(axis, 0) for row in rows]
+        counts = Counter(zip(keys, projected, strict=True))
+        pairs = sum(n * sum(counts[key, v+d] for d in (-1, 0, 1))
+                    for (key, v), n in counts.items())
+        lost = changed = 0
+        for i, ids in enumerate(neighbors):
+            kept = [j for j in ids if keys[j] == keys[i] and abs(projected[i] - projected[j]) <= 1]
+            lost += len(ids) - len(kept)
+            changed += (sum(weights[j] for j in kept) >= 3) != (sum(weights[j] for j in ids) >= 3)
+        summary.append((pairs, lost, changed))
+    return summary
+
+
 def rebuild(case):
     rows = []
     for k in range(192):
         for last in (0, 0, 1, 2, 5):
             if case == "axis":
                 row = {0: 8 * (k + 1), 1: 0}
+            elif case == "chain":
+                row = {k: 8, (k + 1) % 192: last}
+                last = 0
             else:
                 row = {k: 8, (k + 1) % 192: int(case == "boundary")}
             rows.append({**row, 192: last})
@@ -70,6 +107,11 @@ def rebuild(case):
     masses = [sum(weights[j] for j in ids) for ids in neighbors]
     match(masses, [3, 3, 2, 0, 3] * 192, "signed neighborhood masses")
     match(sum(map(len, neighbors)), 2496, "directed edges including self")
+    projected, strict, unsafe = candidate_pairs(rows, neighbors, weights)
+    match(projected[1:], (0, 0), "projection")
+    match(strict[1:], (0, 0), "strict gap")
+    if case == "chain":
+        match(unsafe[1:], (2, 1), "unit gap counterexample")
     core = [i for i, mass in enumerate(masses) if mass >= 3]
     labels = [-1] * len(rows)
     count = 0
@@ -93,7 +135,9 @@ def rebuild(case):
                               input_bytes=len(rows)*193*8, output_bytes=len(dense)*8))
     return (digest(*source, ("f8", weights)), storage,
             dict(clusters=count, noise=labels.count(-1), core=len(core),
-                 partition=digest(("i8", labels), ("i8", core))))
+                 partition=digest(("i8", labels), ("i8", core))),
+            f"projection: {projected[0]} pairs; strict gap: {strict[0]}; "
+            f"unsafe cut loses {unsafe[1]} edges and changes {unsafe[2]} core flags")
 
 
 def interval(values):
@@ -123,8 +167,20 @@ def check(report):
     raw = ARCHIVE.read_bytes()
     match(sha256(raw).hexdigest(), SHA256, "published bytes")
     original = json.loads(raw)
-    for key in ("revision", "files"):
-        match(report[key], original[key], key)
+    run = report["results"]
+    if report["revision"] == GAP_REVISION:
+        cases = (*CASES, "chain")
+        files = json.dumps(report["files"], sort_keys=True).encode()
+        match(sha256(files).hexdigest(), GAP_SOURCES, "gap experiment sources")
+        match(run["baseline"]["revision"], "e3d55e0aea668782f3a76e1b47048d9f916f6948", "baseline")
+        match(run["baseline"]["density_sha256"], original["files"]["src/cluster/density.rs"],
+              "previous zero filter")
+    else:
+        cases = CASES
+        for key in ("revision", "files"):
+            match(report[key], original[key], key)
+        for key in ("revision", "density_sha256"):
+            match(run["baseline"][key], original["results"]["baseline"][key], key)
     if not report["python"].startswith("3.12."):
         raise ValueError("use CPython 3.12")
     for key, value in dict(sklearn="1.10.0", numpy="2.3.5", scipy="1.18.1", threads=1).items():
@@ -132,9 +188,6 @@ def check(report):
     if not report["pools"] or any(type(p["num_threads"]) is not int or p["num_threads"] != 1
                                   for p in report["pools"]):
         raise ValueError("wrong thread budget")
-    run = report["results"]
-    for key in ("revision", "density_sha256"):
-        match(run["baseline"][key], original["results"]["baseline"][key], key)
     match(run["psutil"], "7.2.2", "psutil")
     for key, value in dict(groups=192, shape=[960, 193], nnz=2880, eps=1, min_samples=3).items():
         match(run[key], value, key)
@@ -150,10 +203,10 @@ def check(report):
         match(front, back[::-1], "reverse")
     for slot in zip(*orders, strict=True):
         match(dict(Counter(slot)), dict.fromkeys(ENGINES, 2), "launch positions")
-    match(sorted(run["cases"]), sorted(CASES), "layouts")
+    match(list(run["cases"]), cases, "layouts in measurement order")
     summary = []
     for name, case in run["cases"].items():
-        source, storage, partition = rebuild(name)
+        source, storage, partition, pairs_checked = rebuild(name)
         match(case["source"], source, "input and weights")
         match(case["buffers"], storage, "core rows")
         for key, value in partition.items():
@@ -162,7 +215,8 @@ def check(report):
             match(list(trial), order, "worker order")
             for data in trial.values():
                 costs(data)
-        summary.append(f"{name}: wall ms / process CPU ms / baseline, peak, growth MiB")
+        summary.append(f"{name}: {pairs_checked}")
+        summary.append("  wall ms / process CPU ms / baseline, peak, growth MiB")
         for engine in ENGINES:
             records = [trial[engine] for trial in case["trials"]]
             wall = median(r["median_ms"] for r in records)
@@ -182,7 +236,8 @@ def check(report):
                 raise ValueError("wrong paired interval")
             summary.append(f"  {a}/{b}: {median(values):.3f} [{bounds[0]:.3f}, {bounds[1]:.3f}], "
                            f"denominator faster in {sum(v > 1 for v in values)}/10")
-    print("Checked three radius graphs, 576 core rows each, 150 workers and 24 interval endpoints.")
+    print(f"Checked {len(cases)} radius graphs, 576 core rows each, "
+          f"{len(cases) * 50} workers and {len(cases) * 8} interval endpoints.")
     print("\n".join(summary))
 
 
