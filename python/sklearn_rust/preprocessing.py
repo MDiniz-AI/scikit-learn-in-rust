@@ -76,7 +76,7 @@ class _Stateless(_OneToOne):
                 return x
             return out
 
-        from scipy.sparse import csr_array, sparray
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
         # Thresholding is pointwise, so CSC can use its own compressed
         # columns as rows. Normalization must always see actual rows.
@@ -1074,7 +1074,7 @@ class OneHotEncoder(_Transformer):
         if self.sparse_output and model.n_features_out() == 0:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
-            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+            from scipy.sparse import csr_matrix
             return csr_matrix(model.transform(table, False), dtype=dtype)
         out = _unpack(model.transform(table, bool(self.sparse_output)))
         return out.astype(dtype, copy=False)
