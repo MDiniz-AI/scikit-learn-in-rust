@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    array,
+    Result, array,
     csr::{CsrMatrix, Features},
     svm::{ClassWeight, Kernel, NuSVC, NuSVR},
 };
@@ -114,4 +114,82 @@ fn nonlinear_nu_regression_obeys_tube_kkt_conditions() {
             assert!(r * c.signum() >= fit.epsilon - 1e-8);
         }
     }
+}
+
+#[test]
+fn reference_regression_conserves_each_side_even_when_they_cancel() -> Result<()> {
+    let x = array![[2.], [-1.], [0.], [1.]];
+    let y = array![4., -2., 0., 2.];
+    let weights = array![0., 0.25, 0.5, 1.];
+    let csr = Features::from(&x).to_csr()?;
+    let gram = Kernel::Linear.gram(&x)?;
+    for (input, kernel, cache) in [
+        (Features::from(&x), Kernel::Linear, usize::MAX),
+        (Features::from(&csr), Kernel::Linear, 0),
+        (Features::from(&gram), Kernel::Precomputed, 12),
+    ] {
+        let mut cfg = NuSVR::new(0.5).with_kernel(kernel);
+        cfg.options.cache_bytes = cache;
+        // Each side starts at [4,3,0]/16. Only the positive side moves:
+        // first 3/16 and then 4/16 to x=1. A joint-sum solver would
+        // move mass across the tube instead of learning its width.
+        for (limit, ids, dual, level, gap) in [
+            (0, vec![], array![], 0., 4.),
+            (1, vec![2, 3], array![-3., 3.], 29., 29. / 8.),
+            (2, vec![1, 2, 3], array![-4., -3., 7.], 21., 0.),
+        ] {
+            cfg.options.max_iter = limit;
+            let fit = cfg.fit_with_reference_updates(input, &y, Some(&weights), true)?;
+            assert_eq!(fit.model.status.n_iter, limit);
+            assert_eq!(fit.model.status.converged, limit == 2);
+            assert_eq!(fit.model.status.violation, gap);
+            assert_eq!(fit.model.support, ids);
+            assert_eq!(fit.model.dual_coef, dual / 16.);
+            assert_eq!(fit.model.intercept, level / 32.);
+            assert_eq!(fit.epsilon, level / 32.);
+            if limit == 2 {
+                assert_eq!(fit.predict(input)?, array![65., -1., 21., 43.] / 32.);
+            }
+        }
+        cfg.options.max_iter = 100;
+        cfg.nu = 1.;
+        let fit = cfg.fit_with_reference_updates(input, &y, Some(&weights), false)?;
+        // Each side holds 7/8. The last row cancels 1/8 on each side.
+        assert_eq!(fit.model.dual_coef, array![-0.25, -0.5, 0.75]);
+        assert_eq!(fit.epsilon, 0.);
+        assert_eq!(fit.predict(input)?, array![3., 0., 1., 2.]);
+    }
+    Ok(())
+}
+
+#[test]
+fn zero_start_is_exact_and_a_free_pair_sets_the_learned_tube() -> Result<()> {
+    let mut cfg = NuSVR::new(0.5).with_kernel(Kernel::Linear);
+    let huge = array![[-1e10], [0.], [1e10], [2e10]];
+    let fixed = array![3., 3., 3., 3.];
+    // Adding 3 to a 1e20 kernel term and then subtracting it loses the
+    // target. Equal initial masses must cancel before multiplying.
+    let fit = cfg.fit_with_reference_updates(&huge, &fixed, None, true)?;
+    assert!(fit.model.support.is_empty());
+    assert_eq!(fit.model.status.n_iter, 0);
+    assert_eq!(fit.predict(&huge)?, fixed);
+    let x = array![[0.], [0.], [0.]];
+    let y = array![0.5, -3., 5.];
+    let fit = cfg.fit_with_reference_updates(&x, &y, None, false)?;
+    assert_eq!(fit.model.support, [1, 2]);
+    assert_eq!(fit.model.dual_coef, array![-0.75, 0.75]);
+    assert_eq!(fit.epsilon, 4.);
+    assert_eq!(fit.model.intercept, 1.);
+    #[cfg(feature = "serde")]
+    {
+        let data = serde_json::to_vec(&fit).unwrap();
+        let loaded: sklearn_rust::svm::SVRFit = serde_json::from_slice(&data).unwrap();
+        assert_eq!(loaded.epsilon, 4.);
+        assert_eq!(loaded.predict(&x)?, array![1., 1., 1.]);
+    }
+    for nu in [0., -1., 1.5, f64::NAN, f64::INFINITY] {
+        cfg.nu = nu;
+        assert!(cfg.fit_with_reference_updates(&x, &y, None, true).is_err());
+    }
+    Ok(())
 }

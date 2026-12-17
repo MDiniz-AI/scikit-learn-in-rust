@@ -1,6 +1,6 @@
 //! LIBSVM-style second-order pair selection. C-SVC and OneClassSVM use
-//! one variable per row. Epsilon-SVR uses two blocks of signed variables,
-//! but both sides of the tube share the same kernel row.
+//! one variable per row. Both regressors share a training kernel row
+//! between the two sides of the tube. Only NuSVR fixes each side's mass.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
@@ -41,14 +41,57 @@ fn initial_scores(rows: &mut Rows<'_, f32>, vars: &[Variable], diagonal: &[f64])
     scores
 }
 
+// Each conserved sum gives a separate working interval and KKT level.
+// Scores here are derivatives with respect to *signed* coefficients,
+// even for the side of the tube with negative coefficients.
+#[derive(Clone, Copy)]
+struct Interval {
+    first: usize,
+    low: f64,
+    high: f64,
+    free: usize,
+    sum: f64,
+}
+
+impl Interval {
+    const EMPTY: Self = Self {
+        first: 0,
+        low: f64::INFINITY,
+        high: f64::NEG_INFINITY,
+        free: 0,
+        sum: 0.,
+    };
+
+    fn include(&mut self, i: usize, v: &Variable, score: f64) {
+        // Increase the last available coordinate of minimum gradient.
+        if v.u < v.upper && score <= self.low {
+            self.low = score;
+            self.first = i;
+        }
+        if v.u > v.lower {
+            self.high = self.high.max(score);
+            if v.u < v.upper {
+                self.sum += score;
+                self.free += 1;
+            }
+        }
+    }
+
+    fn level(&self) -> f64 {
+        if self.free > 0 {
+            self.sum / self.free as f64
+        } else if self.low.is_finite() {
+            self.low.midpoint(self.high)
+        } else {
+            self.high // All available mass is at the upper bounds.
+        }
+    }
+}
+
 // A bound variable can be set aside when its gradient is strictly
 // outside the current working interval. Swapping from the back preserves
 // the reference order for the next working-set tie.
-fn shrink(order: &mut [usize], vars: &[Variable], scores: &[f64], low: f64, high: f64) -> usize {
-    let inactive = |i: usize| {
-        let v = &vars[i];
-        (v.u >= v.upper && scores[i] < low) || (v.u <= v.lower && scores[i] > high)
-    };
+fn shrink(order: &mut [usize], inactive: impl Fn(usize) -> bool) -> usize {
     let mut end = order.len();
     let mut i = 0;
     while i < end {
@@ -64,7 +107,7 @@ fn shrink(order: &mut [usize], vars: &[Variable], scores: &[f64], low: f64, high
     end
 }
 
-pub(super) fn solve(
+pub(super) fn solve<const BLOCKS: usize>(
     rows: &mut Rows<'_, f32>,
     vars: &mut [Variable],
     options: KernelOptions,
@@ -77,10 +120,10 @@ pub(super) fn solve(
         .map(|i| diagonal.map_or_else(|| rows.entry(i, i), |d| d[rows.ids[i]]))
         .collect();
     debug_assert!(vars.iter().enumerate().all(|(i, v)| v.row == i % samples));
+    let block = |i: usize| usize::from(BLOCKS == 2 && i >= samples);
     let mut order: Vec<_> = (0..n).collect();
-    let mut scores = if vars[0].u > 0. {
-        // Only OneClassSVM starts with mass. An SVR target can be
-        // exactly epsilon, which also gives a zero linear term.
+    let mut scores = if samples == n && vars[0].u > 0. {
+        // Only OneClassSVM starts with nonzero sample coefficients.
         initial_scores(rows, vars, &diagonal)
     } else {
         if samples == n {
@@ -88,35 +131,25 @@ pub(super) fn solve(
             // ties. SVR already has the positive block first.
             order.sort_by_key(|&i| vars[i].lower < 0.);
         }
+        // In NuSVR the two initial masses cancel on each row. Applying
+        // both kernel products can round away even a constant target.
         vars.iter().map(|v| -v.target).collect()
     };
-    let mut row = vec![0f32; samples];
+    let mut candidates: [Vec<f32>; BLOCKS] = std::array::from_fn(|_| vec![0.; samples]);
     let mut n_iter = 0;
     let mut active = n;
     let mut next_shrink = n.min(1000);
     let mut unshrunk = false;
     loop {
-        // Increase the last available coordinate of minimum gradient.
-        let (mut i, mut low, mut high) = (0, f64::INFINITY, f64::NEG_INFINITY);
-        let (mut free, mut sum) = (0, 0.);
+        let mut intervals = [Interval::EMPTY; BLOCKS];
         for &k in &order[..active] {
             let (v, score) = (&vars[k], scores[k]);
             if !score.is_finite() {
                 return Err("nonfinite kernel gradient; rescale inputs");
             }
-            if v.u < v.upper && score <= low {
-                low = score;
-                i = k;
-            }
-            if v.u > v.lower {
-                high = high.max(score);
-                if v.u < v.upper {
-                    sum += score;
-                    free += 1;
-                }
-            }
+            intervals[block(k)].include(k, v, score);
         }
-        let violation = (high - low).max(0.);
+        let violation = intervals.iter().map(|b| b.high - b.low).fold(0., f64::max);
         if !violation.is_finite() {
             return Err("kernel violation overflow");
         }
@@ -125,7 +158,11 @@ pub(super) fn solve(
                 active = n;
                 unshrunk = true;
             }
-            active = shrink(&mut order[..active], vars, &scores, low, high);
+            active = shrink(&mut order[..active], |i| {
+                let v = &vars[i];
+                let b = &intervals[block(i)];
+                (v.u >= v.upper && scores[i] < b.low) || (v.u <= v.lower && scores[i] > b.high)
+            });
             next_shrink = n_iter.saturating_add(n.min(1000));
             continue;
         }
@@ -139,20 +176,22 @@ pub(super) fn solve(
             continue;
         }
         if converged || n_iter == options.max_iter {
-            let offset = if free > 0 {
-                sum / free as f64
-            } else if low.is_finite() {
-                low.midpoint(high)
+            let first = intervals[0].level();
+            let (intercept, half_difference) = if BLOCKS == 2 {
+                // The two negative levels are the upper and lower edges
+                // of the fitted tube at a zero kernel expansion.
+                let second = intervals[1].level();
+                (-first.midpoint(second), second.midpoint(-first))
             } else {
-                high // All available mass is at the upper bounds.
+                (-first, 0.)
             };
-            if !offset.is_finite() {
+            if !intercept.is_finite() || !half_difference.is_finite() {
                 return Err("nonfinite kernel intercept; rescale inputs");
             }
             return Ok(Solution {
                 coef: coefficients(vars, samples),
-                intercept: -offset,
-                half_difference: 0.,
+                intercept,
+                half_difference,
                 status: SolverStatus {
                     n_iter,
                     violation,
@@ -161,17 +200,25 @@ pub(super) fn solve(
             });
         }
 
-        let first = vars[i].row;
-        rows.visit(first, pack, |j, k| row[j] = k);
+        for (bounds, row) in intervals.iter().zip(&mut candidates) {
+            if bounds.high > bounds.low {
+                rows.visit(vars[bounds.first].row, pack, |j, k| row[j] = k);
+            }
+        }
+        // A nu step must stay on one side. Compare decreases across
+        // both sides in active order, including after shrinking swaps.
         let mut best = None;
         let mut gain = -1.;
         for &j in &order[..active] {
             let v = &vars[j];
-            let gap = scores[j] - low;
+            let bounds = &intervals[block(j)];
+            let gap = scores[j] - bounds.low;
             if v.u <= v.lower || gap <= 0. {
                 continue;
             }
-            let curvature = diagonal[first] + diagonal[v.row] - 2. * f64::from(row[v.row]);
+            let first = vars[bounds.first].row;
+            let cross = f64::from(candidates[block(j)][v.row]);
+            let curvature = diagonal[first] + diagonal[v.row] - 2. * cross;
             if !curvature.is_finite() {
                 return Err("kernel curvature overflow; rescale inputs");
             }
@@ -184,6 +231,8 @@ pub(super) fn solve(
             }
         }
         let (j, gap, curvature) = best.ok_or("no improving kernel pair")?;
+        let i = intervals[block(j)].first;
+        let row = &candidates[block(j)];
         let (a, b) = (vars[i].u, vars[j].u);
         let (cap, floor) = (vars[i].upper, vars[j].lower);
         // Clip against the rounded pair sum, as in LIBSVM. Even a single
