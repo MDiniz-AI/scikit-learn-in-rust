@@ -199,6 +199,10 @@ Use `cargo xtask forest-replay 1081` to
 [check both forests offline](docs/research/curves-e3e5f13/README.md#replay-the-trees)
 and see which tree changed that prediction.
 
+**What if only the axes turn?** [Rotate the same 800 points](docs/research/rotations.md)
+and count false alarms. Compare axis and oblique cuts on classification
+and isolation with identical training samples, then replay the paths.
+
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.
 For images, changing the neighbor order need not change the set or the
