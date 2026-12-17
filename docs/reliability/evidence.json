@@ -13730,7 +13730,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py"
       ],
       "theorems": [
@@ -13798,7 +13800,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py"
       ],
       "theorems": [
@@ -13851,7 +13855,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py"
       ],
       "theorems": [
@@ -14002,7 +14008,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py"
       ],
       "theorems": [

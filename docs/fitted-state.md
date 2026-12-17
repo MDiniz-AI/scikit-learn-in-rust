@@ -72,6 +72,7 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
   including those reserved but never observed. All four remember
+  [weighted counts](#can-a-zero-weight-row-change-the-winner),
   [fixed class priors](#can-an-unseen-class-win) and the
   [smoothing actually used](#can-a-tiny-pseudocount-change-the-winner).
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
@@ -938,6 +939,68 @@ complement table also needs finite weights. Rust rejects a fit or
 update that fails these checks and keeps the previous fit usable.
 Predictions fail if every class is impossible or a complement score
 is infinite. Choose positive smoothing if such cases can arise.
+
+## Can a zero-weight row change the winner?
+
+Fit `CategoricalNB` on code 0 for class 7 and code 1 for class 41.
+Give the second row three times the weight. Query code 0. What changes
+if you add a third row with **code 3 and weight zero**?
+
+```python
+import pickle
+from sklearn_rust import CategoricalNB
+
+short = CategoricalNB().fit([[0], [1]], [7, 41], sample_weight=[1, 3])
+wide = CategoricalNB().fit([[0], [1], [3]], [7, 41, 7], sample_weight=[1, 3, 0])
+for model in (short, wide):
+    print(model.class_count_, model.n_categories_, model.predict([[0]]))
+# [1. 3.] [2] [7]
+# [1. 3.] [4] [41]
+
+again = pickle.loads(pickle.dumps(wide))
+again.partial_fit([[0]], [7], sample_weight=0.5)
+print(again.n_categories_, again.predict_proba([[0]])[0, 0])  # [1] 0.614035...
+```
+
+The priors stay at 1/4 and 3/4. The highest code sets the range for
+smoothing, including gaps. With one pseudocount per code and width `m`,
+the two scores at code 0 are proportional to `2/(1+m)` and `3/(3+m)`.
+
+| Largest code | Width | Class 7 score | Class 41 score | Probability of 7 |
+|---:|---:|---:|---:|---:|
+| 1 | 2 | 2/3 | 3/5 | **10/19** |
+| 3 | 4 | 2/5 | 3/7 | **14/29** |
+
+The update reports one code in the new batch, but the fitted width is
+still four. With mass 1.5 for class 7 its score becomes `1.5 × 2.5/5.5`.
+The probability of 7 rises to **35/57**. To compare with row repetition,
+fix the vocabulary first: `min_categories=4` gives the short fit the same
+denominators as the wide fit.
+
+`BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB` accept
+a scalar or one weight per row on both `fit` and `partial_fit`. Each batch
+needs finite nonnegative weights with a positive finite sum. One class can
+have zero mass. `BernoulliNB` applies the threshold **before** weighting.
+In a text pipeline, `nb__sample_weight` reaches the classifier; the
+vectorizer still learns the vocabulary from every document.
+
+In Rust, use `fit_with_sample_weight` and `partial_fit_with_sample_weight`.
+To declare classes and supply a fixed prior as well, use
+`DiscreteOptions::fit_with_prior_and_weights` or
+`CategoricalNB::fit_with_prior_and_weights`; the prior follows **sorted**
+labels and weights follow input rows. Legacy unweighted checkpoints keep
+their integer checks. A weighted checkpoint needs a reader that understands
+fractional counts. An invalid batch leaves the fitted counts usable.
+
+Run the [native checks](../tests/weighted_bayes.rs) with
+`cargo test --locked --features serde --test weighted_bayes --test discrete_state`
+and the [paired Python cases](../tests/test_bayes_weights.py) with
+`python -m pytest -q tests/test_bayes_weights.py`. The first three models
+accept dense and CSR rows. `CategoricalNB` requires dense integer codes:
+two scikit-learn 1.10.0 weight checks supply continuous features, which
+the reference truncates and Rust rejects. The tests repeat the row and
+single-positive-class checks on integer codes. Negative weights can yield
+negative counts in the reference and are rejected here.
 
 ## Does an unused category matter?
 
