@@ -123,7 +123,7 @@ impl RobustOptions {
         self.columns(rows, width, |j| columns.row(j).map(|(_, v)| v), round)
     }
 
-    fn columns<I: ExactSizeIterator<Item = f64>>(
+    fn columns<I: Iterator<Item = f64>>(
         &self,
         rows: usize,
         width: usize,
@@ -134,18 +134,19 @@ impl RobustOptions {
         let (lo, hi) = self.quantile_range;
         let mut center = Vector::zeros(width);
         let mut scale = Vector::ones(width);
+        let mut values = Vec::new();
         if self.with_centering || self.with_scaling {
-            // Allocate once for dense columns. In CSC start with the first
-            // stored column and grow only if more readings arrive later.
-            let mut values = Vec::with_capacity(column(0).len());
             for j in 0..width {
-                let readings = column(j);
-                // A stored NaN is missing, never an implicit zero.
-                let zeros = rows - readings.len();
                 values.clear();
-                values.extend(readings.filter(|v| !v.is_nan()));
-                let count = values.len() + zeros;
-                let mut sample = Sample::new(&mut values, zeros);
+                let mut count = rows;
+                for v in column(j) {
+                    if v.is_nan() {
+                        count -= 1;
+                    } else {
+                        values.push(v);
+                    }
+                }
+                let mut sample = Sample::new(&mut values, count);
                 if self.with_centering {
                     center[j] = sample.median();
                 }
@@ -177,7 +178,8 @@ struct Sample<'a> {
 }
 
 impl<'a> Sample<'a> {
-    fn new(values: &'a mut [f64], zeros: usize) -> Self {
+    fn new(values: &'a mut [f64], count: usize) -> Self {
+        let zeros = count - values.len();
         let negative = if zeros == 0 {
             0
         } else {
@@ -280,13 +282,34 @@ impl RobustScaler {
         &self.scale
     }
 
+    // One traversal, still two roundings. Keep the broadcast operations
+    // for a single feature or views without contiguous rows.
+    fn packed(&self, x: &Matrix, op: impl Fn(f64, f64, f64) -> f64) -> Option<Matrix> {
+        let width = x.ncols();
+        if width == 1 {
+            return None;
+        }
+        let rows = x.as_slice()?.chunks_exact(width);
+        let center = self.center.as_slice()?;
+        let scale = self.scale.as_slice()?;
+        let mut out = Matrix::zeros(x.dim());
+        for (src, dst) in rows.zip(out.as_slice_mut()?.chunks_exact_mut(width)) {
+            for (((d, &v), &c), &s) in dst.iter_mut().zip(src).zip(center).zip(scale) {
+                *d = op(v, c, s);
+            }
+        }
+        Some(out)
+    }
+
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.center.len())?;
         // The first enabled operation creates the output. A separate clone
         // would read and write the whole input once more.
         Ok(
             match (self.options.with_centering, self.options.with_scaling) {
-                (true, true) => (x - &self.center) / &self.scale,
+                (true, true) => self
+                    .packed(x, |v, c, s| (v - c) / s)
+                    .unwrap_or_else(|| (x - &self.center) / &self.scale),
                 (true, false) => x - &self.center,
                 (false, true) => x / &self.scale,
                 (false, false) => x.clone(),
@@ -298,7 +321,9 @@ impl RobustScaler {
         check(x, self.center.len())?;
         Ok(
             match (self.options.with_centering, self.options.with_scaling) {
-                (true, true) => (x * &self.scale) + &self.center,
+                (true, true) => self
+                    .packed(x, |v, c, s| v * s + c)
+                    .unwrap_or_else(|| (x * &self.scale) + &self.center),
                 (true, false) => x + &self.center,
                 (false, true) => x * &self.scale,
                 (false, false) => x.clone(),
