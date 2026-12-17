@@ -80,6 +80,11 @@ Exact ties select the first candidate. Search returns all per-fold scores and
 refits the winning configuration on the entire supplied dataset. It propagates
 the first fit, prediction or scoring error rather than substituting a score.
 
+**What if the process stops between folds?** In a separate
+[restart experiment](research/resume.md), save the candidate order, folds,
+scores and generator state. Try interrupting after 17 fits. Each new
+fit still starts from scratch, including the first one after a restart.
+
 **Can a fold disappear in the average?** Consider two candidates with
 scores `[10¹⁶, 1, −10¹⁶]` and `[0.4, 0.4, 0.4]`. The first mean is
 `1/3`, so the second candidate wins when maximizing. Dividing each
