@@ -18,6 +18,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   sparse inputs to dense coordinates in a Python type checker.
   [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
 
+### Fixed
+
+- A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
+  now keeps the last update if no validation score beats the earlier
+  record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
+
 ## 0.10.0 — 2026-12-17
 
 Can a row with **zero weight** change a prediction?
