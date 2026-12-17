@@ -9,12 +9,20 @@ fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let mut flags = args.iter().map(String::as_str).peekable();
     let hashing = flags.next_if_eq(&"--feature-hasher").is_some();
+    let text = !hashing && flags.next_if_eq(&"--hashing-vectorizer").is_some();
     let upstream = flags.next_if_eq(&"--upstream").is_some();
     ensure!(
         flags.next().is_none(),
-        "usage: encoder_suite [--feature-hasher] [--upstream]"
+        "usage: encoder_suite [--feature-hasher|--hashing-vectorizer] [--upstream]"
     );
-    let (module, suite, names, count): (_, _, &[&str], usize) = if hashing {
+    let (module, suite, names, count): (_, _, &[&str], usize) = if text {
+        (
+            "sklearn.feature_extraction.text",
+            "test_text",
+            &["HashingVectorizer"],
+            28,
+        )
+    } else if hashing {
         (
             "sklearn.feature_extraction",
             "test_feature_hasher",
@@ -43,7 +51,7 @@ fn main() -> Result<()> {
         }
         let sklearn = py.import("sklearn")?;
         ensure!(sklearn.getattr("__version__")?.eq("1.10.0")?);
-        if !hashing {
+        if !hashing && !text {
             println!("pandas {}", py.import("pandas")?.getattr("__version__")?);
         }
         let sk = py.import(module)?;
@@ -64,7 +72,8 @@ fn main() -> Result<()> {
             ensure!(encoder.is(original) == upstream);
             sk.setattr(name, encoder)?;
         }
-        let tests = py.import(format!("{module}.tests.{suite}"));
+        let parent = module.strip_suffix(".text").unwrap_or(module);
+        let tests = py.import(format!("{parent}.tests.{suite}"));
         for (&name, original) in names.iter().zip(originals) {
             sk.setattr(name, original)?;
         }
@@ -82,6 +91,22 @@ fn main() -> Result<()> {
         let audit = PyModule::from_code(
             py,
             c"cases, passed = [], 0
+def pytest_collection_modifyitems(items):
+    if text:
+        cls = expected.HashingVectorizer
+        def uses_hasher(item):
+            # Nine tests construct the hasher inside the function. Other
+            # cases receive either the class or an already-created instance.
+            if not hasattr(item, 'callspec'):
+                return item.name in {
+                    'test_hashing_vectorizer', 'test_hashed_binary_occurrences',
+                    'test_vectorizer_unicode', 'test_pickling_vectorizer',
+                    'test_hashingvectorizer_nan_in_docs', 'test_vectorizer_stop_words_inconsistent',
+                    'test_nonnegative_hashing_vectorizer_result_indices',
+                    'test_hashing_vectorizer_requires_fit_tag', 'test_hashing_vectorizer_transform_without_fit',
+                }
+            return any(p is cls or type(p) is cls for p in item.callspec.params.values())
+        items[:] = [item for item in items if uses_hasher(item)]
 def pytest_collection_finish(session):
     for item in session.items:
         if item.module is not expected:
@@ -95,6 +120,7 @@ def pytest_runtest_logreport(report):
             c"encoder_audit",
         )?;
         audit.setattr("expected", tests)?;
+        audit.setattr("text", text)?;
         let mut args = vec![
             "-q",
             "--tb=short",

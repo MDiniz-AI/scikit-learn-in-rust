@@ -1001,6 +1001,32 @@
       ]
     },
     {
+      "module": "feature_extraction",
+      "name": "HashingVectorizer",
+      "source": ["src/feature_extraction/hashed_text.rs", "bindings/src/features/windows.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": ["tests/features.rs", "tests/test_hashing_vectorizer.py", "tests/test_text.py", "benchmarks/examples/encoder_suite.rs", "benchmarks/tests/hashing_reference.rs"],
+      "theorems": [
+        {
+          "name": "binary_bucket_cancellation",
+          "path": "proofs/Baselines.lean",
+          "scope": "For unit signed hits, testing a reduced count for nonzero misses exactly the occupied columns with equal positive and negative counts."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference hashing_reference",
+          "date": "2026-12-17",
+          "options": "Compare every CSR offset, column and value bit on the same documents across six word, character and padded character configurations. Include stop words, signed cancellation, binary presence, L1 and L2, and widths 1, 257 and 1,048,576. Default Indic word boundaries differ on other inputs.",
+          "report": "docs/reliability/runs/documents-b531ef6.txt",
+          "samples": 65539,
+          "scope": "stateless",
+          "status": "passed",
+          "test": "document_windows_match_before_and_after_signed_reduction",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
       "module": "feature_selection",
       "name": "GenericUnivariateSelect",
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],

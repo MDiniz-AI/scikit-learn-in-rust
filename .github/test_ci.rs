@@ -119,6 +119,7 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     for path in [
         "src/feature_extraction.rs",
         "src/feature_extraction/hashing.rs",
+        "src/feature_extraction/hashed_text.rs",
         "benchmarks/tests/hashing_reference.rs",
     ] {
         route(&[path], &JOBS, &["hashing_reference"]);

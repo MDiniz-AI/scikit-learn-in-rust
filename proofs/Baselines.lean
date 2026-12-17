@@ -10,6 +10,16 @@ theorem signed_bucket_average (x y u v : Int) :
     (x-y)*(u-v) - (x*u+y*v) = -(x*v+y*u) := by
   constructor <;> grind
 
+-- Each token contributes +1 or -1. Testing the reduced value instead
+-- of the stored coordinate loses exactly the nonempty balanced buckets.
+theorem binary_bucket_cancellation (pos neg : Nat) :
+    let occupied := if pos + neg = 0 then 0 else 1
+    let nonzero := if (pos : Int) - neg = 0 then 0 else 1
+    nonzero ≤ occupied ∧
+      (nonzero ≠ occupied ↔ pos = neg ∧ 0 < pos) := by
+  dsimp only
+  split <;> split <;> omega
+
 -- Encoding consults the training vocabulary, not the numeric value.
 -- Looking up names again recovers precisely the known entries, including
 -- an explicit zero (or any other value), in the original record order.

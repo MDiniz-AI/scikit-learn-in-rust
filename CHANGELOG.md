@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Stream documents through `HashingVectorizer`. Choose word or character
+  windows, signs, binary presence and normalization. Python also accepts
+  byte streams, files, custom analyzers and output dtypes.
+  [Count a hit even when two signs cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md#does-a-cancelled-word-still-count-as-present).
 - Stream mappings, repeated pairs or token lists through `FeatureHasher`.
   Python adds `input_type`, `alternate_sign` and `dtype`. Rust adds
   `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md).
