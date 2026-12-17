@@ -934,6 +934,8 @@ across the entire query. Even one omitted word counts as a zero.
 Near ties still depend on floating-point arithmetic. With `norm=False`
 the weights need not sum to one: `[3, 3]` really does favor 41.
 Try [changing that setting across a restart](../tests/test_bayes_weights.py).
+In the [recorded CSR comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.ComplementNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa&query=2),
+the empty document has half weight. It still contributes no words.
 
 ## Can a tiny pseudocount change the winner?
 
@@ -982,6 +984,9 @@ is infinite. Choose positive smoothing if such cases can arise.
 Fit `CategoricalNB` on code 0 for class 7 and code 1 for class 41.
 Give the second row three times the weight. Query code 0. What changes
 if you add a third row with **code 3 and weight zero**?
+
+[Try the two recorded fits](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=omit&query=1)
+and [inspect the next batch](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=update&query=1).
 
 ```python
 import pickle
