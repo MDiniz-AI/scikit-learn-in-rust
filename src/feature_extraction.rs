@@ -1,5 +1,5 @@
-//! Numeric dictionaries, text and single-channel image features.
-use crate::{Matrix, Result, check, csr::CsrMatrix};
+//! Numeric dictionaries, text and image features.
+use crate::{Matrix, Result, csr::CsrMatrix};
 use std::collections::{BTreeMap, HashSet};
 
 #[cfg(feature = "full")]
@@ -9,6 +9,8 @@ mod hashing;
 pub use hashing::FeatureHasher;
 mod hashed_text;
 pub use hashed_text::{DocumentHasher, HashAnalyzer, HashingOptions, HashingVectorizer};
+mod patches;
+pub use patches::{PatchExtractor, PatchSelection};
 mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 mod vocabulary;
@@ -93,21 +95,4 @@ impl DictVectorizer {
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| word.chars().nth(1).is_some())
-}
-
-/// Every valid, overlapping patch, flattened in row-major order.
-pub struct PatchExtractor(pub usize, pub usize);
-impl PatchExtractor {
-    pub fn transform(&self, image: &Matrix) -> Result<Matrix> {
-        check(image, image.ncols())?;
-        let (h, w) = (self.0, self.1);
-        if h == 0 || w == 0 || h > image.nrows() || w > image.ncols() {
-            return Err("invalid patch size");
-        }
-        let stride = image.ncols() - w + 1;
-        Ok(Matrix::from_shape_fn(
-            ((image.nrows() - h + 1) * stride, h * w),
-            |(i, j)| image[[i / stride + j / w, i % stride + j % w]],
-        ))
-    }
 }

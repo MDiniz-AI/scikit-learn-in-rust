@@ -8,43 +8,45 @@ use std::{env, fs, path::PathBuf};
 fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let mut flags = args.iter().map(String::as_str).peekable();
-    let hashing = flags.next_if_eq(&"--feature-hasher").is_some();
-    let text = !hashing && flags.next_if_eq(&"--hashing-vectorizer").is_some();
-    let words = !hashing && !text && flags.next_if_eq(&"--vocabulary").is_some();
+    let target = flags.next_if(|&arg| arg != "--upstream");
     let upstream = flags.next_if_eq(&"--upstream").is_some();
-    ensure!(
-        flags.next().is_none(),
-        "usage: encoder_suite [--feature-hasher|--hashing-vectorizer|--vocabulary] [--upstream]"
-    );
-    let (module, suite, names, count): (_, _, &[&str], usize) = if words {
-        (
+    const USAGE: &str = "usage: encoder_suite [--feature-hasher|--hashing-vectorizer|--vocabulary|--patches] [--upstream]";
+    ensure!(flags.next().is_none(), USAGE);
+    let (module, suite, names, count): (_, _, &[&str], usize) = match target {
+        Some("--patches") => (
+            "sklearn.feature_extraction.image",
+            "test_image",
+            &["PatchExtractor"],
+            6,
+        ),
+        Some("--vocabulary") => (
             "sklearn.feature_extraction.text",
             "test_text",
             &["CountVectorizer", "TfidfVectorizer"],
             89,
-        )
-    } else if text {
-        (
+        ),
+        Some("--hashing-vectorizer") => (
             "sklearn.feature_extraction.text",
             "test_text",
             &["HashingVectorizer"],
             28,
-        )
-    } else if hashing {
-        (
+        ),
+        Some("--feature-hasher") => (
             "sklearn.feature_extraction",
             "test_feature_hasher",
             &["FeatureHasher"],
             12,
-        )
-    } else {
-        (
+        ),
+        None => (
             "sklearn.preprocessing",
             "test_encoders",
             &["OneHotEncoder", "OrdinalEncoder"],
             267,
-        )
+        ),
+        _ => anyhow::bail!(USAGE),
     };
+    let words = target == Some("--vocabulary");
+    let patches = target == Some("--patches");
     Python::initialize();
     Python::attach(|py| -> Result<()> {
         let sys = py.import("sys")?;
@@ -59,7 +61,7 @@ fn main() -> Result<()> {
         }
         let sklearn = py.import("sklearn")?;
         ensure!(sklearn.getattr("__version__")?.eq("1.10.0")?);
-        if !hashing && !text && !words {
+        if target.is_none() {
             println!("pandas {}", py.import("pandas")?.getattr("__version__")?);
         }
         let sk = py.import(module)?;
@@ -92,7 +94,10 @@ fn main() -> Result<()> {
             }
             sk.setattr(name, encoder)?;
         }
-        let parent = module.strip_suffix(".text").unwrap_or(module);
+        let parent = module
+            .strip_suffix(".text")
+            .or_else(|| module.strip_suffix(".image"))
+            .unwrap_or(module);
         let tests = py.import(format!("{parent}.tests.{suite}"));
         for (&name, original) in names.iter().zip(originals) {
             sk.setattr(name, original)?;
@@ -104,6 +109,12 @@ fn main() -> Result<()> {
         let file = tests.getattr("__file__")?.extract::<PathBuf>()?;
         let source_hash = hex(Sha256::new().chain_update(fs::read(&file)?));
         println!("{suite}.py SHA-256 {source_hash}");
+        if patches {
+            ensure!(
+                source_hash == "7d2026c66a7e20ae21028f9a1498ebea4431b736fd6cbb2d506b6e359800f384",
+                "review the new image tests before changing the pinned selection"
+            );
+        }
         if words {
             ensure!(
                 source_hash == "d5fce8b596a90e7e7af6d0f55ea89921e514f603225590a0baf8263489aaa33a",
@@ -160,7 +171,7 @@ def pytest_runtest_logreport(report):
             c"encoder_audit",
         )?;
         audit.setattr("expected", tests)?;
-        audit.setattr("text", text)?;
+        audit.setattr("text", target == Some("--hashing-vectorizer"))?;
         audit.setattr("words", words)?;
         let mut args = vec![
             "-q",
@@ -171,13 +182,33 @@ def pytest_runtest_logreport(report):
             "no:cacheprovider",
             file.to_str().context("non-UTF-8 test path")?,
         ];
-        if hashing {
+        if target == Some("--feature-hasher") {
             // This case only calls scikit-learn's private Cython seed routine.
             args.extend(["-k", "not test_hashing_transform_seed"]);
         }
-        let rc = py
-            .import("pytest")?
-            .call_method1("main", (args, vec![&audit]))?;
+        let mut plugins = vec![audit.clone()];
+        if patches {
+            // Supply only the two missing conftest fixtures. Keep the actual
+            // downsampler, color conversion and test bodies from scikit-learn.
+            args.extend(["-k", "test_patch_extractor_"]);
+            println!("Synthetic 768x1024 grayscale ramp · seed 561 · no image downloads");
+            plugins.push(PyModule::from_code(
+                py,
+                c"import numpy as np
+import pytest
+
+@pytest.fixture
+def raccoon_face_fxt():
+    return np.arange(768 * 1024, dtype=np.int32).reshape(768, 1024) % 256
+
+@pytest.fixture
+def global_random_seed():
+    return 561",
+                c"patch_fixtures.py",
+                c"patch_fixtures",
+            )?);
+        }
+        let rc = py.import("pytest")?.call_method1("main", (args, plugins))?;
         sys.getattr("stdout")?.call_method0("flush")?;
         sys.getattr("stderr")?.call_method0("flush")?;
         let cases: Vec<String> = audit.getattr("cases")?.extract()?;
@@ -187,6 +218,12 @@ def pytest_runtest_logreport(report):
             "{passed}/{} passed · ordered case names SHA-256 {selection}",
             cases.len()
         );
+        if patches {
+            ensure!(
+                selection == "f3c6b4bd2cf9f5d40198b8e0d8dc1a63f58f334860718db5a43c7d91060b3c2b",
+                "different patch cases or collection order"
+            );
+        }
         if words {
             ensure!(
                 selection == "72c6ce1ee68a47ec2092b55c5990ba04058b8dd6b48a263500181e86475e9102",

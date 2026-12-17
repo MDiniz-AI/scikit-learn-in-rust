@@ -1,10 +1,12 @@
 use super::{Classes, X, Y, invalid, state};
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray2, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{DictVectorizer, PatchExtractor, Record, TfidfOptions, TfidfTransformer},
+    feature_extraction::{
+        DictVectorizer, PatchExtractor, PatchSelection, Record, TfidfOptions, TfidfTransformer,
+    },
     preprocessing::Norm,
 };
 
@@ -228,12 +230,27 @@ impl DictVec {
 #[pyfunction]
 pub fn extract_patches<'py>(
     py: Python<'py>,
-    image: X<'_>,
+    images: PyReadonlyArray4<'_, f64>,
     patch_size: (usize, usize),
+    sample: Option<(usize, u32)>,
+    positions: Option<PyReadonlyArray3<'_, usize>>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let image = image.as_array().to_owned();
+    let images = images.as_array().as_standard_layout().into_owned();
+    let positions = positions.map(|x| x.as_array().to_owned());
+    let selection = match (sample, positions.as_ref()) {
+        (None, None) => PatchSelection::All,
+        (Some((max, seed)), None) => PatchSelection::Count { max, seed },
+        (None, Some(indices)) => PatchSelection::Positions(indices.view()),
+        _ => {
+            return Err(invalid(
+                "expected either a sample or explicit patch positions",
+            ));
+        }
+    };
     Ok(py
-        .detach(|| PatchExtractor(patch_size.0, patch_size.1).transform(&image))
+        .detach(|| {
+            PatchExtractor(patch_size.0, patch_size.1).transform_batch(images.view(), selection)
+        })
         .map_err(invalid)?
         .into_pyarray(py))
 }

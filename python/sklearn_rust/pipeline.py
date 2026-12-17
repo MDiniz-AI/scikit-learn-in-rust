@@ -68,6 +68,7 @@ class Pipeline(_Estimator):
             # The vectorizer consumes documents even if its output is CSR.
             tags.input_tags.string = inputs[0].string
             tags.input_tags.two_d_array = inputs[0].two_d_array
+            tags.input_tags.three_d_array = inputs[0].three_d_array
             # A scaler can preserve NaNs. Only stop checking at a step that
             # actually removes them, including a nested imputation pipeline.
             for step, capabilities in zip(steps, inputs):
