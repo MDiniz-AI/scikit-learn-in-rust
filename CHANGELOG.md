@@ -19,6 +19,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   after 17 of 40 fits. Check every score, interrupt a write and compare
   the work saved with the time spent on checkpoints.
 
+### Fixed
+
+- [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
+  now retry once with a fresh Chrome profile if the browser stays alive
+  but never opens DevTools. An early exit or failed check still stops the run.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing
