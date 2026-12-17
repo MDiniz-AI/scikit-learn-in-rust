@@ -197,6 +197,30 @@ def test_wide_sparse_support_stays_sparse_on_both_sides_of_reload():
     assert_array_equal(loaded.predict(x), narrow.predict(X))
 
 
+def test_sparse_linear_coef_uses_only_active_columns_and_keeps_support_order(monkeypatch):
+    # A product with this original width would need tens of GiB of scratch
+    # space in SciPy despite there being only three occupied columns.
+    width = 2**32 + 7
+    multiply = sparse.csr_matrix.__matmul__
+
+    def bounded(left, right):
+        if sparse.issparse(right) and right.shape[1] == width:
+            raise AssertionError("unbounded sparse product")
+        return multiply(left, right)
+
+    monkeypatch.setattr(sparse.csr_matrix, "__matmul__", bounded)
+    data = [2.**54, 3., -2.**54, 1., -3., 4.]
+    x = sparse.csr_matrix((data, ([0, 0, 1, 2, 2, 2], [1, 8, 1, 1, 8, width - 1])),
+                          shape=(3, width))
+    fit = OneClassSVM(kernel="linear", nu=1.).fit(x)
+    coef = pickle.loads(pickle.dumps(fit)).coef_
+    assert sparse.isspmatrix_csr(coef) and coef.shape == (1, width)
+    assert coef.nnz == 2
+    assert coef[0, 1] == 1. and coef[0, width - 1] == 4.
+    empty = fit.fit(sparse.csr_matrix((3, width))).coef_
+    assert empty.shape == (1, width) and empty.nnz == 0
+
+
 def test_rbf_query_storage_does_not_regroup_small_squared_differences():
     tiny = 2.**-27
     x = np.array([[0., tiny, tiny, tiny]])

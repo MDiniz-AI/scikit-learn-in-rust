@@ -514,7 +514,19 @@ class OneClassSVM(_Estimator):
         if self._kernel != "linear":
             raise AttributeError("coef_ is available only for the linear kernel")
         dual: Any = self.dual_coef_
-        return dual @ self.support_vectors_
+        vectors: Any = self.support_vectors_
+        if hasattr(vectors, "tocsr") and vectors.shape[1] > max(4096, 8 * vectors.nnz):
+            # SciPy's CSR product uses scratch space per output column.
+            # For very wide rows, renumber just the occupied columns. Keep
+            # the support order so cancellation still rounds the same way.
+            columns, ids = np.unique(vectors.indices, return_inverse=True)
+            csr = type(vectors)
+            compact = csr((vectors.data, ids, vectors.indptr),
+                          shape=(vectors.shape[0], len(columns)))
+            coef = dual @ compact
+            return csr((coef.data, columns[coef.indices], coef.indptr),
+                       shape=(1, vectors.shape[1]))
+        return dual @ vectors
 
     def fit_predict(self, X: _Rows, y: object = None, *,
                     sample_weight: ArrayLike | None = None) -> NDArray[np.intp]:
