@@ -7,6 +7,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+**Rust migration:** exhaustive matches on `DistanceMetric` need a
+`SquaredEuclidean` arm. Use squared units for its radius and results.
+
 ### Added
 
 - Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
@@ -16,6 +19,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and keep zero-distance edges. Transformers saved with v0.13.0 use
   Euclidean distance until refitted. With tied distances, Rust favors
   earlier training rows and the reference may select different columns.
+- Choose `algorithm="auto"`, `"brute"` or `"kd_tree"` on `NearestNeighbors`
+  and both graph transformers. Dense `metric="sqeuclidean"` uses a scan
+  and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-square-root-change-the-winner).
+  Existing saved searches default to automatic selection.
 
 ### Fixed
 
