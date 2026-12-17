@@ -27,6 +27,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   The row-major fit still cost 16–39 µs more by paired median on macOS,
   but none of the four comparisons established a slowdown beyond the controls.
 
+### Changed
+
+- `NearestCentroid` now reuses class norms for sparse batches when the
+  squared distances can be computed exactly. [Compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md):
+  the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
+  on Linux. Small batches and values such as 1/3 still use the direct scan.
+
 ## 0.8.0 — 2026-12-17
 
 If you work with sparse measurements, try
