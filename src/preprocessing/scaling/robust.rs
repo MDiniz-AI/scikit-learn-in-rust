@@ -123,7 +123,7 @@ impl RobustOptions {
         self.columns(rows, width, |j| columns.row(j).map(|(_, v)| v), round)
     }
 
-    fn columns<I: Iterator<Item = f64>>(
+    fn columns<I: ExactSizeIterator<Item = f64>>(
         &self,
         rows: usize,
         width: usize,
@@ -134,24 +134,18 @@ impl RobustOptions {
         let (lo, hi) = self.quantile_range;
         let mut center = Vector::zeros(width);
         let mut scale = Vector::ones(width);
-        let mut values = Vec::new();
         if self.with_centering || self.with_scaling {
+            // Allocate once for dense columns. In CSC start with the first
+            // stored column and grow only if more readings arrive later.
+            let mut values = Vec::with_capacity(column(0).len());
             for j in 0..width {
-                values.clear();
-                // Size the reusable buffer from the entries we will visit.
-                // A dense column just above a power of two need not double
-                // it, and a tall CSC column may have only two stored values.
                 let readings = column(j);
-                values.reserve(readings.size_hint().0);
-                let mut count = rows;
-                for v in readings {
-                    if v.is_nan() {
-                        count -= 1;
-                    } else {
-                        values.push(v);
-                    }
-                }
-                let mut sample = Sample::new(&mut values, count);
+                // A stored NaN is missing, never an implicit zero.
+                let zeros = rows - readings.len();
+                values.clear();
+                values.extend(readings.filter(|v| !v.is_nan()));
+                let count = values.len() + zeros;
+                let mut sample = Sample::new(&mut values, zeros);
                 if self.with_centering {
                     center[j] = sample.median();
                 }
@@ -183,8 +177,7 @@ struct Sample<'a> {
 }
 
 impl<'a> Sample<'a> {
-    fn new(values: &'a mut [f64], count: usize) -> Self {
-        let zeros = count - values.len();
+    fn new(values: &'a mut [f64], zeros: usize) -> Self {
         let negative = if zeros == 0 {
             0
         } else {

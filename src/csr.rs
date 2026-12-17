@@ -173,7 +173,7 @@ impl<const ALLOW_NAN: bool> CsrMatrix<ALLOW_NAN> {
         }
     }
 
-    pub fn row(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+    pub fn row(&self, i: usize) -> impl ExactSizeIterator<Item = (usize, f64)> + '_ {
         let range = self.offsets[i]..self.offsets[i + 1];
         self.indices[range.clone()]
             .iter()
