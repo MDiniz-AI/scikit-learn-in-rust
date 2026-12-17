@@ -48,6 +48,13 @@ remainder="passthrough")` maps `["age", "height"]` to `["keep__height",
 in **transformer, feature** order.
 [Follow the labels through a sparse union](../tests/test_composed_names.py).
 
+**Can I get the original inputs back?** Inspect `lineage_` in Python or
+`lineage()` in Rust for the fitted output slices. [Try two cities with
+identical indicators](research/lineage.md#which-city-was-it). Request partial
+recovery explicitly to see which values were lost. For changes to **rows**,
+use Rust [`Rows::fit_resample`](research/lineage.md#what-if-a-step-changes-rows)
+after splitting so validation keeps its original IDs, groups and weights.
+
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
 subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
 learns **102.5**, but a Python `FrozenEstimator` must keep subtracting
