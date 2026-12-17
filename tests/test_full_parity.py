@@ -395,7 +395,6 @@ def test_svm_unbounded_hang_guards():
     sr.SVC(kernel="sigmoid", max_iter=500).fit(Xc, yc)
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 @pytest.mark.parametrize("limit", [-1, 0, 1, 23, 60, 1000])
 @pytest.mark.parametrize("ulps", [None, -1, 2])
 def test_one_class_sigmoid_iteration_budget(limit, ulps):
@@ -430,7 +429,6 @@ def test_one_class_sigmoid_iteration_budget(limit, ulps):
     assert_array_equal(fit.predict(q), ref.predict(q))
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_one_class_sigmoid_refits_and_explicit_gamma():
     x = datasets.load_iris().data
     q = x[::7] + .125
@@ -446,5 +444,7 @@ def test_one_class_sigmoid_refits_and_explicit_gamma():
             fit.set_params(max_iter=-1, tol=.001, gamma=.02).set_params(**args).fit(x)
         assert_array_equal(fit.score_samples(q), saved)
     fit.set_params(kernel="rbf", gamma="scale", max_iter=1000).fit(x)
-    assert not hasattr(fit, "n_iter_") and not hasattr(fit, "fit_status_")
+    ref = sk_svm.OneClassSVM(kernel="rbf", gamma="scale", max_iter=1000).fit(x)
+    assert (fit.n_iter_, fit.fit_status_) == (ref.n_iter_, ref.fit_status_)
+    assert_allclose(fit.decision_function(q), ref.decision_function(q), atol=1e-10, rtol=0)
     assert_allclose(fit.score_samples(q) - fit.offset_, fit.decision_function(q))
