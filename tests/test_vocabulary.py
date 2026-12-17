@@ -173,6 +173,50 @@ def test_dense_unsmoothed_normalization_does_not_hide_a_later_input_error():
     assert_array_equal(model.transform(["blue"]), [[1., 0.]])
 
 
+def test_dense_content_decodes_mixed_rows_in_order_and_stops_at_the_first_error():
+    seen = []
+
+    class Data(bytes):
+        def decode(self, encoding, errors):
+            seen.append(self)
+            return super().decode(encoding, errors)
+
+    model = rust.CountVectorizer(encoding="latin-1", vocabulary=["blue", "café"])
+    rows = ["blue"] * 255 + [Data(b"caf\xe9"), "café blue", b"BLUE"]
+    assert_array_equal(model.transform(rows)[-3:], [[0, 1], [1, 1], [1, 0]])
+    with pytest.raises(ValueError, match="np.nan"):
+        model.transform([*rows, np.nan, Data(b"never")])
+    assert seen == [b"caf\xe9", b"caf\xe9"]
+
+
+def test_dense_content_honors_custom_decoders_preprocessing_and_file_input(tmp_path):
+    class Override(rust.CountVectorizer):
+        def decode(self, doc):
+            return "blue " + super().decode(doc)
+
+    class Analyze(rust.CountVectorizer):
+        def build_analyzer(self):
+            return lambda doc: ["blue", doc]
+
+    words = ["blue", "red"]
+    for model in [Override(vocabulary=words), Analyze(vocabulary=words),
+                  rust.CountVectorizer(vocabulary=words, preprocessor=lambda s: "blue " + s)]:
+        assert_array_equal(model.transform(("red", "blue")), [[1, 1], [2, 0]])
+    path = tmp_path / "red.txt"
+    path.write_text("blue blue", encoding="utf-8")
+    model = rust.CountVectorizer(vocabulary=words, input="filename")
+    assert_array_equal(model.transform([str(path)]), [[2, 0]])
+
+    class Switch(bytes):
+        def decode(self, encoding, errors):
+            model.set_params(input="filename")
+            return super().decode(encoding, errors)
+
+    model.set_params(input="content")
+    rows = [""] * 255 + [Switch(b"red"), str(path)]
+    assert_array_equal(model.transform(rows)[-2:], [[0, 1], [2, 0]])
+
+
 @pytest.mark.parametrize("compressed", [True, False])
 def test_declared_positions_before_fit_zero_rows_and_sparse_inverse(restore, compressed):
     names = {"ash": 2, "zinc": 0, "missing": 1}

@@ -3,6 +3,7 @@ import warnings
 from collections.abc import Mapping
 from functools import partial
 from numbers import Integral, Real
+from types import MethodType
 
 import numpy as np
 
@@ -147,11 +148,21 @@ class _Text(_DocumentAnalysis, _Transformer):
             dtype = np.dtype(np.float64)
         return dtype
 
-    def _stream(self, documents):
-        prepared, analyze = self._document_stream(documents)
+    def _stream(self, documents, *, direct=False):
+        if direct and type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
+            prepare, analyze = self._analysis()
+            # Only the default content decoder is an identity on plain str.
+            # Rust can borrow these rows and call back for any other object.
+            if (isinstance(analyze, _native.TextWindows) and self.input == "content"
+                    and isinstance(prepare, MethodType) and prepare.__self__ is self
+                    and prepare.__func__ is _DocumentAnalysis.decode):
+                return documents, analyze, prepare
+            prepared = map(prepare, documents)
+        else:
+            prepared, analyze = self._document_stream(documents)
         if isinstance(analyze, _native.TextWindows):
-            return prepared, analyze
-        return map(analyze, prepared), None
+            return prepared, analyze, None
+        return map(analyze, prepared), None, None
 
     def _publish(self, model, fixed, idf=None):
         vocabulary = {term: i for i, term in enumerate(model.terms())}
@@ -226,7 +237,8 @@ class _Text(_DocumentAnalysis, _Transformer):
         if (not self.sparse_output and dtype in (np.int64, np.float64)
                 and type(raw_documents) in (list, tuple)):
             dense = len(raw_documents), dtype == np.int64
-        encoded = model.transform(self._stream(raw_documents), bool(self.binary),
+        stream = self._stream(raw_documents, direct=dense is not None)
+        encoded = model.transform(stream, bool(self.binary),
                                   bool(single or self.sparse_output), single, dense)
         if single:
             return _single_output(encoded, model.weighting(), getattr(self, "idf_", None),

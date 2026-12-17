@@ -85,7 +85,11 @@ impl<'de> Deserialize<'de> for Vocabulary {
     }
 }
 
-type Documents<'py> = (Bound<'py, PyAny>, Option<Bound<'py, TextWindows>>);
+type Documents<'py> = (
+    Bound<'py, PyAny>,
+    Option<Bound<'py, TextWindows>>,
+    Option<Bound<'py, PyAny>>,
+);
 
 // Built-in windows borrow a decoded string. For a callback, finish its
 // token iterator before the outer iterator can refill the document.
@@ -311,7 +315,7 @@ impl Vocabulary {
         let ranking = ranking.filter(|_| terms.is_none());
         let retain = sparse.is_some() || ranking.as_ref().is_some_and(|r| r.1);
         let counter = VocabularyBuilder::new(terms, binary, retain).map_err(invalid)?;
-        let (docs, windows) = input;
+        let (docs, windows, _) = input;
         let counter = documents(
             docs.try_iter()?,
             windows.as_ref().map(Bound::get),
@@ -393,8 +397,21 @@ impl Vocabulary {
         raw: bool,
         dense: Option<(usize, bool)>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let (docs, windows) = input;
-        let mut iter = docs.try_iter()?;
+        let (docs, windows, decode) = input;
+        // The default content decoder returns plain strings unchanged.
+        // Once a row can run Python (e.g. a bytes subclass), honor any
+        // changes it makes to the input mode, even across block boundaries.
+        let mut plain = true;
+        let mut iter = docs.try_iter()?.map(|doc| {
+            let doc = doc?;
+            if let Some(decode) = &decode {
+                plain = plain && doc.is_exact_instance_of::<PyString>();
+                if !plain {
+                    return decode.call1((doc,));
+                }
+            }
+            Ok(doc)
+        });
         let mut read = |limit| {
             documents(
                 iter.by_ref().take(limit),
