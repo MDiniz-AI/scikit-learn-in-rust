@@ -369,6 +369,8 @@ fn research() -> Result<()> {
         Some("check-permutation") => ("benchmarks/check_permutation_groups.py", true),
         Some("masked-nmf") => ("benchmarks/studies/masked_nmf.py", false),
         Some("check-masked-nmf") => ("benchmarks/studies/check_masked_nmf.py", true),
+        Some("rotations") => ("benchmarks/studies/rotations.py", false),
+        Some("check-rotations") => ("benchmarks/studies/check_rotations.py", false),
         _ => anyhow::bail!("unknown reference calculation"),
     };
     let run = |py: Python<'_>, args: std::iter::Skip<env::Args>| -> Result<()> {
@@ -377,10 +379,16 @@ fn research() -> Result<()> {
             sys.getattr("path")?
                 .call_method1("insert", (0, "benchmarks/studies"))?;
         }
+        let runpy = py.import("runpy")?;
+        if script == "benchmarks/studies/check_rotations.py" {
+            // Check the figure against the same fixtures before growing the forests.
+            let diagram = "benchmarks/studies/rotation_cloud.py";
+            sys.setattr("argv", vec![diagram])?;
+            runpy.call_method1("run_path", (diagram, py.None(), "__main__"))?;
+        }
         let argv: Vec<_> = std::iter::once(script.to_owned()).chain(args).collect();
         sys.setattr("argv", argv)?;
-        py.import("runpy")?
-            .call_method1("run_path", (script, py.None(), "__main__"))?;
+        runpy.call_method1("run_path", (script, py.None(), "__main__"))?;
         sys.getattr("stdout")?.call_method0("flush")?;
         Ok(())
     };

@@ -200,8 +200,9 @@ Use `cargo xtask forest-replay 1081` to
 and see which tree changed that prediction.
 
 **What if only the axes turn?** [Rotate the same 800 points](docs/research/rotations.md)
-and count false alarms. Compare axis and oblique cuts on classification
-and isolation with identical training samples, then replay the paths.
+and count false alarms. `cargo xtask rotations` checks the diagram and
+replays the paths of axis and oblique trees on identical samples. Compare
+the score gains and throughput for each group of eight seeds.
 
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.
@@ -697,6 +698,13 @@ cargo run --release --locked -p sklearn-bench --example validation_plans -- --sa
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --output target/cv-dense.json
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --sparse --output target/cv-sparse.json
 ```
+
+### What survives a search interruption?
+
+[Stop after 17 of 40 fits](docs/research/resume.md), then compare a
+fresh search with one that reads the saved scores and generator state.
+Check the same fold sequence after a lost write and measure what it
+costs to replace each checkpoint.
 
 ### What does an integer CV search keep in memory?
 

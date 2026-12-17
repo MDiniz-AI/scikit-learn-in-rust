@@ -41,6 +41,7 @@ Usage: cargo xtask <command>
   movie-ranking [OPTIONS]           Rank future likes against the full cached MovieLens catalogue
   permutation [OPTIONS]             Measure or check grouped shuffles on cached Adult data
   masked-nmf [OPTIONS]              Check or rerun the missing-rating study on cached MovieLens
+  rotations [OPTIONS]               Replay axis and oblique tree cuts before and after a rotation
   notebook-check [BOOK]             Independently replay one or all staged notebook tables
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
@@ -212,7 +213,7 @@ fn main() -> Result<()> {
         ]
         | [
             "dataset" | "streams" | "movie-ranking" | "permutation" | "notebook-check"
-            | "masked-nmf",
+            | "masked-nmf" | "rotations",
             ..,
         ]
         | ["reference"]
