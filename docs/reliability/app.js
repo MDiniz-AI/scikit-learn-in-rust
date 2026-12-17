@@ -290,6 +290,67 @@ function inspectReadings(model, item, fixture, outputs, pin) {
   return panel;
 }
 
+function inspectSlopes(model, item, fixture, outputs, pin, report) {
+  checkSettings(pin, ["layout", "alpha"], "Ridge layout or penalty");
+  const panel = text("div", "", "votes ridge-slopes");
+  const controls = text("div", "", "vote-controls");
+  const layout = document.createElement("select"), alpha = document.createElement("select");
+  for (const mode of fixture.layouts) layout.add(new Option(mode, mode));
+  for (const value of fixture.options.alphas) alpha.add(new Option(value, value));
+  layout.value = pin ? pin.get("layout") : "CSR";
+  alpha.value = pin ? pin.get("alpha") : "1";
+  if (!layout.value || !alpha.value) throw Error("The requested Ridge layout or penalty is unavailable.");
+  for (const [title, input] of [["Input", layout], ["Inspect α", alpha]]) {
+    const field = text("label", title);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", ""), result = text("div", ""), raw = document.createElement("details");
+  status.setAttribute("role", "status");
+  raw.append(text("summary", "Both layouts, scores and refits at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const tied = fixture.weights[4] === 1;
+  const other = report.records.find(r => r.models.includes(model) && r.operation === item.operation &&
+    r.case === (tied ? "ordinary" : "difficult"));
+  const before = "fc56490e75005066e199e13e0a3a52142ad15312";
+  const after = "f128103954fcf58061c718e7f035d56b39796881";
+  const share = text("a", "Link to this layout and penalty");
+  const weight = text("a", `Try weight ${tied ? 2 : 1} on row five`);
+  const revision = text("a", item.revision === before ? "Same input after the fix" : "Same input before the fix");
+  const rows = new Map(outputs.map(row => [row[0], row.slice(1)]));
+  function draw() {
+    const row = key => [key, ...rows.get(`${layout.value} · ${key}`)];
+    const line = key => row(`α ${alpha.value} · ${key}`);
+    const label = line("Label at 1"), winner = row("Selected α");
+    status.textContent = `${layout.value}, α ${alpha.value} at +1: Rust ${label[1]}, Python ${label[2]}. ` +
+      `Selected α: Rust ${winner[1]}, Python ${winner[2]}.`;
+    result.replaceChildren(outputTable([
+      line("Slope 3"), line("Slope 41"), label, line("Label at -1"),
+      ...fixture.options.alphas.map(a => row(`α ${a} · Accuracy`)), winner,
+      row("Refit · Label at 1"), row("Refit · Label at -1")
+    ], item.tolerance, String));
+    const href = (revision, fixture) => `?${new URLSearchParams({model, revision, fixture,
+      layout:layout.value, alpha:alpha.value})}`;
+    share.href = href(item.revision, item.fixture_sha256);
+    if (other) weight.href = href(item.revision, other.fixture_sha256);
+    revision.href = href(item.revision === before ? after : before, item.fixture_sha256);
+  }
+  layout.onchange = alpha.onchange = draw;
+  draw();
+  panel.append(text("strong", "Same final labels, same penalty?"),
+    text("p", `Row five has weight ${fixture.weights[4]}. The first five rows give slopes ` +
+      (tied ? "[1, 1, −3] / (7 + α)" : "[3, −1, −5] / (11 + α)") +
+      " for classes 3, 41 and 97. Who wins at +1? Equal margins favor the smaller label."),
+    controls, status, result,
+    text("p", "The five-row RidgeClassifier fits explain the two validation scores. " +
+      "RidgeClassifierCV keeps the first best penalty and refits on all seven rows. " +
+      "Inspecting a penalty leaves that choice in place."), raw, share);
+  if (other) panel.append(" · ", weight);
+  if ([before, after].includes(item.revision)) panel.append(" · ", revision);
+  panel.append(" · ", link("benchmarks/ridge_slopes.py", "Check the fractions", item.revision));
+  return panel;
+}
+
 function inspectSearch(model, item, fixture, outputs, pin) {
   const sparse = !!fixture.storage;
   const key = sparse ? "storage" : "route";
@@ -684,7 +745,8 @@ async function inspectOperation(panel, model, item) {
   const margins = record.models.at(-1) === "svm.LinearSVC" && fixture.tolerances;
   const search = item.case !== "invalid" && model === `model_selection.${fixture.search}` &&
     (fixture.storage || fixture.routes);
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !item.forest_replay)
+  const slopes = item.case !== "invalid" && model === "linear_model.RidgeClassifierCV" && fixture.layouts;
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !slopes && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -713,6 +775,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : slopes ? inspectSlopes(model, item, fixture, outputs, pin, report)
     : search ? inspectSearch(model, item, fixture, outputs, pin)
     : margins ? inspectMargins(model, item, fixture, outputs, pin)
     : restart ? inspectRestart(model, item, fixture, outputs, pin)

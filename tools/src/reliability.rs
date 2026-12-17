@@ -768,6 +768,9 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "RidgeClassifierCV",
+            "GridSearchCV",
+            "RandomizedSearchCV",
             "LinearSVC",
             "LinearSVR",
             "MLPClassifier",
@@ -796,6 +799,9 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-f128103.json",
+                "docs/reliability/runs/operations-fc56490.json",
+                "docs/reliability/runs/operations-a8136a9.json",
                 "docs/reliability/runs/operations-4b44bc8.json",
                 "docs/reliability/runs/operations-e246193.json",
                 "docs/reliability/runs/operations-5d5d67c.json",
@@ -811,14 +817,19 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let svm = report.ends_with("operations-4b44bc8.json");
+                let slopes = report.ends_with("operations-f128103.json")
+                    || report.ends_with("operations-fc56490.json");
+                let search = slopes || report.ends_with("operations-a8136a9.json");
+                let svm = search || report.ends_with("operations-4b44bc8.json");
                 let mlp = svm
                     || report.ends_with("operations-e246193.json")
                     || report.ends_with("operations-5d5d67c.json");
                 let bayes = mlp || report.ends_with("operations-07f7910.json");
                 let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (matches!(name, "LinearSVC" | "LinearSVR") && !svm)
+                if (name == "RidgeClassifierCV" && !slopes)
+                    || (name.ends_with("SearchCV") && !search)
+                    || (matches!(name, "LinearSVC" | "LinearSVR") && !svm)
                     || (name.starts_with("MLP") && !mlp)
                     || (name.ends_with("NB") && !bayes)
                     || (name == "MissingIndicator" && !sparse)

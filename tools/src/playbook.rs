@@ -625,8 +625,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(document.documentElement.scrollWidth>innerWidth) throw Error('row check overflow');
             }
             filter('search','RidgeClassifier'); filter('scope','directly compared');
-            if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
-                'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))
+            const standalone=cards.querySelector('[data-model="linear_model.RidgeClassifier"]')?.closest('article');
+            if(cards.children.length !== 2 || !['Pipeline','Direct · difficult','Fixture SHA-256',
+                'decision_function','scikit-learn 1.10.0'].every(s=>standalone?.textContent.includes(s)))
                 throw Error('missing standalone or composition evidence');
             for(const detail of cards.querySelectorAll('details')) detail.open=true;
             await frame();
@@ -694,10 +695,12 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
             const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
             const searches=rev=>svm(rev) && !rev.startsWith('4b44bc8');
-            const direct=rev=>searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const slopes=rev=>searches(rev) && !rev.startsWith('a8136a9');
+            const direct=rev=>slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103']
+                .every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==23 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==24 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -727,7 +730,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                         models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
                      ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
                       ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
-                      ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
+                       ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
+                    models.has('linear_model.RidgeClassifierCV')!==slopes(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -742,8 +746,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                    cards.textContent.includes('LinearSVC')!==svm(rev) || cards.textContent.includes('LinearSVR'))
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                const gap=rev.startsWith('5d5d67c');
-                if(cards.children.length!==(searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                const gap=rev.startsWith('5d5d67c'), splitTie=rev.startsWith('fc56490');
+                if(cards.children.length!==(splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('RidgeClassifierCV')!==splitTie ||
                    ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
                    ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
                    cards.textContent.includes('MLPRegressor')!==gap ||
@@ -828,7 +833,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         el('revision').value='';
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
         const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
-            node=>node.querySelector('summary').textContent.includes('difficult'));
+            node=>node.dataset.model==='linear_model.RidgeClassifier' &&
+                node.querySelector('summary').textContent.includes('difficult'));
         if (new Set(rows.map(n=>n.dataset.revision)).size !== el('revision').options.length-1)
             throw Error('lost the earlier comparison');
         return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
@@ -963,11 +969,88 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_restarts(browser)?;
     check_margins(browser)?;
     check_searches(browser)?;
+    check_ridge_slopes(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin and 8 search settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search and 16 Ridge CV settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_ridge_slopes(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('slope-example').href")?;
+    let link = link.as_str().context("missing Ridge fold example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(
+            browser,
+            link,
+            "CSR, α 1 at +1: Rust 41, Python 3. Selected α: Rust 2, Python 1.",
+        )?;
+        let links = browser.eval(r#"
+            el('revision').value='';
+            el('revision').dispatchEvent(new Event('input'));
+            const cards=[...el('cards').querySelectorAll('details[data-fixture]')].filter(
+                d=>/^(fc56490|f128103)/.test(d.dataset.revision));
+            for(const card of cards) card.open=true;
+            const panels=()=>cards.flatMap(d=>[...d.querySelectorAll('.ridge-slopes')]);
+            const end=performance.now()+5000;
+            while(panels().length<4 && performance.now()<end) await frame();
+            if(cards.length!==6 || panels().length!==4) throw Error('missing Ridge fixtures');
+            const links=new Map(), related=[];
+            for(const panel of panels()) {
+                const card=panel.closest('details[data-fixture]');
+                const {model,revision,fixture}=card.dataset;
+                const older=revision.startsWith('fc56490'), tied=fixture.startsWith('61e1f0a');
+                const [layout,alpha]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                raw.open=true;
+                if(!layout.labels.length || !alpha.labels.length || raw.querySelectorAll('tbody tr').length!==38 ||
+                   raw.querySelectorAll('tr.outside').length!==(older && tied ? 11 : 0))
+                    throw Error('missing Ridge scores or changed labels');
+                for(const mode of ['dense','CSR']) for(const penalty of ['1','2']) {
+                    layout.value=mode; alpha.value=penalty;
+                    alpha.dispatchEvent(new Event('change'));
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const [share,weight,version]=[...panel.querySelectorAll('a')].map(a=>a.href);
+                    const lost=older && tied && (mode==='dense' || penalty==='1');
+                    const winner=older && tied && mode==='CSR' ? 2 : 1;
+                    const expected=`${mode}, α ${penalty} at +1: Rust ${lost?41:3}, Python 3. Selected α: Rust ${winner}, Python 1.`;
+                    const column=i=>rows.map(r=>+r.cells[i].textContent);
+                    const rust=column(1), python=column(2);
+                    const accuracies=older && tied ? [.5, mode==='dense' ? .5 : 1] : [1,1];
+                    if(rows.length!==9 || (rust[1]>rust[0])!==lost || (python[1]===python[0])!==tied ||
+                       rust.slice(2).join()!==[lost?41:3,97,...accuracies,winner,3,97].join() ||
+                       python.slice(2).join()!=='3,97,1,1,1,3,97' || panel.querySelector('[role=status]').textContent!==expected ||
+                       document.documentElement.scrollWidth>innerWidth) throw Error(`wrong Ridge trace: ${expected}`);
+                    const url=(rev,hash)=>new URL('?'+new URLSearchParams({model,revision:rev,fixture:hash,layout:mode,alpha:penalty}),location).href;
+                    const other=key=>cards.find(c=>c.dataset[key]!==card.dataset[key] &&
+                        c.querySelector('.ridge-slopes')).dataset[key];
+                    if(share!==url(revision,fixture) || weight!==url(revision,other('fixture')) ||
+                       version!==url(other('revision'),fixture)) throw Error('Ridge link changed two settings');
+                    links.set(share,expected);
+                    related.push(weight,version);
+                }
+            }
+            if(links.size!==16 || related.some(url=>!links.has(url))) throw Error('incomplete Ridge replay links');
+            return [...links];
+        "#)?;
+        for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("layout=CSR", "layout=COO"),
+            link.replace("&alpha=1", ""),
+            format!("{link}&alpha=2"),
+            format!("{link}&weight=2"),
+        ] {
+            check_operation_link(
+                browser,
+                &bad,
+                "requested Ridge layout or penalty is unavailable",
+            )?;
+        }
+    }
     Ok(())
 }
 
