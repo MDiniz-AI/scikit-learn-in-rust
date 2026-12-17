@@ -38,6 +38,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
+  With one feature and no intercept, `RidgeClassifier` and
+  `RidgeClassifierCV` use a shared denominator when the weighted sums
+  are exact. Rounding a tie differently on dense and sparse rows could
+  change a prediction or the selected penalty.
 - [Retry a rejected Python Ridge CV fit with the same generator](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-you-retry-a-one-shot-split).
   `RidgeCV` and `RidgeClassifierCV` now check inputs before taking the
   first fold. `RidgeCV` also accepts scalar sample weights, reports
