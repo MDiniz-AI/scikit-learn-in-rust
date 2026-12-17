@@ -416,3 +416,35 @@ predictions and all **216** feed × day × horizon cells against the Rust
 calendar. One repeated source tick is ignored at a join. Three days of
 failed bike polls extend just that feed to 21 evaluation days, of which
 18 count. This checks the protocol, not whether any feed is predictable.
+
+### Can one missed poll change the decision without changing a forecast?
+
+Yes. With the [same environment](#reproduce-offline) and `sklearn-bench`
+from the previous step, run the [weather control](../../benchmarks/test_replication_coverage.py):
+
+```sh
+python benchmarks/test_replication_coverage.py
+```
+
+Each of 29 artificial days starts with 17 readings alternating between
+15.3 and 15.6 °C, six minutes apart. Each file holds at most three
+readings, so a recorder starting fresh in each file never learns. The
+continuous replay answers 14 questions per day at three ticks and 12 at
+five. Both horizons are odd: repeating the last reading misses by 0.3 °C,
+while yesterday's reading at the target time is exact during evaluation.
+
+Now remove **one failed request** at 19:09 UTC on January 2. A failure
+counts as an attempt; a missed slot does not. Neither supplies a reading.
+
+| January 2 attempts | Complete evaluation days | Evaluation window | Result against repeat-last |
+| --- | ---: | --- | --- |
+| 384 / 480 (80%) | 12 | 14 days | Both horizons pass |
+| 383 / 480 | 11 | 21 days requested | No intervals yet |
+
+Both runs produce identical answer logs: 26 warm-up and 728 scored answers
+across all periods. In the first run the largest upper bounds across the
+three block lengths are −0.18277 and −0.16281 °C, both below −0.02 °C.
+In the second, January 14 moves from follow-up into the extended evaluation
+window. Its own 383 attempts fall short. Even a favorable mean cannot
+replace the missing coverage. These are synthetic checks of the decision
+rule, not evidence of a forecasting gain on real weather.
