@@ -14,9 +14,50 @@ import ridge_slopes
 import search_weights
 import sparse_readings
 import empty_documents
+import support_columns
 
 
 class OperationControls(unittest.TestCase):
+    def test_moving_the_zero_changes_the_lookup_but_not_the_dual(self):
+        from sklearn import svm
+
+        ordinary, difficult, *_ = support_columns.cases()
+        self.assertEqual(support_columns.exact([3, 1, 2, 0], [1] * 4, .5),
+                         ([1, 3], [1, 1], Fraction(3, 2)))
+        keys, values = support_columns.responses(API(), ordinary[2])
+        self.assertEqual(dict(zip(keys, values, strict=True))["CSR · Label at 1.5"], -1)
+        keys, values = support_columns.responses(API(), difficult[2])
+        outputs = dict(zip(keys, values, strict=True))
+        for position in ("first", "last"):
+            self.assertEqual([outputs[f"{position} · {name}"] for name in ("Dual 1", "Dual 2", "Offset")],
+                             [.5, 1., 5.])
+        self.assertEqual(outputs["first · Decision at 2"], 1.)
+        self.assertEqual(outputs["last · Decision at 2"], 0.)
+        # A reference implementation in place of the port must fail the
+        # original-ID check, even with correct coefficients and offset.
+        with self.assertRaises(AssertionError):
+            support_columns.responses(API(svm), difficult[2])
+
+    def test_grid_order_only_breaks_the_precomputed_tie_with_the_zero_first(self):
+        *_, features, gram = support_columns.cases()
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for _, _, data, _, _ in (features, gram):
+            for first, second in ((.75, .5), (.5, .75)):
+                keys, values = support_columns.responses(API(), dict(data, nu=[first, second, .125]))
+                outputs = dict(zip(keys, values, strict=True))
+                for pos in ("first", "last"):
+                    tied = pos == "first" and data["kernel"] == "precomputed"
+                    prefix = f"{pos} · "
+                    self.assertEqual(outputs[prefix + "Selected ν"], first if tied else .5)
+                    self.assertEqual(outputs[prefix + "Best score"], .5 if tied else 1.)
+
+    def test_missing_column_must_be_rejected_by_the_reloaded_predictor(self):
+        _, _, (name, _, data, _, _), *_ = support_columns.cases()
+        self.assertIn("expecting 4 features", rejection(API(), name, data))
+        self.assertIsNone(rejection(API(), name, dict(data, query=[[0, 8, 2, 4]])))
+        with self.assertRaisesRegex(ValueError, "square"):
+            rejection(API(), name, dict(data, x=data["x"][:-1], weights=data["weights"][:-1]))
+
     def test_refitted_labels_hide_a_different_penalty(self):
         (_, ordinary), (_, tied), _ = ridge_slopes.cases()
         (train, test), = tied["options"]["cv"]
