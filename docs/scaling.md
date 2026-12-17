@@ -152,7 +152,9 @@ skips division entirely.
 
 The [reference comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.RobustScaler)
 uses separate forward and inverse probes. The [native benchmark](../BENCHMARKS.md#does-a-median-need-a-full-sort)
-also tests what happens when the readings are already in order.
+also tests what happens when the readings are already in order. For
+packed rows, [why does the inverse round twice](../BENCHMARKS.md#can-one-pass-keep-two-roundings)
+even though the two operations share one loop?
 
 ```sh
 cargo test --locked --features serde --test robust_scaling

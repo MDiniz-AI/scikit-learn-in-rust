@@ -402,8 +402,8 @@ schedule, `0.9742 [0.9654, 0.9782]`.
 can still mean a larger peak. For repeated ticks on the first M1
 schedule, the forward pass started at 13.992 → 15.320 MiB. Its extra
 RSS fell from 0.547 to 0.031 MiB, but the peak rose from 14.602 to
-15.352 MiB. [Follow-up #516](https://github.com/dmoliveira/scikit-learn-in-rust/issues/516)
-tests the fit buffer and query passes.
+15.352 MiB. The [follow-up](#can-one-pass-keep-two-roundings) tests
+the fit buffer and query passes separately.
 
 ```sh
 cargo xtask profile-robust --check
@@ -411,12 +411,62 @@ cargo xtask reference preprocessing_reference
 cargo xtask profile-robust target/robust
 ```
 
-The first command replays all nine recordings offline. The last needs the two
+The first command replays this study and its follow-up offline. The last needs the two
 commits, cached crates and a new output directory. It isolates both builds,
 checks the worker hashes and launches **132 fresh processes**, one Rayon
 thread each, with seven timed calls per phase after a memory pass.
 `cargo xtask profile-summary target/robust/robust-167.json`
 checks one recording and shows the order splits and all three RSS measures.
+
+### Can one pass keep two roundings?
+
+Fit `RobustScaler` on −6, −3 and 0. Its median is −3 and its divisor
+is 3. A new 4 scores `7 / 3`. Computing `7 × (1 / 3)` instead rounds
+one step lower. Going back from a score of `1 + ε`, where `ε = 2⁻⁵²`,
+gives `(1 + ε) × 3 − 3`. Rounding the product first gives `4ε`; a
+fused multiply-add gives `3ε`. The [layout test](tests/robust_scaling.rs)
+checks both examples, missing readings and signed zeros.
+
+The new loop reads a packed row once and writes the result of the
+**two separate operations**. Single columns, strided views and queries
+with one operation disabled keep their original paths. Compare the two
+passes (`e2f907ec`) with one (`fca8e4d8`) on the same 4,097 × 17 query
+batches as [the fit study](#does-a-median-need-a-full-sort).
+
+| M5 Pro · operation | Training | [Seed 167](docs/profiles/robust-packed-m5-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-packed-m5-731.json) · ratio [range] | Wins |
+|---|---|---:|---:|---:|
+| Forward | Shuffled | 1.3080 [1.2940, 1.3213] | 1.2883 [1.2867, 1.2962] | 20/22 |
+| Forward | Repeated ticks and NaNs | 1.3025 [1.2826, 1.3142] | 1.2994 [1.2948, 1.3061] | 22/22 |
+| Forward | Ordered | 1.3070 [1.3056, 1.3092] | 1.3077 [1.3020, 1.3087] | 21/22 |
+| Inverse | Shuffled | 1.3250 [1.3146, 1.3494] | 1.3136 [1.2983, 1.3258] | 21/22 |
+| Inverse | Repeated ticks and NaNs | 1.3146 [1.2375, 1.3351] | 1.3005 [1.2786, 1.3262] | 22/22 |
+| Inverse | Ordered | 1.3040 [1.2924, 1.3143] | 1.3115 [1.3062, 1.3323] | 22/22 |
+
+The local median paired saving was 5.7–6.3 µs per batch. Query extra
+RSS stayed within 8 KiB of the original. Fit is a control: its source
+is identical, but shuffled fits cost an extra 0.1227 ms on the first
+schedule, `0.9709 [0.9419, 0.9890]`. The second range crosses 1.
+One fit can cost more than the time saved on several queries.
+
+**Why keep the growing fit buffer?** A column of 65,538 values just
+exceeds a power of two. Can we avoid a final allocation by reserving
+space only for stored entries? Two M5 experiments compared that idea
+with `e2f907ec`. Each saved memory but lost 58 of 66 fits, including
+every ordered pair. We kept the original fit.
+
+| Rejected change | Extra fit RSS saved | Ordered ratio · 167 | Ordered ratio · 731 |
+|---|---:|---:|---:|
+| Reserve per column (`20d85cd5`) | 48–64 KiB | [0.8249](docs/profiles/robust-reserve-m5-167.json) | [0.8062](docs/profiles/robust-reserve-m5-731.json) |
+| Size from the first column, then filter (`fde30bdd`) | 80 KiB | [0.8407](docs/profiles/robust-first-m5-167.json) | [0.8824](docs/profiles/robust-first-m5-731.json) |
+
+```sh
+cargo xtask profile-robust --check
+cargo xtask profile-robust --packed target/robust-packed
+```
+
+Use a new directory for a fresh comparison. Each schedule reuses the
+same two frozen workers. The checker verifies the original input,
+answer and launch fingerprints before calculating ratios.
 
 ### Does clipping save a pass?
 
