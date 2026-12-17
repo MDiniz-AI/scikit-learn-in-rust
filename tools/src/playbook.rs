@@ -1491,12 +1491,22 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         // Track only real requests, outside the two simulated failures below.
         // A rejected fetch has no HTTP status and often omits the path.
         const fetchPage = window.fetch;
+        const reads = new Map(), retries = new Map();
         const original = async (path,...args) => {
+            const count = reads.get(path) ?? 0;
+            if(count) {
+                const failure = requests.get(path);
+                if(count !== 1 || !/^HTTP 50[234]$/.test(failure) || args[0]?.cache !== 'reload')
+                    throw Error(`unexpected repeat of ${path} after ${failure ?? 'success'}`);
+                retries.set(path, failure);
+            }
+            reads.set(path, count+1);
             requests.set(path, 'pending');
             try {
                 const response = await fetchPage(path,...args);
                 if(response.ok) requests.delete(path);
-                else requests.set(path, `HTTP ${response.status}`);
+                else requests.set(path, `HTTP ${response.status}` +
+                    (response.headers.has('Retry-After') ? ' with Retry-After' : ''));
                 return response;
             } catch(error) {
                 requests.set(path, String(error));
@@ -1506,8 +1516,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         let attempts = 0, resume, recent;
         window.fetch = async (path, ...args) => {
             if(path === 'recent.json') {
-                if(++attempts === 1) return new Response('',{status:503});
-                await new Promise(resolve=>{ resume = resolve; });
+                if(++attempts === 1) return new Response('',{status:503,headers:{'Retry-After':'0'}});
+                if(attempts === 2) await new Promise(resolve=>{ resume = resolve; });
                 const response = await original(path, ...args);
                 if(response.ok) recent = response.clone().json();
                 return response;
@@ -1543,7 +1553,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         panel.open=true;
         await frame();
         selectFeed('traffic');
-        if(attempts!==2) throw Error('successful study fetched again');
+        if(attempts !== (retries.has('recent.json') ? 3 : 2))
+            throw Error('successful study fetched again');
         const pilot=el('replication-panel');
         window.fetch = async (path,...args) => path==='capture/replay-72d8c14.json'
             ? new Response('{"mode":"pilot"}') : original(path,...args);
@@ -1556,7 +1567,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         let timingBytes;
         window.fetch = async (path,...args) => {
             const response = await original(path,...args);
-            if(path==='timings.json') timingBytes = response.clone().arrayBuffer();
+            if(path==='timings.json' && response.ok) timingBytes = response.clone().arrayBuffer();
             return response;
         };
         pilot.querySelector('[role=status] button').click();
@@ -1571,7 +1582,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         }
         await until(()=>panels.every(ready),'load all studies',panels);
         window.fetch = fetchPage;
-        const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
+        const once = file=>reads.get(file) === (retries.has(file) ? 2 : 1) &&
+            fetched().filter(r=>r.name.endsWith('/streams/'+file) && r.responseStatus < 400).length===1;
         if(!['timings.json','holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
              'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
@@ -1580,8 +1592,12 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         window.checkedTimings = JSON.parse(new TextDecoder().decode(bytes));
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length,
-                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')];
+                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),
+                Array.from(retries, ([path, failure])=>`${path}: ${failure}`).join('; ')];
     "#)?;
+    if let Some(recovered) = sizes[4].as_str().filter(|s| !s.is_empty()) {
+        eprintln!("Recovered optional studies at {width}px: {recovered}");
+    }
     ensure!(
         sizes[3] == manifest,
         "timings.json differs at {width}px: SHA-256 {}, expected {manifest}",
@@ -1621,21 +1637,102 @@ fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires Chrome; exercises the replay's per-file recovery policy"]
+fn stream_study_recovery() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(1280, 900, 1.)?;
+    browser.open(&format!("{url}streams/"))?;
+    browser.eval(r#"
+        const until = async (check, label) => {
+            const end = performance.now() + 10000;
+            while(!check() && performance.now() < end) await frame();
+            if(!check()) throw Error(label);
+        };
+        await until(()=>document.body.dataset.ready==='true', 'core replay');
+        const original = window.fetch, calls = new Map();
+        window.fetch = async (path, options) => {
+            const times = calls.get(path) ?? [];
+            calls.set(path, times);
+            times.push(performance.now());
+            if(times.length === 1) {
+                if(path === 'waits.json') return new Response('',{status:503});
+                if(path === 'holdout.json') return new Response('',{status:502});
+                if(path === 'blend.json') return new Response('',{status:504});
+                if(path === 'changes.json') return new Response('',{status:503,headers:{'Retry-After':'30'}});
+                if(path === 'gaussian.json') return new Response('invalid body');
+                if(path === 'drift-seeds.json') return new Response('',{status:404});
+                if(path === 'drift-alarms.json') throw TypeError('network offline');
+            } else {
+                if(times.length !== 2 || options?.cache !== 'reload' || times[1]-times[0] < 950)
+                    throw Error('unexpected retry '+path);
+                if(path === 'blend.json') return new Response('',{status:502});
+            }
+            return original(path, options);
+        };
+        const success = ['wait','split','change','warning'];
+        const failed = ['blend','probability','gaussian','seed','alarm'];
+        const panel = key=>el(key+'-panel');
+        for(const key of [...success,...failed]) panel(key).open = true;
+        await until(()=>[...success,...failed].every(key=>
+            ['ready','error'].includes(panel(key).dataset.study)), 'panels not settled');
+        const status = key=>panel(key).querySelector(':scope > .study-status');
+        for(const key of success) {
+            const code = key === 'wait' ? '503' : '502';
+            if(panel(key).dataset.study !== 'ready' || status(key).hidden ||
+               !status(key).textContent.includes(`loaded on retry after HTTP ${code}`))
+                throw Error(`${key}: ${status(key).textContent}`);
+        }
+        for(const key of failed)
+            if(panel(key).dataset.study !== 'error' || !status(key).querySelector('button'))
+                throw Error('missing local retry: '+key);
+        if(!status('blend').textContent.includes('502')) throw Error('lost second response');
+        const twice = ['waits.json','holdout.json','blend.json'];
+        const once = ['waits-long.json','waits-burst.json','bursts.json','changes.json',
+                      'gaussian.json','drift-seeds.json','drift-alarms.json'];
+        for(const path of [...twice,...once])
+            if(calls.get(path)?.length !== (twice.includes(path) ? 2 : 1))
+                throw Error(`unexpected requests for ${path}: ${calls.get(path)}`);
+        window.fetch = original;
+        status('blend').querySelector('button').click();
+        await until(()=>panel('blend').dataset.study==='ready','manual retry after two HTTP errors');
+        if(!status('blend').hidden) throw Error('stale recovery note');
+        return true;
+    "#)?;
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Chrome; injects failures into a shared optional study"]
 fn stream_study_failures() -> Result<()> {
-    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let root = super::root()?.join("docs");
+    let manifest = sha256(&fs::read(root.join("streams/timings.json"))?);
+    let url = site::preview(root, 0)?;
     let mut browser = Browser::launch()?;
     browser.call(
         "Page.addScriptToEvaluateOnNewDocument",
         json!({"source":r#"
             const realFetch = window.fetch;
             window.fetch = async (path, ...args) => {
+                if(innerWidth === 390) {
+                    if(['recent.json','timings.json'].includes(path) && !args[0]?.cache)
+                        return new Response('', {status:503});
+                    return realFetch(path,...args);
+                }
                 if(path !== 'holdout.json') return realFetch(path,...args);
                 if(innerWidth === 320) throw TypeError('network offline');
                 return new Response('', {status:504});
             };
         "#}),
     )?;
+    // Fail the first real read after the manual retry, and the chart's
+    // manifest read. Check the exact recovered bytes, not the error body.
+    open_studies(&mut browser, &url, 390, &manifest)?;
+    ensure!(
+        browser
+            .eval("return ['recent.json','timings.json'].every(path=>recovered.get(path)===503)")?
+            == true
+    );
     for (width, failure) in [(1280, "HTTP 504"), (320, "TypeError: network offline")] {
         let error = open_studies(&mut browser, &url, width, "").unwrap_err();
         let message = format!("{error:#}");
