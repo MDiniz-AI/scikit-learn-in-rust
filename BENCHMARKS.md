@@ -699,6 +699,13 @@ cargo run --release --locked -p sklearn-bench --example validation_plans -- --ba
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --sparse --output target/cv-sparse.json
 ```
 
+### What survives a search interruption?
+
+[Stop after 17 of 40 fits](docs/research/resume.md), then compare a
+fresh search with one that reads the saved scores and generator state.
+Check the same fold sequence after a lost write and measure what it
+costs to replace each checkpoint.
+
 ### What does an integer CV search keep in memory?
 
 The [Ridge study](benchmarks/examples/cv_binding.rs) starts **before**
