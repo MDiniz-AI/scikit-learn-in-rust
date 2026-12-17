@@ -61,10 +61,12 @@ The [constructor check](../tests/test_estimator_protocol.py) compares the
 scalar defaults shared with scikit-learn 1.10.0, including the public
 placeholders for deprecated options.
 
-When a native solver takes a seed, the Python helper draws one 32-bit
+For most seeded native solvers, the Python helper draws one 32-bit
 integer from NumPy's global stream for `None`, or from the supplied
 `RandomState`. A shared stream advances between fits. The Rust solver
-can use a different sequence of draws from scikit-learn. Neighborhood
+can use a different sequence of draws from scikit-learn. Histogram
+boosting takes [two bounded draws per fit](sample-weights.md#which-draw-belongs-to-the-next-fit)
+directly from the stream, including at full feature width. Neighborhood
 components analysis draws its random start directly from NumPy; an
 identity or warm start checks the seed without drawing anything.
 

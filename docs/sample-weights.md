@@ -617,10 +617,33 @@ identical, the lowest sampled index wins a tie: 2 in the first stump,
 result would change the next draw. A [Lean proof](../proofs/Baselines.lean)
 shows why a repeated draw in Floyd's algorithm still adds a fresh column.
 
-These checks use integer seeds. A [shared Python random stream](coverage.md)
-has different seed handling. Matching the feature draws also leaves room
-for a different split on nearly tied gains: the reference stores gradients
-in single precision.
+### Which draw belongs to the next fit?
+
+`random_state=42` starts the same sequence on each fit. Pass one
+`np.random.RandomState(42)` to two estimators instead. Both use the
+same stream, so the second fit starts where the first left off.
+`random_state=None` shares NumPy's global stream in the same way.
+
+| After one fit starting at 42 | First stump candidates | Next unsigned 32-bit draw |
+|---|---|---:|
+| Earlier shared-stream fit | 0, 1, 2, 5 | 3,421,126,067 |
+| Corrected fit and scikit-learn | 2, 4, 5, 6 | 4,083,286,876 |
+
+The earlier fit used one draw to start another generator. The corrected
+fit takes the split and feature seeds **directly** from the stream, even
+when every feature is eligible and early stopping is off. Try
+`max_features=1.0`: the predictions can agree while the next draw
+reveals the difference. The [binding checks](../tests/test_histogram.py)
+compare successive fits, validation scores and the next four draws.
+A missing target, a nonfinite weight or an invalid feature fraction
+is rejected before advancing the stream.
+
+In Rust, `HistBoostingSeeds::from_seed(42)` gives the first pair.
+Pass `HistBoostingSeeds { split, features }` to `fit_with_seeds` to
+[replay an external pair](../tests/histogram_boosting.rs) with optional
+weights. This overrides the configured integer seed for that fit.
+Nearly tied gains can still split differently: the reference stores
+gradients in single precision.
 
 ## Two million rows
 

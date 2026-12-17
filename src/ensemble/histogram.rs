@@ -16,6 +16,29 @@ use crate::{
 use std::{ops::Deref, sync::Arc};
 pub use tree::{HistNode, HistTree};
 
+/// The two draws used by a single histogram fit. Keep these separate when
+/// replaying a fit from a shared random stream: neither is the parent seed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistBoostingSeeds {
+    /// Holdout and binning each start an independent stream at this seed.
+    pub split: u32,
+    /// One stream for all candidate draws across nodes, trees and classes.
+    pub features: u32,
+}
+
+impl HistBoostingSeeds {
+    /// Start a fresh NumPy-compatible RandomState and draw two seeds.
+    pub fn from_seed(seed: u32) -> Self {
+        let mut rng = Mt19937::new(seed);
+        // randint(u32::MAX) excludes its upper bound; interval includes it.
+        let mut draw = || rng.interval(u32::MAX as usize - 1) as u32;
+        Self {
+            split: draw(),
+            features: draw(),
+        }
+    }
+}
+
 /// Shared settings for histogram classification and regression.
 /// Cuts use midpoints between distinct values when they fit in `max_bins`,
 /// and averaged inverse-CDF quantiles otherwise. Above 200,000 training
@@ -68,7 +91,15 @@ impl Default for HistBoostingOptions {
 }
 
 impl HistBoostingOptions {
-    fn validate(self) -> Result<()> {
+    fn seeds(self) -> Result<HistBoostingSeeds> {
+        self.random_state
+            .try_into()
+            .map(HistBoostingSeeds::from_seed)
+            .map_err(|_| "expected 32-bit seed")
+    }
+
+    /// Check tree and stopping settings before consuming external seeds.
+    pub fn validate(self) -> Result<()> {
         if self.max_iter == 0 || self.learning_rate <= 0. || !self.learning_rate.is_finite() {
             return Err("require positive max_iter and finite positive learning_rate");
         }
@@ -394,19 +425,11 @@ fn train(
     y: Target<'_>,
     weights: Option<&Vector>,
     cfg: HistBoostingOptions,
+    seeds: HistBoostingSeeds,
 ) -> Result<HistBoostedTrees> {
     cfg.validate()?;
     check_x(x, x.ncols())?;
     sample_weight::check(weights, x.nrows(), Rules::FINITE_MASS)?;
-    let seed = cfg
-        .random_state
-        .try_into()
-        .map_err(|_| "expected 32-bit seed")?;
-    // The split and the cut sampler start independent streams from the
-    // same derived seed. Feature subsampling has its own stream.
-    let mut seeds = Mt19937::new(seed);
-    let split_seed = seeds.interval(u32::MAX as usize - 1) as u32;
-    let feature_seed = seeds.interval(u32::MAX as usize - 1) as u32;
     // Stratification and min_samples_leaf count observations. Cuts, losses
     // and Newton statistics use their weights instead.
     let mut rows: Vec<_> = (0..x.nrows()).collect();
@@ -416,13 +439,13 @@ fn train(
             Target::Classes(labels, k) => Some((labels, k)),
             Target::Numbers(_) => None,
         };
-        crate::holdout::split(&mut rows, classes, fraction, &mut Mt19937::new(split_seed))?
+        crate::holdout::split(&mut rows, classes, fraction, &mut Mt19937::new(seeds.split))?
     } else {
         Vec::new()
     };
     let init = y.initial(&rows, weights)?;
     // Release the sorting and resampling scratch before allocating scores.
-    let bins = bins::Bins::fit(x, weights, &rows, cfg.max_bins, split_seed)?;
+    let bins = bins::Bins::fit(x, weights, &rows, cfg.max_bins, seeds.split)?;
     let mut scores = start(x.nrows(), &init);
     let mut grad = Gradients {
         current: vec![(0., 0.); x.nrows()],
@@ -435,7 +458,7 @@ fn train(
         Some(vec![y.evaluate(&held, weights, &scores, &mut grad)?])
     };
     let mut trees = Vec::new();
-    let mut features = features::Features::new(x.ncols(), cfg.max_features, feature_seed);
+    let mut features = features::Features::new(x.ncols(), cfg.max_features, seeds.features);
     let mut importance = Vector::zeros(x.ncols());
     let mut stopped_early = false;
     for iter in 0..cfg.max_iter {
@@ -552,7 +575,7 @@ macro_rules! builders {
                 self
             }
             pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$fitted> {
-                self.fit_impl(x, y, None)
+                self.fit_with_seeds(x, y, None, self.options.seeds()?)
             }
             pub fn fit_with_sample_weight(
                 &self,
@@ -560,7 +583,7 @@ macro_rules! builders {
                 y: &$target,
                 w: &Vector,
             ) -> Result<$fitted> {
-                self.fit_impl(x, y, Some(w))
+                self.fit_with_seeds(x, y, Some(w), self.options.seeds()?)
             }
         }
     };
@@ -577,11 +600,13 @@ builders!(
 );
 
 impl HistGradientBoostingClassifier {
-    fn fit_impl(
+    /// Fit with two draws from an external stream in place of `options.random_state`.
+    pub fn fit_with_seeds(
         &self,
         x: &Matrix,
         y: &Labels,
         weights: Option<&Vector>,
+        seeds: HistBoostingSeeds,
     ) -> Result<FittedHistGradientBoostingClassifier> {
         if y.len() != x.nrows() {
             return Err("expected one label and weight per sample");
@@ -599,21 +624,25 @@ impl HistGradientBoostingClassifier {
             Target::Classes(&codes, classes.len()),
             weights,
             self.options,
+            seeds,
         )?;
         Ok(FittedHistGradientBoostingClassifier { model, classes })
     }
 }
 
 impl HistGradientBoostingRegressor {
-    fn fit_impl(
+    /// Fit with two draws from an external stream in place of `options.random_state`.
+    pub fn fit_with_seeds(
         &self,
         x: &Matrix,
         y: &Vector,
         weights: Option<&Vector>,
+        seeds: HistBoostingSeeds,
     ) -> Result<FittedHistGradientBoostingRegressor> {
         if y.len() != x.nrows() || y.iter().any(|v| !v.is_finite()) {
             return Err("expected one finite target per sample");
         }
-        train(x, Target::Numbers(y), weights, self.options).map(FittedHistGradientBoostingRegressor)
+        train(x, Target::Numbers(y), weights, self.options, seeds)
+            .map(FittedHistGradientBoostingRegressor)
     }
 }
