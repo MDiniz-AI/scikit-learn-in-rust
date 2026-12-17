@@ -54,9 +54,14 @@ class _TreeSettings(_Estimator):
         self.random_state = random_state
         self.min_impurity_decrease = min_impurity_decrease
 
-    def _settings(self, x, weights):
+    @staticmethod
+    def _training_matrix(X):
+        x = _array(X)
         if x.ndim != 2 or not x.size:
             raise ValueError("Expected a nonempty dense matrix")
+        return x
+
+    def _settings(self, x, weights):
         if self.splitter not in ("best", "random"):
             raise ValueError("splitter must be 'best' or 'random'")
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
@@ -96,7 +101,7 @@ class _TreeClassification(_Classifier):
         return self._settings(x, w), w
 
     def fit(self, X, y, sample_weight=None):
-        x = _array(X)
+        x = self._training_matrix(X)
         classes, codes = self._labels(y)
         settings, w = self._training_settings(x, classes, codes, sample_weight)
         model = self._factory.classifier(x, codes, settings, self.splitter == "random",
@@ -118,8 +123,8 @@ class _TreeRegression(_Regressor):
     def fit(self, X, y, sample_weight=None):
         if self.criterion != "squared_error":
             raise ValueError("Expected criterion='squared_error'")
-        x = _array(X)
-        w = None if sample_weight is None else _array(sample_weight)
+        x = self._training_matrix(X)
+        w = _weight_vector(sample_weight, len(x))
         settings = self._settings(x, w)
         model = self._factory.regressor(x, _array(y), settings, self.splitter == "random", w)
         return self._finish(model, x, settings)

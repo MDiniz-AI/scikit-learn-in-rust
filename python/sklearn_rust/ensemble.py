@@ -143,8 +143,8 @@ class _Boosting(_TreeSettings):
     def fit(self, X, y, sample_weight=None):
         if self.loss != self._loss or self.init not in (None, "zero"):
             raise ValueError(f"Expected loss='{self._loss}' and init=None or 'zero'")
-        x = _array(X)
-        w = None if sample_weight is None else _array(sample_weight)
+        x = self._training_matrix(X)
+        w = _weight_vector(sample_weight, len(x))
         base = self._settings(x, w)
         settings = (base, _integer(self.n_estimators, "n_estimators", 1), self.learning_rate,
                     self.subsample, self.init == "zero")
