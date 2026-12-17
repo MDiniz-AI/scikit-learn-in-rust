@@ -11,6 +11,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod forest_replay;
 mod native;
 mod profile_hdbscan;
 mod profile_scaling;
@@ -218,6 +219,9 @@ fn invoke_worker<T: serde::de::DeserializeOwned>(
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("forest-replay") {
+        return forest_replay::run();
+    }
     if env::args().nth(1).as_deref() == Some("streams") {
         return streams::run(env::args().skip(1));
     }

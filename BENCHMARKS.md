@@ -192,8 +192,12 @@ never recover. The table keeps these draws at the high end when trimming
 Change `curves-d9d3ceb` to `curves-e3e5f13` in both paths to replay the
 [second pair of hosts](docs/research/curves-e3e5f13/README.md#did-the-timing-reversals-repeat).
 They needed 40 and 50 small batches on EPYC and virtual M1 respectively.
+
 The [forest trace](docs/research/curves-e3e5f13/README.md#follow-query-1)
 asks a separate question: can tied training splits change test predictions?
+Use `cargo xtask forest-replay 1081` to
+[check both forests offline](docs/research/curves-e3e5f13/README.md#replay-the-trees)
+and see which tree changed that prediction.
 
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.
