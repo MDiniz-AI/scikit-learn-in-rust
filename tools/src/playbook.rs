@@ -4,6 +4,7 @@ use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::fs;
 
+mod charts;
 mod timings;
 
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
@@ -206,11 +207,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
+            charts::ready(browser, id)?;
             let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
-                card.scrollIntoView({block:'center'});await frame();
-                const end=performance.now()+5000;
-                while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
                 const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
@@ -229,7 +228,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                     if(link.hash!==`#result-${id}-${i}`) throw Error('stale result link '+id+' '+i);
                 }
-                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if(control.textContent!=='Replay') throw Error('missing Replay for '+id);
+                if(card.scrollWidth>card.clientWidth)
+                    throw Error(`${id} chart is ${card.scrollWidth}px wide in a ${card.clientWidth}px card`);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
                     return [id,card.querySelector('a').getAttribute('href')];
@@ -3060,9 +3061,6 @@ fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
     browser.resize(320, 850, 1.)?;
     browser.eval(
         "const chart=el('chart');
-         chart.scrollIntoView({block:'center'});
-         const end=performance.now()+5000;
-         while(!chart.querySelector('input') && performance.now()<end) await frame();
          const slider=chart.querySelector('input');
          if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
              chart.querySelector('.playing') || document.querySelector('.solution').open ||
@@ -3141,6 +3139,7 @@ fn check_books(
     browser.resize(320, 850, 1.)?;
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        charts::ready(browser, id)?;
         if id == "calibration-gap" {
             check_calibration_reader(browser)?;
         }
@@ -3168,11 +3167,9 @@ fn check_books(
                 throw Error('reading mode should hide only code cells');
             el('showCode').click();
             if (code.some(c=>!c.getClientRects().length)) throw Error('hidden Rust cell');
-            chart.scrollIntoView({block:'center'});
-            const end=performance.now()+5000;
-            while (!chart.querySelector('.play') && performance.now()<end) await frame();
-            if (!chart.querySelector('.play') || document.documentElement.scrollWidth>innerWidth)
-                throw Error('missing or overflowing notebook');
+            const width=document.documentElement.scrollWidth;
+            if (width>innerWidth)
+                throw Error(`${chart.dataset.chart} notebook is ${width}px wide at ${innerWidth}px`);
             await Promise.all([...document.querySelectorAll('.reader img')].map(el=>el.decode()));
             return code.map(el=>el.textContent.trimEnd())
         ",
@@ -3194,9 +3191,9 @@ fn check_books(
     // Load a link from a fresh document, below the chart's lazy-load threshold.
     for (id, frame) in [("variance-layout", 6), ("ridge-cv", 14)] {
         browser.open(&format!("{url}notebooks/{id}.html#result-{id}-{frame}"))?;
+        charts::ready(browser, id)?;
         let target = browser.eval(
-            "const chart=el('chart'), end=performance.now()+5000;
-             while(!chart.querySelector('input') && performance.now()<end) await frame();
+            "const chart=el('chart');
              const slider=chart.querySelector('input');
              if (chart.querySelector('img').alt!==slider.getAttribute('aria-valuetext') ||
                  chart.nextElementSibling.querySelector('a').hash!==location.hash)
@@ -3204,6 +3201,9 @@ fn check_books(
              return slider.valueAsNumber",
         )?;
         ensure!(target == frame, "wrong reopened setting for {id}: {target}");
+    }
+    if generated.is_some() {
+        charts::recovery(browser, url)?;
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
