@@ -36,6 +36,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Rust `partition` returns core row indices. Python keeps nonempty
   sparse core rows in CSR and preserves numeric dtypes on dense input too.
 
+### Changed
+
+- `SimpleImputer` fits sparse means faster on [three tested CSR layouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings).
+  All fitted statistics and fills matched the corrected baseline. The
+  macOS dense row-major control was slower in 15 of 22 fit pairs.
+
 ### Fixed
 
 - Dense `SimpleImputer` now uses the same compensated mean as CSR.

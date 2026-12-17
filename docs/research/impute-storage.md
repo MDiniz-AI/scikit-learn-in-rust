@@ -236,7 +236,100 @@ integer between −15 and 15. In `SpreadCsr`, the seven omitted positions
 in each group of eight count as zeros in the mean. Only a **stored** NaN
 removes a row from the divisor.
 
-Use the commands above with [the extended baseline](https://github.com/dmoliveira/scikit-learn-in-rust/tree/b361afbcb0039a021ad460809eb727ed0132158b)
-and the [current workflow](../../.github/workflows/impute-mean.yml).
-Both checkouts must have the same runner sources. The earlier four-layout
-worker cannot supply the two extra cases.
+### Can a compiler hint help without changing the mean?
+
+**The new build won 130 of 132 paired CSR fits.** All 12 CSR fit
+ranges were above one, including both schedules on both hosts for
+each density. The new fit won 66/66 when the baseline ran first
+and 64/66 when the new build ran first. The largest relative gain came on the sparsest input.
+The largest time saving came on the fully stored input.
+
+The CSR fitting loop is generic, so Rust can compile it in the calling
+crate. Marking `Mean::observe` with `#[inline]` makes the addition and
+its rounding correction available there. On both hosts the original
+loop called `observe` for each stored entry. In the new executables
+the loop contains the arithmetic itself. The sums still visit
+the same values in the same order.
+
+**Why keep the dense controls?** A [discarded local version](https://github.com/dmoliveira/scikit-learn-in-rust/issues/465#issuecomment-7797259384)
+also marked the overflow helper `#[cold]`. It won most sparse fits but
+lost all ten column-major fits (3.33 → 14.96 ms). Only `#[inline]`
+went into the [hosted study](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49992827209).
+The [dense row-major fit](https://github.com/dmoliveira/scikit-learn-in-rust/issues/472)
+still lost 15 of 22 macOS pairs. Its paired
+median cost rose by 79 and 47 µs; only the second range excludes one.
+Both column-major fit ranges on that host include one.
+
+The tables use the same reversed-pair calculation as above. Times are
+worker medians across the ten rounds at seed 460. Ratios are medians
+of **before / after within each round**, with both schedules shown.
+Wins count strictly faster pairs across the two schedules. Compare
+within each row: the harness changed and Linux ran on a different
+EPYC model from the four-layout study.
+
+| Host · fit | Before → after (ms) | Ratio, seed 460 | Ratio, seed 457 | Wins |
+|---|---:|---:|---:|---:|
+| Linux · study CSR | 0.291 → 0.155 | 1.874 [1.862, 1.880] | 1.871 [1.866, 1.875] | 22/22 |
+| Linux · spread CSR | 2.770 → 2.113 | 1.305 [1.294, 1.309] | 1.309 [1.301, 1.312] | 22/22 |
+| Linux · full CSR | 5.298 → 4.072 | 1.301 [1.297, 1.315] | 1.310 [1.301, 1.316] | 22/22 |
+| Linux · study dense | 9.576 → 9.600 | 0.999 [0.994, 1.002] | 1.001 [0.998, 1.005] | 11/22 |
+| Linux · rows | 3.978 → 3.981 | 1.002 [0.996, 1.006] | 1.004 [0.994, 1.007] | 14/22 |
+| Linux · columns | 4.413 → 4.417 | 1.001 [0.999, 1.002] | 0.999 [0.998, 1.002] | 11/22 |
+| macOS · study CSR | 0.252 → 0.140 | 1.791 [1.774, 1.800] | 1.806 [1.785, 1.835] | 22/22 |
+| macOS · spread CSR | 2.112 → 1.680 | 1.227 [1.130, 1.269] | 1.254 [1.233, 1.268] | 20/22 |
+| macOS · full CSR | 4.195 → 3.125 | 1.318 [1.307, 1.327] | 1.330 [1.313, 1.353] | 22/22 |
+| macOS · study dense | 8.705 → 8.627 | 1.006 [0.994, 1.048] | 1.006 [0.995, 1.049] | 13/22 |
+| macOS · rows | 3.621 → 3.715 | 0.979 [0.890, 1.015] | 0.987 [0.932, 0.997] | 7/22 |
+| macOS · columns | 4.004 → 4.040 | 0.992 [0.947, 1.021] | 0.972 [0.950, 1.005] | 8/22 |
+
+**Try predicting the transform result first.** Transform uses the saved
+means. It never calls `observe`. No CSR transform gain repeated across
+both schedules. Linux spread CSR was slower at seed 457; macOS rows
+were slower at 460. Linux column-major transform won 22/22 despite
+having the same source. These controls show why a timing change alone
+cannot identify the responsible instruction.
+
+| Host · transform | Before → after (ms) | Ratio, seed 460 | Ratio, seed 457 | Wins |
+|---|---:|---:|---:|---:|
+| Linux · study CSR | 2.406 → 2.398 | 1.002 [0.998, 1.003] | 1.005 [1.001, 1.017] | 15/22 |
+| Linux · spread CSR | 16.727 → 16.696 | 1.002 [0.987, 1.014] | 0.994 [0.992, 0.999] | 9/22 |
+| Linux · full CSR | 19.671 → 19.576 | 1.002 [0.998, 1.011] | 1.001 [0.999, 1.015] | 13/22 |
+| Linux · study dense | 42.705 → 42.447 | 1.000 [0.995, 1.012] | 1.005 [1.001, 1.005] | 13/22 |
+| Linux · rows | 19.689 → 19.656 | 1.001 [0.993, 1.007] | 1.001 [0.996, 1.003] | 12/22 |
+| Linux · columns | 24.492 → 23.738 | 1.029 [1.022, 1.044] | 1.029 [1.023, 1.033] | 22/22 |
+| macOS · study CSR | 1.294 → 1.277 | 1.060 [0.976, 1.106] | 0.947 [0.925, 1.013] | 11/22 |
+| macOS · spread CSR | 8.791 → 8.825 | 1.002 [0.938, 1.142] | 1.004 [0.987, 1.027] | 11/22 |
+| macOS · full CSR | 18.339 → 18.325 | 1.000 [1.000, 1.003] | 0.992 [0.964, 1.038] | 10/22 |
+| macOS · study dense | 23.619 → 23.593 | 1.006 [0.992, 1.021] | 1.013 [0.991, 1.082] | 16/22 |
+| macOS · rows | 11.065 → 11.404 | 0.966 [0.949, 0.990] | 1.012 [0.998, 1.015] | 9/22 |
+| macOS · columns | 14.011 → 13.850 | 1.004 [0.995, 1.028] | 1.012 [0.999, 1.042] | 14/22 |
+
+**Memory.** At seed 460, study CSR fit started / peaked / grew in MiB
+as follows: Linux `5.348 / 5.523 / 0.199 → 5.324 / 5.484 / 0.199`;
+macOS `5.406 / 5.500 / 0.094 → 5.375 / 5.484 / 0.109`. At both seeds
+the median extra RSS for all three CSR fits was unchanged on Linux and
+increased by at most 0.024 MiB on macOS. A sub-millisecond fit can
+finish between samples. The full CSR transform added 34.137 MiB on
+Linux and 66.203 MiB on macOS in both builds at seed 460.
+
+### Replay the six layouts
+
+All 528 workers matched the integer oracle and the expected input,
+statistic and output hashes. They used the same runner (`883d06fb0eb6…`)
+and one thread. The extra input hash starts `45463406ca89…` for spread
+CSR. Full CSR shares `291ca6028261…` with the dense controls.
+Recompute the timing and RSS tables for [Linux 460](../profiles/impute-csr-ubuntu-460.json),
+[Linux 457](../profiles/impute-csr-ubuntu-457.json),
+[macOS 460](../profiles/impute-csr-macos-460.json) and
+[macOS 457](../profiles/impute-csr-macos-457.json):
+
+```sh
+cargo xtask profile-summary docs/profiles/impute-csr-*.json
+```
+
+To repeat the measurements, use the commands above with
+[the extended baseline](https://github.com/dmoliveira/scikit-learn-in-rust/tree/b361afbcb0039a021ad460809eb727ed0132158b)
+and [the measured change](https://github.com/dmoliveira/scikit-learn-in-rust/tree/23dffc72c3e319f8005d2e137e00959c7f6b58aa).
+The [workflow](../../.github/workflows/impute-mean.yml) freezes both
+workers with the same runner sources. The earlier four-layout worker
+cannot supply the two extra cases.
