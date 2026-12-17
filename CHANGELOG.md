@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB`
   accept `sample_weight` on `fit` and `partial_fit`, including after a
   restart. [See how a zero-weight category flips the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-zero-weight-row-change-the-winner).
+- Python type checkers now track all five Naive Bayes classifiers through
+  `fit` and `partial_fit`. [Find the right probability column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-column-holds-the-probability-of-rose)
+  after two weighted batches.
 - Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
   [Skip one failed weather request](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#replay-the-decision-in-rust)
   to see two synthetic wins disappear with every prediction intact.
