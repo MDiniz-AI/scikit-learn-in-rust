@@ -252,6 +252,48 @@ fn old_reserved_codes_change_smoothing_even_if_never_seen() -> Test {
 }
 
 #[test]
+fn weighted_category_totals_allow_regrouping_but_not_a_missing_tiny_class() -> Test {
+    let x = Matrix::from_shape_fn((10002, 1), |(i, _)| match i {
+        10000 => 2.,
+        10001 => 1e9,
+        _ => (i % 2) as f64,
+    });
+    let mut y = sklearn_rust::Labels::from_elem(x.nrows(), 7);
+    y[10000] = 41;
+    let mut w = sklearn_rust::Vector::from_elem(x.nrows(), 0.1);
+    w[10000] = 1e-120;
+    w[10001] = 0.;
+    let cfg = CategoricalNB::default();
+    let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+    let saved = to_value(&fit)?;
+    assert!(to_vec(&fit)?.len() < 1024);
+    let mut loaded: CategoricalModel = from_value(saved.clone())?;
+    let query = array![[0.], [2.], [1e9]];
+    assert_eq!(
+        loaded.predict_log_proba(&query)?,
+        fit.predict_log_proba(&query)?
+    );
+    reject::<CategoricalModel>(
+        &saved,
+        &[
+            ("/weighted_rows", json!(0)),
+            ("/weighted_rows", json!(null)),
+            ("/counts/0/2/data/1", json!(0.)),
+            ("/counts/0/0/data/0", json!(499.)),
+            ("/counts/0/1000000000/data/1", json!(-1e-180)),
+            ("/class_count/data/1", json!(1e-121)),
+        ],
+    );
+    loaded.partial_fit(&array![[1.]], &array![7])?;
+    let mut resumed: CategoricalModel = from_slice(&to_vec(&loaded)?)?;
+    resumed.partial_fit_with_sample_weight(&array![[2.]], &array![41], &array![0.25])?;
+    assert_eq!(resumed.class_count()[1], 0.25);
+    assert_eq!(resumed.n_categories(), &[1_000_000_001]);
+    assert_eq!(resumed.batch_categories(), &[3]);
+    Ok(())
+}
+
+#[test]
 fn validate_sparse_bins_without_expanding_a_billion_codes() -> Test {
     let x = array![[0., 1.], [1e9, 3.], [0., 1.]];
     let fit = CategoricalNB::default().fit_with_classes(&x, &array![7, 41, 7], &[7, 12, 41])?;

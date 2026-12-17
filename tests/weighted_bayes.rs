@@ -78,3 +78,55 @@ fn positive_mass_survives_prior_underflow_but_cumulative_overflow_fails() -> Res
     assert_eq!(fit.class_count(), &w);
     Ok(())
 }
+
+#[test]
+fn a_zero_weight_code_changes_the_smoothed_winner() -> Result<()> {
+    let cfg = CategoricalNB::default();
+    let train = array![[0.], [1.], [3.]];
+    let query = array![[0.]];
+    let short = cfg.fit_with_sample_weight(&array![[0.], [1.]], &array![7, 41], &array![1., 3.])?;
+    let mut fit = cfg.fit_with_sample_weight(&train, &array![7, 41, 7], &array![1., 3., 0.])?;
+    assert_eq!(short.class_count(), fit.class_count());
+    assert_eq!(short.n_categories(), &[2]);
+    assert_eq!(fit.n_categories(), &[4]);
+    // At code 0 the scores are 2/(1+m) and 3/(3+m), for width m.
+    assert!((short.predict_proba(&query)?[[0, 0]] - 10. / 19.).abs() < 1e-14);
+    assert!((fit.predict_proba(&query)?[[0, 0]] - 14. / 29.).abs() < 1e-14);
+    assert_eq!(short.predict(&query)?, array![7]);
+    assert_eq!(fit.predict(&query)?, array![41]);
+    fit.partial_fit_with_sample_weight(&query, &array![7], &array![0.5])?;
+    assert_eq!(fit.batch_categories(), &[1]);
+    assert_eq!(fit.n_categories(), &[4]);
+    assert!((fit.predict_proba(&query)?[[0, 0]] - 35. / 57.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
+fn zero_mass_cannot_fill_an_unsmoothed_class_or_replace_the_fit() -> Result<()> {
+    let x = array![[0.], [1.]];
+    let y = array![7, 41];
+    let w = array![0.5, 0.];
+    let mut fit = CategoricalNB::default().fit_with_sample_weight(&x, &y, &w)?;
+    let before = fit.predict_proba(&x)?;
+    for (alpha, weights) in [
+        (0., w.clone()),
+        (1., array![0., 0.]),
+        (1., array![1., -0.5]),
+        (1e307, array![f64::MAX, 0.]),
+    ] {
+        assert!(
+            fit.partial_fit_with_prior_and_weights(
+                &array![[0.], [7.]],
+                &y,
+                CategoricalNB::new(alpha),
+                Some(vec![1., 3.]),
+                Some(&weights)
+            )
+            .is_err()
+        );
+        assert_eq!(fit.predict_proba(&x)?, before);
+        assert_eq!(fit.n_categories(), &[2]);
+        assert_eq!(fit.class_count(), &w);
+    }
+    Ok(())
+}
