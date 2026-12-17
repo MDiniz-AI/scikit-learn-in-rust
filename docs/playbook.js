@@ -2417,6 +2417,29 @@ for binary in [False, True]:
     print(words.get_feature_names_out(), rows.ravel())
 # ['red'] [3 0 0 0]
 # ['blue'] [0 1 1 0]`
+  },
+  {
+    title: "Do four draws cover four patches?",
+    text: "Slide a two-by-two window over nine pixels. Its top-left pixel can be 0, 1, 3 or 4. Scanning visits each corner once. Sampling four times with seed 0 visits only 1 and 4, each twice. The two outputs have the same shape. Which pixels did the sampler never see?",
+    try: "Raise the cap to 10. Why do you still get four draws? Remove the cap to see all four windows. Then try a patch as tall as the image.",
+    imports: "Axis, feature_extraction::{PatchExtractor, PatchSelection::*}",
+    rust: `let image = array![[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]];
+let batch = image.view().insert_axis(Axis(0)).insert_axis(Axis(3));
+let window = PatchExtractor(2, 2);
+for pick in [All, Count { max: 4, seed: 0 }] {
+    let rows = window.transform_batch(batch, pick)?;
+    println!("{:?}", rows.column(0).to_vec());
+}`,
+    python: `import numpy as np
+from sklearn_rust import PatchExtractor
+
+batch = np.arange(9).reshape(1, 3, 3)
+for cap in [None, 4]:
+    window = PatchExtractor(patch_size=(2, 2),
+                            max_patches=cap, random_state=0)
+    print(window.transform(batch)[:, 0, 0].tolist())
+# [0.0, 1.0, 3.0, 4.0]
+# [1.0, 4.0, 4.0, 1.0]`
   }
 ];
 

@@ -3,7 +3,7 @@ from typing import assert_type
 
 import numpy as np
 from numpy.typing import NDArray
-from sklearn_rust import ColumnTransformer, OrdinalEncoder, Pipeline
+from sklearn_rust import ColumnTransformer, OrdinalEncoder, PatchExtractor, Pipeline
 from sklearn_rust.compose import ColumnLineage, PartialColumns
 
 
@@ -25,3 +25,14 @@ part = columns.inverse_transform([[4]], partial=True)
 assert_type(part, PartialColumns)
 assert_type(part.missing, NDArray[np.bool_])
 assert_type(part.reasons, dict[int, str])
+
+
+class Windows(PatchExtractor):
+    pass
+
+
+images = np.arange(18).reshape(2, 3, 3)
+patches = Windows(patch_size=(2, 2)).set_params(max_patches=2, random_state=0).fit(images)
+assert_type(patches, Windows)
+assert_type(patches.transform(images), NDArray[np.float64])
+assert_type(patches.fit_transform(images), NDArray[np.float64])

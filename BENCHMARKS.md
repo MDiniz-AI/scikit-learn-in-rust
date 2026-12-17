@@ -5,6 +5,7 @@
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
 | Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Scaler layouts](#does-clipping-save-a-pass) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
+| How much does feature extraction cost? | [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |
 | What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
 
 ## Native Rust vs Python scikit-learn
@@ -479,6 +480,71 @@ offline, run `cargo xtask profile-summary docs/profiles/vocabulary-62131dc.json`
 Only `wrapper_sha256` changes among the per-worker evidence fields within
 each case. The archive records 196,627 training and 46,995 query entries
 for the narrow corpus, 215,847 and 51,399 for the wide one.
+
+### Can we copy a patch one row at a time?
+
+**Yes. The larger windows benefited most.** On a local Apple M5 Pro,
+extracting all 77,937 overlapping 8 × 8 patches fell from about 6 ms to
+1.1 ms. The earlier implementation divided each output index into
+coordinates for every pixel. The [new loop](src/feature_extraction/patches.rs)
+finds the top-left pixel once per window, then copies whole rows. A
+reversed view also needs a contiguous copy of the input.
+
+| Window · columns | Median ms before → after | Paired Δ ms | Before / after [range] | Before first | After first |
+|---|---:|---:|---:|---:|---:|
+| 3 × 3 · forward | 0.8674 → 0.6349 | −0.2263 | 1.3530 [1.2940, 1.6175] | 1.3417 | 1.3643 |
+| 3 × 3 · reversed | 0.8653 → 0.6680 | −0.2096 | 1.3204 [1.2874, 1.7407] | 1.2973 | 1.3232 |
+| 8 × 8 · forward | 6.1466 → 1.0713 | −5.0697 | 5.5159 [5.4816, 5.9439] | 5.9427 | 5.4905 |
+| 8 × 8 · reversed | 6.4726 → 1.0987 | −5.3773 | 5.5945 [5.4471, 5.9296] | 5.5775 | 5.6115 |
+
+The new wheel was faster in **40 of 40** pairs. Each worker times
+seven `transform` calls on a 256 × 320 float64 image. Pixels encode
+their original offsets. Reversing columns uses a view with a negative
+stride. After timing, every worker checks the shape and compares each
+output byte with scikit-learn 1.10.0 on the same image in a batch of
+one. The 3 × 3 cases return 80,772 patches each. These are timings of
+the shared bare 2D API. [Sampling and color batches](docs/patches.md)
+have [separate pixel checks](docs/reliability/runs/patches-3129430.txt).
+
+Pair each worker median with its counterpart in the same round before
+taking changes and ratios. Both launch splits divide before by after.
+Brackets show descriptive 2.5th and 97.5th percentiles over all 3,125
+resamples of the five reversed two-round blocks on this host.
+
+**Memory.** Extra RSS rose in 37 of 40 pairs. The paired median increase
+was 48 KiB for forward columns and 64 KiB for reversed columns. Peak RSS
+changes were mixed. The values below are separate medians in MiB from
+an untimed first call. Sampling every 0.5 ms and at return can miss
+brief peaks, especially for the 3 × 3 windows.
+
+| Window · columns | Start | Peak | Extra | Paired Δ extra |
+|---|---:|---:|---:|---:|
+| 3 × 3 · forward | 42.4453 → 42.4375 | 48.8516 → 48.8438 | 6.4062 → 6.4531 | +0.0469 |
+| 3 × 3 · reversed | 42.5312 → 42.6328 | 48.9219 → 49.0000 | 6.3906 → 6.4531 | +0.0625 |
+| 8 × 8 · forward | 42.5859 → 42.4219 | 81.4453 → 81.3906 | 38.9219 → 38.9688 | +0.0469 |
+| 8 × 8 · reversed | 42.6094 → 42.4688 | 81.5234 → 81.4375 | 38.9062 → 38.9688 | +0.0625 |
+
+**Replay the [registered comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/561#issuecomment-7815287144).**
+Set `BEFORE` and `AFTER` to the `_native` files from isolated default
+release wheels as in the [dictionary comparison](#does-streaming-feature-names-help).
+The baseline is `3a06466d` (same package sources as `796367f9`); the
+new wheel and [driver](benchmarks/examples/patch_binding.rs) are at
+`3129430f`. Start with `PYTHONPATH` unset. Each wheel supplies its own
+`feature_extraction.py`; the other Python modules come from the driver
+checkout. Only the wrapper hash differs among the per-case evidence fields.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=561 \
+  PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 BLIS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference --example patch_binding -- \
+  --baseline "$BEFORE" --extension "$AFTER" --threads 1 --rounds 10 \
+  --repeats 7 --order-seed 561 --output target/patches-repeat.json
+cargo xtask profile-summary target/patches-repeat.json
+```
+
+To inspect the [80-worker archive](docs/profiles/patches-3129430.json)
+offline, run `cargo xtask profile-summary docs/profiles/patches-3129430.json`.
 
 ### Comparing two native builds
 

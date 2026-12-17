@@ -55,6 +55,10 @@ const REFERENCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "patch_reference",
+        &["src/feature_extraction/patches.rs", "tests/patches.rs"],
+    ),
+    (
         "text_restart_reference",
         &[
             "src/feature_extraction.rs",

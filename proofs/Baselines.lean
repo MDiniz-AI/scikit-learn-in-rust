@@ -43,6 +43,24 @@ theorem binary_budget_flip (a b : List Nat) :
   dsimp only
   omega
 
+-- A patch row packs all channels of one pixel before moving to the
+-- next column. Quotients and remainders recover the three coordinates.
+theorem patch_channel_roundtrip (row col channel width channels : Nat)
+    (hx : col < width) (hc : channel < channels) :
+    let offset := (row * width + col) * channels + channel
+    offset / channels / width = row ∧
+      offset / channels % width = col ∧ offset % channels = channel := by
+  have unpack (outer inner stride : Nat) (h : inner < stride) :
+      (outer * stride + inner) / stride = outer ∧
+      (outer * stride + inner) % stride = inner := by
+    rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt h,
+        Nat.zero_add, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt h]
+    exact ⟨rfl, rfl⟩
+  dsimp only
+  obtain ⟨pixels, color⟩ := unpack (row * width + col) channel channels hc
+  rw [pixels]
+  exact ⟨(unpack row col width hx).1, (unpack row col width hx).2, color⟩
+
 -- Encoding consults the training vocabulary, not the numeric value.
 -- Looking up names again recovers precisely the known entries, including
 -- an explicit zero (or any other value), in the original record order.

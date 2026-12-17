@@ -205,6 +205,14 @@ the dense default, narrow counters, empty batches and one-shot streams in
 [the local tests](tests/test_vocabulary.py). A suite import failure has
 no pass count.
 
+For `PatchExtractor`, run `--patches --upstream` and `--patches`. The
+six pinned tests use a synthetic 768 × 1024 ramp and seed 561 in place
+of the two upstream fixtures. No image download is needed. The upstream
+downsampling and color conversion still run. The public tests mostly
+compare shapes. Use `cargo xtask reference patch_reference` for every
+pixel, and [the installed-wheel checks](tests/test_patches.py) for
+strided views, independent output, stream position and older pickles.
+
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The

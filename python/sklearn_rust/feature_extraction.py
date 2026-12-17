@@ -1,10 +1,13 @@
-"""Vocabulary models, configurable TF-IDF and streamed feature hashing."""
+"""Vocabulary models, configurable TF-IDF, feature hashing and image patches."""
 from collections.abc import Iterable, Mapping
+from numbers import Integral
+from typing import Any, TypeVar
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _features, _integer, _not_fitted, _Transformer, _unpack
+from ._base import _check_real, _features, _integer, _not_fitted, _seed, _Transformer, _unpack
 from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
 from ._vocabulary import _declared_terms, _Text
 from .preprocessing import Normalizer, _OneToOne
@@ -363,24 +366,95 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
         return Normalizer(norm=self.norm, copy=False).transform(counts)
 
 
+_Patches = TypeVar("_Patches", bound="PatchExtractor")
+
+
 class PatchExtractor(_Transformer):
-    """Extract 2D patches from a single-channel image."""
-    _params = ("patch_size",)
+    """Extract overlapping windows from (images, height, width[, channels]).
 
-    def __init__(self, *, patch_size=None):
+    A positive count or fraction samples with replacement per image.
+    Omit max_patches for every position. A bare 2D image keeps the original
+    flattened output and half-size default; batches use tenths of each side.
+    """
+    _requires_fit = False
+    # Older pickles only have patch_size.
+    max_patches = None
+    random_state = None
+
+    def __init__(self, *, patch_size=None, max_patches=None, random_state=None):
         self.patch_size = patch_size
+        self.max_patches = max_patches
+        self.random_state = random_state
 
-    def fit(self, X, y=None):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.three_d_array = True
+        return tags
+
+    def _settings(self):
+        if self.patch_size is not None and not isinstance(self.patch_size, tuple):
+            raise ValueError("patch_size must be a tuple of two integers")
+        limit = self.max_patches
+        if isinstance(limit, Integral):
+            limit = _integer(limit, "max_patches", 1)
+        elif limit is not None and not (isinstance(limit, float) and 0 < limit < 1):
+            raise ValueError("max_patches must be a positive count or a fraction in (0, 1)")
+        state = self.random_state
+        if state is not None and not isinstance(state, np.random.RandomState):
+            state = _seed(state)
+        return limit, state
+
+    def fit(self: _Patches, X: Any, y: Any = None) -> _Patches:
+        self._settings()
         return self
 
-    def transform(self, X):
-        img = np.asarray(X, dtype=np.float64)
-        if img.ndim == 3 and img.shape[0] == 1:
-            img = img[0]
-        if img.ndim != 2:
-            raise ValueError("Expected a 2D image")
+    def fit_transform(self, X: ArrayLike, y: Any = None, **fit_params: Any) -> NDArray[np.float64]:
+        return self.fit(X, y, **fit_params).transform(X)
+
+    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+        limit, state = self._settings()
+        values = np.asarray(X)
+        _check_real(values)
+        single = values.ndim == 2
+        if values.ndim < 2 or not values.size or (not single and values.dtype.kind in "US"):
+            raise ValueError("Expected a nonempty image or batch of numeric images")
+        if single:
+            values = values[None, ...]
+        n, height, width = values.shape[:3]
+        images = np.asarray(values, dtype=np.float64).reshape(n, height, width, -1)
+        channels = images.shape[3]
         if self.patch_size is None:
-            h, w = max(1, img.shape[0] // 2), max(1, img.shape[1] // 2)
+            if single:
+                h, w = max(1, height // 2), max(1, width // 2)
+            else:
+                h, w = height // 10, width // 10
         else:
-            h, w = int(self.patch_size[0]), int(self.patch_size[1])
-        return _native.extract_patches(img, (h, w))
+            if len(self.patch_size) != 2:
+                raise ValueError("patch_size must be a tuple of two integers")
+            h, w = (_integer(v, "patch_size", 1) for v in self.patch_size)
+        if not (0 < h <= height and 0 < w <= width):
+            raise ValueError("patch_size must be positive and fit inside the image")
+
+        sample = positions = None
+        if limit is not None:
+            ny, nx = height - h + 1, width - w + 1
+            count = min(limit, ny * nx) if isinstance(limit, int) else int(limit * (ny * nx))
+            if count and isinstance(state, int):
+                sample = count, state
+            else:
+                # Never replace an external stream by one seed. Validate
+                # the complete batch before advancing a caller's generator.
+                if not np.isfinite(images).all():
+                    raise ValueError("X must be finite")
+                rng = np.random if state is None else state
+                positions = np.empty((n, 2, count), dtype=np.uintp)
+                if count:
+                    for row, col in positions:
+                        row[:] = rng.randint(ny, size=count)
+                        col[:] = rng.randint(nx, size=count)
+        rows = _native.extract_patches(images, (h, w), sample, positions)
+        if single:
+            return rows
+        shape = (len(rows), h, w)
+        return rows.reshape(shape if channels == 1 else (*shape, channels))

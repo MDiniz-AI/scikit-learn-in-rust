@@ -127,6 +127,17 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         );
     }
     for path in [
+        "src/feature_extraction/patches.rs",
+        "benchmarks/tests/patch_reference.rs",
+    ] {
+        route(&[path], &JOBS, &["patch_reference"]);
+    }
+    route(
+        &["tests/patches.rs"],
+        &["native", "benchmarks"],
+        &["patch_reference"],
+    );
+    for path in [
         "src/feature_extraction/hashing.rs",
         "benchmarks/tests/hashing_reference.rs",
     ] {
