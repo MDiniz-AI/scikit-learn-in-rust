@@ -18,6 +18,12 @@ fn replay_keeps_the_slowdown_and_the_uncertain_fit() -> Result<()> {
     assert!(results.contains("0/12 | 0.7386 [0.7082, 0.7544]"));
     assert!(results.contains("12/12 | 10.4922 [10.2106, 11.1049]"));
     assert!(results.contains("47.625 → 47.594 (-0.031) | 16.547 → 16.547 (+0.000)"));
+    // Keep the faster packed clips next to the slower Linux inverse
+    // and the extra memory in the second virtual M1 recording.
+    assert!(results.contains("10/10 | 1.2126 [1.1565, 1.2446] | 1.2329 | 1.1924"));
+    assert!(results.contains("3/12 | 0.9979 [0.9912, 0.9988]"));
+    assert!(results.contains("12/12 | 1.5113 [1.5017, 1.7872] | 1.5221 | 1.5108"));
+    assert!(results.contains("44.594 → 44.531 (-0.062) | 16.547 → 16.594 (+0.047)"));
     assert!(results.contains("10/10 | 2.1411 [2.1313, 2.1762]"));
     assert!(results.contains("7/12 | 1.0044 [0.9539, 1.0486]"));
     Ok(())

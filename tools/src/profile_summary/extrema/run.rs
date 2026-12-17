@@ -64,6 +64,16 @@ const RECORDINGS: &[(&Study, &str, &str)] = &[
     ),
     (
         &PACKED,
+        "packed-linux",
+        "3adefb018c344d83b44f99f64d0ae95cb04e8d17e310bb1389b0da852c0cbdd8",
+    ),
+    (
+        &PACKED,
+        "packed-macos",
+        "73daf2b5713e5cb79c16b6e89aa5707ef756a641ad059a7870695b75f93d596b",
+    ),
+    (
+        &PACKED,
         "packed-m5",
         "dabacfeb8f9dd0e421e03b958ab5dc23535dcfa3bca73f4ab2fe72e9bf4e5bb8",
     ),

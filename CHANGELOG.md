@@ -33,9 +33,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
-- `MinMaxScaler` clips contiguous rows using slices. [Compare two single-pass loops](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-two-single-pass-loops-take-different-times)
-  with `cargo xtask profile-extrema --packed NEW_DIR`. Both multiply before
-  adding the offset and preserve missing values.
+- `MinMaxScaler` clips packed rows faster in the [33-feature comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-two-single-pass-loops-take-different-times)
+  on Linux and macOS. Run `cargo xtask profile-extrema --packed NEW_DIR`
+  to compare both loops on your machine.
 
 ### Fixed
 
