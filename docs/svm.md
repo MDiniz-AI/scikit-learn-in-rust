@@ -83,6 +83,79 @@ between those fits was `1.10e-4` here and `1.98e-4` upstream at the
 default tolerance. Both fail the checks. At `tol=1e-10` the gaps fell
 to `1.03e-10` and `1.11e-10`, respectively.
 
+## Can a regressor have no support vectors?
+
+Fit `SVR(kernel="linear", max_iter=128)` to `x = [−1, 0, 1, 2]` and
+`y = 2x`. The previous `full` Python solver predicted four zeros. With
+the default `epsilon = 0.1`, both endpoints should touch opposite sides
+of the tube. The fitted values at −1 and 2 must be −1.9 and 3.9, so the
+slope is `5.8 / 3` and the intercept is `1 / 30`. The [new fit](../tests/test_kernel_svr.py)
+gives those values in either build.
+
+Now move **2** to the front, give it zero weight and cap the penalties
+on **−1** and **0**. When does a horizontal line become optimal?
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import SVR
+
+x = np.array([[2.], [-1.], [0.], [1.]])
+y = 2 * x[:, 0]
+weights = [0., .25, .5, 1.]
+for width in (.25, 2.):
+    fit = SVR(kernel="linear", epsilon=width)
+    fit.fit(csr_matrix(x), y, sample_weight=weights)
+    print(fit.support_.tolist(), fit.dual_coef_.toarray().tolist())
+    print(fit.predict([[-2.], [2.]]).tolist())
+# [1, 2, 3] [[-0.25, -0.5, 0.75]]
+# [-1.25, 2.75]
+# [] [[]]
+# [0.0, 0.0]
+```
+
+At **¼**, the signed coefficients sum to zero. The slope is
+`−¼ × (−1) − ½ × 0 + ¾ × 1 = 1`. The last support is below its cap,
+so the line at 1 must equal `2 − ¼`. This fixes the intercept at ¾.
+At **2**, zero is within the tube for every positive-weight target.
+Both the penalty and the squared slope are zero: **no supports**.
+
+With a precomputed kernel, query columns still refer to the **original**
+training rows. In scikit-learn 1.10.0 the first fit reads columns 0, 1,
+2 after dropping the zero-weight row. This makes the slope
+`−¼ × 2 − ½ × (−1) + ¾ × 0 = 0`. Both predictions are ¾ instead.
+Putting the unused row last restores agreement. Compare the
+[one-class boundary](#can-moving-an-unused-row-change-a-prediction).
+
+For a [pipeline search](../tests/test_kernel_svr.py), hold out two new
+rows **−2, 2** with targets **−2, 2**. At width ¼ each error is ¾.
+The validation R² is `1 − 2 × (¾)² / 8 = 55/64`, the highest of the
+scores `[0, 11/16, 55/64, 3/4]` at widths `[2, 1, ¼, 0]`. Passing
+`reg__sample_weight` trains the step. The two held-out weights `1, 2`
+only enter the six-row refit, which changes the intercept to ¼.
+
+**Solver and limits.** Python uses `SVR::fit_with_reference_updates`
+for linear, RBF, polynomial, sigmoid and dense precomputed kernels.
+The signed variables have bounds `[0, C × weight]` and
+`[−C × weight, 0]` per row. Each side has its own gradient, but they
+share one `f32` training kernel row. Prediction uses `f64`.
+`cache_size` defaults to 200 MiB; a smaller-than-row budget streams
+values. Shrinking sets aside bound variables until a full check.
+`n_iter_` counts pair updates. Reaching an explicit `max_iter`, even
+zero, warns and sets `fit_status_ = 1`. The default `−1` uses a ceiling
+of 100,000 updates. Inspect `violation_` for the remaining gradient gap.
+For nonconvex kernels a small gap does not certify a global optimum.
+The ordinary Rust `fit` still uses the `f64` solver.
+
+Use finite targets and features, finite nonnegative weights with positive
+mass, and a symmetric positive semidefinite training Gram matrix when
+precomputing. Callable kernels, sparse precomputed matrices and `verbose`
+are unsupported. Both implementations fail the two integer-weight
+equivalence checks in scikit-learn 1.10.0. Repeating rows changes the
+variance behind `gamma="scale"`: the maximum prediction gap is `2.66e-3`
+at default tolerance. Fixing `gamma=.5` gives `6.59e-4`; tightening
+`tol` to `1e-8` at that fixed scale gives `5.98e-9`.
+
 ## Which class wins a tie?
 
 There are two `ash` rows and one `sky` row. Give the last `ash` row
