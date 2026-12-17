@@ -123,11 +123,13 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   intercepts and stopping diagnostics. The classifier also keeps the class
   order. Both predict on dense or sparse rows after reload without the
   training rows or their dual coefficients. A new `fit` starts from zero.
-- [SVR](svm.md#can-a-regressor-have-no-support-vectors) saves the signed
-  support expansion, intercept, tube width, kernel, original input shape
-  and solver status. A constant fit can have no support rows. Sparse
-  supports stay sparse. A precomputed fit needs one query column per
-  original training row after [reload](../tests/test_kernel_svr.py).
+- [SVR](svm.md#can-a-regressor-have-no-support-vectors) and
+  [NuSVR](svm.md#how-wide-is-a-learned-tube) save the signed support
+  expansion, intercept, tube width, kernel, original input shape and
+  solver status. `NuSVR` recovers its learned `epsilon_` even after
+  [a pipeline search](../tests/test_nu_svr.py). A constant fit can have
+  no support rows. Sparse supports stay sparse. A precomputed fit needs
+  one query column per original training row after [reload](../tests/test_kernel_svr.py).
 - [OneClassSVM](svm.md#can-moving-an-unused-row-change-a-prediction)
   keeps the support rows, their original indices, dual coefficients,
   offset, input shape and stopping diagnostics. Sparse supports stay
