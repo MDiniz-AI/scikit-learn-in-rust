@@ -332,9 +332,14 @@ midpoint is 1.25 even though **neither build wins more often**.
 
 ### Does a median need a full sort?
 
+**No.** Reusing partitions won all 44 shuffled fits on the
+[two hosted machines](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50053849419).
+On ordered data, the original sort won 16 of 22 Linux fits. The order
+of the readings matters even when the requested percentiles are the same.
+
 `RobustScaler` needs at most six ranks per feature: two for the median
-and two neighbors for each percentile. Does selecting each rank separately
-beat sorting once? On the local M5 it depended on the readings:
+and two neighbors for each percentile. First we tried selecting each
+rank separately on the local M5:
 
 | Training column | Full sort, ms | Separate selections, ms | Paired ratio [range] | Wins |
 |---|---:|---:|---:|---:|
@@ -361,18 +366,44 @@ three patterns, both builds agree on all 102 fitted statistics and
 uses the same inputs and also checks adjusted percentiles and
 [sparse zeros](docs/scaling.md#can-one-missing-zero-change-a-score) after reload.
 
-| Fit, M5 Pro | [Seed 167](docs/profiles/robust-m5-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-m5-731.json) · ratio [range] | Wins |
-|---|---:|---:|---:|
-| Shuffled | 2.7437 [2.6851, 2.7967] | 2.8310 [2.6895, 2.9353] | 22/22 |
-| Repeated ticks and NaNs | 1.1150 [1.0566, 1.1562] | 1.1342 [1.0960, 1.2030] | 18/22 |
-| Ordered | 1.2084 [1.1459, 1.2668] | 1.2071 [1.1252, 1.3740] | 21/22 |
+Above 1 favors shared ranks. The two seeds change **launch order**,
+not the data. Each range resamples [reversed blocks](#comparing-two-native-builds)
+within one schedule. Wins count faster fits across both schedules.
 
-**Costs.** On shuffled training data the forward transform still lost
-15/22 pairs to the original, with paired increases of 1.9 and 0.6 µs.
-The ordered inverse lost ground on the second schedule, `0.9742
-[0.9654, 0.9782]`. Extra fit RSS rose from 0.547 to 0.656 MiB on all
-six rows. [Follow-up #516](https://github.com/dmoliveira/scikit-learn-in-rust/issues/516)
-tracks the fit buffer and query passes.
+| Host · raw schedules | Training | Seed 167 · ratio [range] | Seed 731 · ratio [range] | Wins |
+|---|---|---:|---:|---:|
+| Linux Xeon [167](docs/profiles/robust-linux-167.json) / [731](docs/profiles/robust-linux-731.json) | Shuffled | 3.6239 [3.6027, 3.6348] | 3.6270 [3.6051, 3.6311] | 22/22 |
+| Linux Xeon | Repeated ticks and NaNs | 1.0623 [1.0608, 1.0630] | 1.0580 [1.0575, 1.0608] | 22/22 |
+| Linux Xeon | Ordered | 0.9986 [0.9975, 0.9994] | 0.9972 [0.9966, 0.9977] | 6/22 |
+| macOS virtual M1 [167](docs/profiles/robust-macos-167.json) / [731](docs/profiles/robust-macos-731.json) | Shuffled | 2.5071 [2.2901, 2.9900] | 2.3056 [2.1171, 2.5076] | 22/22 |
+| macOS virtual M1 | Repeated ticks and NaNs | 0.9287 [0.8809, 0.9964] | 0.9509 [0.7293, 1.1490] | 7/22 |
+| macOS virtual M1 | Ordered | 0.8965 [0.8472, 1.0906] | 1.0400 [0.9503, 1.1516] | 10/22 |
+| Local M5 Pro [167](docs/profiles/robust-m5-167.json) / [731](docs/profiles/robust-m5-731.json) | Shuffled | 2.7437 [2.6851, 2.7967] | 2.8310 [2.6895, 2.9353] | 22/22 |
+| Local M5 Pro | Repeated ticks and NaNs | 1.1150 [1.0566, 1.1562] | 1.1342 [1.0960, 1.2030] | 18/22 |
+| Local M5 Pro | Ordered | 1.2084 [1.1459, 1.2668] | 1.2071 [1.1252, 1.3740] | 21/22 |
+
+**How large is the difference?** On Linux the first shuffled fit fell
+from 32.5261 to 8.9675 ms. Its paired saving was 23.5572 ms. The two
+ordered losses cost 7.7 and 15.7 µs per fit. On the virtual M1 both
+ordered ranges include 1. With repeated ticks on the second schedule,
+the separate medians fell from 8.7477 to 8.6273 ms, yet **only 5/12
+pairs won** and the paired cost was +0.4356 ms.
+
+**Query controls.** The queries are identical across training patterns.
+On Linux, the ordered forward ratios were 1.0042 and 1.0039, but the
+second ordered inverse lost 10/12 pairs. On the virtual M1 both ordered
+query phases lost on the first schedule and were inconclusive on the
+second. On M5 the shuffled forward transform lost 15/22 pairs, costing
+1.9 and 0.6 µs per batch. Its ordered inverse also lost on the second
+schedule, `0.9742 [0.9654, 0.9782]`.
+
+**Memory.** Extra fit RSS rose on every host: by 64 KiB on Linux,
+64–120 KiB on the virtual M1 and 112 KiB on M5. A smaller increment
+can still mean a larger peak. For repeated ticks on the first M1
+schedule, the forward pass started at 13.992 → 15.320 MiB. Its extra
+RSS fell from 0.547 to 0.031 MiB, but the peak rose from 14.602 to
+15.352 MiB. [Follow-up #516](https://github.com/dmoliveira/scikit-learn-in-rust/issues/516)
+tests the fit buffer and query passes.
 
 ```sh
 cargo xtask profile-robust --check
@@ -380,13 +411,11 @@ cargo xtask reference preprocessing_reference
 cargo xtask profile-robust target/robust
 ```
 
-The first command replays the archive offline. The last needs the two
+The first command replays all nine recordings offline. The last needs the two
 commits, cached crates and a new output directory. It isolates both builds,
 checks the worker hashes and launches **132 fresh processes**, one Rayon
 thread each, with seven timed calls per phase after a memory pass.
-The seeds change **launch order**, not the data. Above 1 favors shared
-ranks. Ranges use the [reversed blocks](#comparing-two-native-builds)
-above. `cargo xtask profile-summary target/robust/robust-167.json`
+`cargo xtask profile-summary target/robust/robust-167.json`
 checks one recording and shows the order splits and all three RSS measures.
 
 ### Does clipping save a pass?
