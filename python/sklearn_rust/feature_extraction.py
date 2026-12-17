@@ -22,10 +22,17 @@ def _output(model, x, sparse):
 
 class _Text(_Transformer):
     _transformer = False
-    _params = ("sparse_output",)
+    _params: tuple[str, ...] = ("binary", "sparse_output")
+    binary = False  # Older pickles always used occurrence counts.
 
-    def __init__(self, *, sparse_output=False):
+    def __init__(self, *, binary=False, sparse_output=False):
+        self.binary = binary
         self.sparse_output = sparse_output
+
+    def _binary(self):
+        if not isinstance(self.binary, (bool, np.bool_)):
+            raise ValueError("Expected a boolean for binary")
+        return bool(self.binary)
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -34,6 +41,7 @@ class _Text(_Transformer):
         return tags
 
     def fit(self, raw_documents, y=None):
+        self._binary()
         options = self._weighting() if self._weighted else None
         model = _native.Vocabulary(_documents(raw_documents), options)
         self.vocabulary_ = {term: i for i, term in enumerate(model.terms())}
@@ -43,7 +51,9 @@ class _Text(_Transformer):
         return self
 
     def transform(self, raw_documents):
-        return _output(self._fitted(), _documents(raw_documents), self.sparse_output)
+        model = self._fitted()
+        binary = self._binary()
+        return _unpack(model.transform(_documents(raw_documents), self.sparse_output, binary))
 
     def fit_transform(self, raw_documents, y=None):
         docs = _documents(raw_documents)
@@ -54,12 +64,12 @@ class _Text(_Transformer):
 
 
 class CountVectorizer(_Text):
-    """Count lowercase words of at least two characters in a fitted vocabulary."""
+    """Count lowercase words of at least two characters, once per document if binary."""
     _weighted = False
 
 
 class _Tfidf:
-    _params = ("norm", "use_idf", "smooth_idf", "sublinear_tf", "sparse_output")
+    _params: tuple[str, ...] = ("norm", "use_idf", "smooth_idf", "sublinear_tf", "sparse_output")
 
     def __init__(self, *, norm="l2", use_idf=True, smooth_idf=True, sublinear_tf=False,
                  sparse_output=False):
@@ -83,8 +93,15 @@ class _Tfidf:
 
 
 class TfidfVectorizer(_Tfidf, _Text):
-    """Learn word unigrams and weight counts with optional IDF and row normalization."""
+    """Weight word counts or binary presence with optional IDF and row normalization."""
     _weighted = True
+    _params = ("binary", *_Tfidf._params)
+
+    def __init__(self, *, binary=False, norm="l2", use_idf=True, smooth_idf=True,
+                 sublinear_tf=False, sparse_output=False):
+        super().__init__(norm=norm, use_idf=use_idf, smooth_idf=smooth_idf,
+                         sublinear_tf=sublinear_tf, sparse_output=sparse_output)
+        self.binary = binary
 
 
 class TfidfTransformer(_Tfidf, _OneToOne):
