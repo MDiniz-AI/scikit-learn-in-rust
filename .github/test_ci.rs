@@ -97,6 +97,13 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     ] {
         route(&[path], &JOBS, &["ridge_classifier_reference"]);
     }
+    for path in [
+        "src/ensemble/histogram.rs",
+        "src/ensemble/histogram/features/pcg.rs",
+        "benchmarks/tests/histogram_reference/features.rs",
+    ] {
+        route(&[path], &JOBS, &["histogram_reference"]);
+    }
     route(
         &[
             "Cargo.toml",
