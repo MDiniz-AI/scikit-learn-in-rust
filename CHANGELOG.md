@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
+  sparse inputs to dense coordinates in a Python type checker.
+  [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
+
 ## 0.10.0 — 2026-12-17
 
 Can a row with **zero weight** change a prediction?
