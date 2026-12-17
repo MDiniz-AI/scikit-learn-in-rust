@@ -9,6 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Set `class_prior` on `BernoulliNB`, `CategoricalNB`, `MultinomialNB`
+  and `ComplementNB` in sorted class order. Try the [seventh word](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-unseen-class-win)
+  to see a document overturn a prior after a restart. `ComplementNB`
+  also accepts `fit_prior`; it reports priors but omits them from scores
+  when comparing two or more classes.
 - Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
   and predict on dense or compressed rows. Refit to use compensated class
   means in both layouts. Near a boundary, labels can differ from the CSR

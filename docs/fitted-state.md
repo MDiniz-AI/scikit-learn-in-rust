@@ -71,7 +71,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
-  including those reserved but never observed.
+  including those reserved but never observed. All four remember
+  [fixed class priors](#can-an-unseen-class-win).
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
   retain their learning clocks. If averaging is paused, the next call can
   [resume the average](../tests/test_fitted_state.py) after loading.
@@ -810,6 +811,46 @@ explains why repeated gaps matter. For observed sum `s`, count `n > 0`
 and `g` gaps, a fill `f` moves the column mean by
 `g / (n + g) × (f − s / n)`. The proof clears denominators and uses
 exact arithmetic. Zeros count whether stored or implicit.
+
+## Can an unseen class win?
+
+Tell `MultinomialNB` to expect classes `[41, 7, 12]`, then show it just
+three documents. Each column counts occurrences of one word.
+
+| Document | First word | Second word | Class |
+|---|---:|---:|---:|
+| A | 0 | 1 | 41 |
+| B | 1 | 0 | 7 |
+| C | 1 | 1 | 7 |
+
+The fitted order is **7, 12, 41**. By default their prior probabilities
+are 2/3, 0 and 1/3. No amount of evidence in a query can rescue class
+12 from a zero prior. Try `class_prior=[1, 3, 0]` instead. These masses
+follow the fitted order, override `fit_prior` and exclude class 41.
+
+With one smoothing count per word, the first word has probability
+`(2 + 1) / (3 + 2) = 3/5` in class 7 and `1/2` in the unseen class 12.
+For a single occurrence the scores are `3/5` and `3 × 1/2`. Normalize:
+**class 12 wins with probability 5/7**. Now repeat the first word.
+Each copy multiplies the odds for 7 over 12 by `6/5`. The prior applies
+just once. Six copies fall short (`46,656 < 46,875`); seven suffice
+(`279,936 > 234,375`). The [Lean proof](../proofs/NaiveBayes.lean)
+`seventh_token` checks the switch for every nonnegative count.
+
+In Rust use `DiscreteOptions::fit_with_prior` or
+`CategoricalNB::fit_with_prior`. A plain `partial_fit` keeps the masses;
+`partial_fit_with_prior` can replace them or clear them with `None`.
+In Python, changing the parameter takes effect on the next successful
+fit or update. `class_log_prior_` exposes the logs of the masses without
+rescaling. Pass one finite, nonnegative mass per class with at least one
+positive entry. `fit_prior=False` without fixed masses gives equal priors.
+**Exception:** `ComplementNB` reports the same priors but omits them from
+scores when comparing two or more classes.
+
+Run `cargo test --locked --features serde --test discrete_state` to
+[reload the model](../tests/discrete_state.rs) and try the seventh word
+in CSR. The [binding tests](../tests/test_text.py) compare the four
+estimators with scikit-learn, including a change of prior after a restart.
 
 ## Does an unused category matter?
 
