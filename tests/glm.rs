@@ -6,7 +6,7 @@ use sklearn_rust::{
     },
     metrics::native::{
         d2_tweedie_score, mean_gamma_deviance, mean_poisson_deviance, mean_tweedie_deviance,
-        r2_score,
+        mean_tweedie_deviance_with_sample_weight, r2_score,
     },
 };
 
@@ -37,9 +37,40 @@ fn weighted_group_rates_and_scale_invariance() -> Result<()> {
         let scaled = model.fit_with_sample_weight(&x, &y, &(&w * 16.))?;
         assert_eq!(fit.coef, scaled.coef);
         assert_eq!(fit.intercept, scaled.intercept);
-        assert!(fit.score_with_sample_weight(&x, &y, &w)? > 0.);
+        let reversed = model.fit_with_sample_weight(&sparse, &y, &(-&w))?;
+        assert_eq!(fit.coef, reversed.coef);
+        assert_eq!(fit.intercept, reversed.intercept);
+        assert_eq!(fit.loss, reversed.loss);
+        let score = fit.score_with_sample_weight(&x, &y, &w)?;
+        assert!(score > 0.);
+        assert_eq!(
+            score,
+            reversed.score_with_sample_weight(&sparse, &y, &(-&w))?
+        );
         let resumed = model.fit_from(&x, &y, Some(&w), Some(&fit))?;
         assert!(resumed.loss <= fit.loss + 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn deviance_checks_original_weight_signs_before_division() -> Result<()> {
+    let y = array![1., 2., 3.];
+    let prediction = array![1., 1., 1.];
+    let loss = |w: &Vector| mean_tweedie_deviance_with_sample_weight(&y, &prediction, 0., w);
+    let tiny = f64::from_bits(1);
+    let w = array![-0., -tiny, -2. * tiny];
+    assert_eq!(loss(&w)?, 3.);
+    assert_eq!(loss(&(-&w))?, 3.);
+    for invalid in [
+        array![0., -0., 0.],
+        array![f64::MAX, -tiny, 0.],
+        array![-f64::MAX, 0., tiny],
+        array![0., -f64::MAX, -f64::MAX],
+        array![-1., 1., 0.],
+        array![-1., f64::NEG_INFINITY, 0.],
+    ] {
+        assert!(loss(&invalid).is_err());
     }
     Ok(())
 }

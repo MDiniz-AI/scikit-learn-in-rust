@@ -114,8 +114,8 @@ impl Targets<'_> {
             weights,
             n,
             Rules {
-                negative: true,
-                ..Rules::FINITE_MASS
+                finite_total: true,
+                ..Rules::SIGNED
             },
         )?;
         Ok(())
