@@ -5,6 +5,12 @@ or pick a three-minute notebook. Each has three short sections, two saved
 figures and one experiment. Uncheck **Show Rust cells** to read through the
 figures first. **Save animation as SVG** gives you a replay for offline use.
 
+**Reproduce this result** links the slider to the selected row of a checked
+table. Start with [the same sensor in two memory layouts](../docs/research/anchors.md)
+or [a reading that hides its own error](../docs/research/anchors.md#can-a-reading-hide-its-own-error).
+The guide includes exact calculations, Python checks and three executable
+examples of the assumptions in the Lean proofs.
+
 | Question | Look for | Rust notebook |
 |---|---|---|
 | [One rush hour or two?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kde.html) | Two density peaks merging as bandwidth grows | [kde.ipynb](kde.ipynb) |
@@ -52,8 +58,12 @@ For the math behind two of the charts, see the Lean proofs for
 
 ```sh
 cargo xtask notebooks
+python -m pip install -r benchmarks/requirements.txt
+python benchmarks/notebook_anchors.py --book ridge-cv
 ```
 
-This runs the Rust cells locally and checks their saved results. To use
+The first command runs the Rust cells and checks their saved results.
+The last two use Python 3.12 to verify the Ridge table independently.
+Omit `--book ridge-cv` to check all 288 settings. To use
 the checkout in Jupyter too, replace the `:dep` line with
 `:dep sklearn_notebooks = { path = "/absolute/path/to/notebooks" }`.

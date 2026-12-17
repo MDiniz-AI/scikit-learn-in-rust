@@ -1515,6 +1515,12 @@ block. The result has 108 columns. Compare logistic regression with constant
 training class probabilities. F1 uses `>50K` as positive. These labels
 describe a historical US census sample, not current or individual prospects.
 
+**Can a perfect copy have zero importance?** [Shuffle age, its copy or
+both](docs/research/permutation.md) on the same held-out rows. Compare
+two feature budgets in native histogram boosting. The exercise includes
+a two-row calculation, five development folds and twelve independent
+synthetic controls.
+
 #### Bike Sharing: can a calendar predict a future year?
 
 ```sh
