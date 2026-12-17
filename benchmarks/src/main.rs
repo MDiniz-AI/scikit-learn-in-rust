@@ -282,6 +282,9 @@ fn main() -> Result<()> {
     if env::args().nth(1).as_deref() == Some("rotations") {
         return research::rotations();
     }
+    if env::args().nth(1).as_deref() == Some("intervals") {
+        return research::intervals();
+    }
     if env::args().nth(1).as_deref() == Some("notebook-check") {
         return research::notebooks();
     }
