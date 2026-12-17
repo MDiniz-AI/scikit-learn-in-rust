@@ -20,6 +20,29 @@ theorem binary_bucket_cancellation (pos neg : Nat) :
   dsimp only
   split <;> split <;> omega
 
+-- One count per document comes from the first occurrence. All other
+-- occurrences are repeats. Blank documents contribute zero to both sums.
+theorem term_frequency_split (rows : List Nat) :
+    rows.sum = (rows.map (fun n => if n = 0 then 0 else 1)).sum +
+      (rows.map (fun n => n - 1)).sum := by
+  induction rows with
+  | nil => rfl
+  | cons n ns ih =>
+    simp only [List.map_cons, List.sum_cons]
+    split <;> omega
+
+-- Suppose b occurs in more documents. With one slot and no tie,
+-- a wins by raw count exactly when its extra repeats erase that lead.
+theorem binary_budget_flip (a b : List Nat) :
+    let hits := fun (xs : List Nat) => (xs.map (fun n => if n = 0 then 0 else 1)).sum
+    let repeats := fun (xs : List Nat) => (xs.map (fun n => n - 1)).sum
+    hits a < hits b →
+      (b.sum < a.sum ↔ hits b - hits a + repeats b < repeats a) := by
+  have ha := term_frequency_split a
+  have hb := term_frequency_split b
+  dsimp only
+  omega
+
 -- Encoding consults the training vocabulary, not the numeric value.
 -- Looking up names again recovers precisely the known entries, including
 -- an explicit zero (or any other value), in the original record order.

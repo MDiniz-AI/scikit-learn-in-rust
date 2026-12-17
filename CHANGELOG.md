@@ -9,6 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Learn a vocabulary in one pass with Rust `VocabularyBuilder` or Python
+  `CountVectorizer` and `TfidfVectorizer`. Filter by document frequency,
+  limit the number of words or declare columns in advance. Python also
+  accepts files, callbacks and character windows.
+  [Which word gets the only column?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md)
 - Stream documents through `HashingVectorizer`. Choose word or character
   windows, signs, binary presence and normalization. Python also accepts
   byte streams, files, custom analyzers and output dtypes.
@@ -28,6 +33,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- New Python `CountVectorizer` instances return `int64` counts. Pass
+  `dtype="float64"` to keep floating-point counts. Older pickles keep
+  their floating-point default. Use `sparse_output=True` for SciPy CSR.
 - `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
   A zero input still adds no entry. Python hashes bytes directly, treats
   string values as `name=value`, and requires string or byte names for
