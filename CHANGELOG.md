@@ -30,6 +30,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Type check chained `NearestNeighbors` and `NearestCentroid` calls.
   [Try both query forms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-result-does-a-neighbor-query-return):
   `return_distance=False` gives indices alone, while the default gives distances and indices.
+- [Verify forecast answers and decisions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#can-the-clocks-match-when-the-scores-are-wrong)
+  with `benchmarks/check_replication.py`. New `--pairs` summaries include
+  the answer count and SHA-256, including forecasts made during warm-up.
 - Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
   The row-major fit still cost 16–39 µs more by paired median on macOS,
   but none of the four comparisons established a slowdown beyond the controls.
