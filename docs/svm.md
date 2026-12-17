@@ -118,6 +118,13 @@ Dense and sparse predictions start at the bias and add products in
 column order. Regrouping those additions can [turn a positive margin
 into a tie](../tests/svm_linear.rs).
 
+**What if the exact margin is zero but the fitted margins are not?**
+In a [weighted one-hot search](reliability/README.md#same-fold-scores-same-label)
+all 18 fold scores agreed. For an unseen hue, Rust returned `−3.81e-13`
+and scikit-learn `+6.72e-13` at `tol=1e-9`. The signs select different
+labels. [Change the tolerance or the query](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=5)
+to see which columns contribute.
+
 The [Python L2 one-vs-rest solver](../tests/test_linear_svc.py) accepts
 hinge and squared hinge in the default and `full` builds. Each class
 needs positive mass. In multiclass fits, only the positive side gets
