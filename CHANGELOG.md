@@ -32,6 +32,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
   to see whether a speedup holds in both launch orders.
 
+### Fixed
+
+- [Retry a rejected Python Ridge CV fit with the same generator](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-you-retry-a-one-shot-split).
+  `RidgeCV` and `RidgeClassifierCV` now check inputs before taking the
+  first fold. `RidgeCV` also accepts scalar sample weights, reports
+  multi-output support and checks query width and complex values.
+
 ## 0.12.0 — 2026-12-17
 
 What happens when a customer orders a color you never saw in training?
