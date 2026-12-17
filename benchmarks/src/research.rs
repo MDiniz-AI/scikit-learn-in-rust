@@ -12,10 +12,13 @@ use std::{
 };
 
 mod masked;
+mod rotations;
 pub use masked::masked_nmf;
+pub use rotations::rotations;
 
 fn worker(mode: &str) -> Result<Command> {
-    let mut cmd = Command::new(prepare(false)?);
+    let needs_digits = matches!(mode, "rotations" | "check-rotations");
+    let mut cmd = Command::new(prepare(needs_digits)?);
     reference_env(&mut cmd)?;
     limit_threads(&mut cmd, 1);
     cmd.env("PYTHONDONTWRITEBYTECODE", "1")

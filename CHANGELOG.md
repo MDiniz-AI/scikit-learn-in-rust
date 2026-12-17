@@ -9,9 +9,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
+  Check the diagram, replay the tree paths and see which quality or
+  throughput requirement each group of seeds missed.
 - Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md).
   Compare subgroup coverage and the cost of delayed answers with a
   rolling window, then replay the endpoints and scores with Rust.
+- [Restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
+  after 17 of 40 fits. Check every score, interrupt a write and compare
+  the work saved with the time spent on checkpoints.
 - Use `cargo xtask weight-repeat` to [run both slots with one executable](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-launch-order-change-the-result).
   `cargo xtask profile-summary` now reports the first-to-second timing
   ratio alongside the build comparison for balanced, seeded runs.
