@@ -29,7 +29,7 @@ fn record<'a>(
             && row.operation == operation
             && row.representation == if input["csr"] == true { "CSR" } else { "dense" }
             && row.tolerance == if case == "invalid" { 0. } else { 1e-12 }
-            && row.reason.is_some() == (operation == HOLDOUT),
+            && row.reason.is_some() == (operation == HOLDOUT && report.revision == STUDY),
         "unexpected {case} comparison for {name}"
     );
     Ok(row)
@@ -162,14 +162,16 @@ fn adam() -> Expected {
     result
 }
 
-fn validation(row: &Measurement) -> Result<()> {
+fn validation(row: &Measurement, historical: bool) -> Result<()> {
     let [w, b] = initial();
     // Both splits hold out indices 1, 3. The first call scores zero
     // twice and restores its first epoch. Now train on [4, 4] and score
-    // on [-1, 1]: R² = -bias². Only the choice of epoch differs.
+    // on [-1, 1]: R² = -bias². Neither epoch beats zero. Only the
+    // original Rust study restored the first epoch of the second call.
     let first = 2. + b / 4.;
     let last = 3. + b / 8.;
-    for (values, selected) in [(&row.rust, first), (&row.reference, last)] {
+    let rust = if historical { first } else { last };
+    for (values, selected) in [(&row.rust, rust), (&row.reference, last)] {
         let mut result = Expected::default();
         result.state("Saved", 4, [w, b / 2.], b * b / 8.);
         result.0.push(("Saved · Validation 1".into(), 0.));
@@ -229,7 +231,8 @@ pub(super) fn verify(report: &Report) -> Result<()> {
                 "estimator":name, "x":[[0],[0],[0],[0]], "y":[0,0,0,0], "query":[[0]],
                 "options":options, "calls":["fit"], "update":{"x":[[0],[0],[0],[0]], "y":[4,-1,4,1]}
             });
-            validation(record(report, input, "difficult", HOLDOUT)?)?;
+            let holdout = record(report, input, "difficult", HOLDOUT)?;
+            validation(holdout, report.revision == STUDY)?;
             batch["update"] = json!({"x":[[0,0],[2,0]], "y":[1,-1]});
             "two features after reloading a one-feature fit"
         };
@@ -292,6 +295,27 @@ mod tests {
         assert!(verify(&report).is_err());
         let mut report = archive();
         report.records.retain(|r| r.operation != SGD);
+        assert!(verify(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_later_revision_cannot_inherit_the_old_validation_choice() -> Result<()> {
+        let mut report = archive();
+        report.revision = "a".repeat(40);
+        assert!(verify(&report).is_err());
+        let index = report
+            .records
+            .iter()
+            .position(|r| r.operation == HOLDOUT)
+            .unwrap();
+        report.records[index].reason = None;
+        assert!(verify(&report).is_err());
+        let row = &mut report.records[index];
+        row.rust.clone_from(&row.reference);
+        row.observed = 0.;
+        verify(&report)?;
+        report.revision = STUDY.into();
         assert!(verify(&report).is_err());
         Ok(())
     }
