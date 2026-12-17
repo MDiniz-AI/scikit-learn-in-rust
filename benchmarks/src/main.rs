@@ -218,9 +218,6 @@ fn invoke_worker<T: serde::de::DeserializeOwned>(
 }
 
 fn main() -> Result<()> {
-    if env::args().nth(1).as_deref() == Some("movie-ranking") {
-        return real::movielens::ranking::run();
-    }
     if env::args().nth(1).as_deref() == Some("streams") {
         return streams::run(env::args().skip(1));
     }
@@ -267,6 +264,9 @@ fn main() -> Result<()> {
     }
     if env::args().nth(1).as_deref() == Some("dataset") {
         return cache::command(env::args().skip(2));
+    }
+    if env::args().nth(1).as_deref() == Some("movie-ranking") {
+        return real::movielens::ranking::run();
     }
     if env::args().nth(1).as_deref() == Some("__worker") {
         let job = serde_json::from_reader(io::stdin())?;
