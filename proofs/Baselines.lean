@@ -534,6 +534,27 @@ theorem one_hot_zero_gap {α : Type} (first : α) (rest : List α) :
     oneHotLabel (first :: rest) true none ≠ oneHotLabel rest false none := by
   simp [oneHotLabel]
 
+-- Each ordinary ordinal code is a position. Which vocabulary changes
+-- preserve the meaning of every previously valid code, even unused ones?
+theorem declared_code_stability {α : Type} (old new : List α) :
+    (∀ i, i < old.length → new[i]? = old[i]?) ↔ ∃ extra, new = old ++ extra := by
+  constructor
+  · induction old generalizing new with
+    | nil => exact fun _ => ⟨new, rfl⟩
+    | cons first rest ih =>
+      intro same
+      have zero := same 0 (by simp)
+      cases new with
+      | nil => simp at zero
+      | cons head other =>
+        have eq : head = first := by simpa using zero
+        obtain ⟨extra, tail⟩ := ih other (by
+          intro i hi
+          simpa using same (i + 1) (by simpa using hi))
+        exact ⟨extra, by simp [eq, tail]⟩
+  · rintro ⟨extra, rfl⟩ i hi
+    exact List.getElem?_append_left hi
+
 -- In a column with n ordinary levels and a learned NaN at index n,
 -- restore the missing index before checking for an unknown. The input
 -- uses none for the NaN token; the output uses none for an unknown.

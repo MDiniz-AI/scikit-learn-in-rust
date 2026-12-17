@@ -1,9 +1,8 @@
-use super::labels::{LabelEncoder, indicators, lookup};
+use super::labels::{LabelEncoder, LabelOrder, indicators};
 use crate::{
     Matrix, Result,
     csr::{CsrMatrix, Features},
 };
-use std::cmp::Ordering;
 
 /// One column per class. Repeated labels count once; unknown labels are ignored.
 ///
@@ -21,53 +20,25 @@ use std::cmp::Ordering;
 #[derive(Clone)]
 pub struct MultiLabelBinarizer<T> {
     classes: Vec<T>,
-    // Sorted rank → output column. Empty for the common, already sorted case.
-    by_label: Vec<usize>,
+    by_label: LabelOrder,
 }
 
 impl<T: PartialOrd> MultiLabelBinarizer<T> {
     fn learned(encoder: LabelEncoder<T>) -> Self {
         Self {
             classes: encoder.into_classes(),
-            by_label: Vec::new(),
+            by_label: LabelOrder::default(),
         }
     }
 
     /// Preserve the declared order without storing a second copy of any label.
     pub fn from_classes(classes: Vec<T>) -> Result<Self> {
-        if classes.iter().any(|v| v.partial_cmp(v).is_none()) {
-            return Err("unordered class");
-        }
-        let mut by_label = Vec::new();
-        if !classes.is_sorted_by(|a, b| a < b) {
-            by_label.extend(0..classes.len());
-            by_label.sort_unstable_by(|&a, &b| {
-                classes[a]
-                    .partial_cmp(&classes[b])
-                    .unwrap_or(Ordering::Equal)
-            });
-            if !by_label.is_sorted_by(|&a, &b| classes[a] < classes[b]) {
-                return Err("expected comparable classes without duplicates");
-            }
-        }
+        let by_label = LabelOrder::declared(&classes)?;
         Ok(Self { classes, by_label })
     }
 
     pub fn classes(&self) -> &[T] {
         &self.classes
-    }
-
-    fn column(&self, value: &T) -> Result<Option<usize>> {
-        if self.by_label.is_empty() {
-            return lookup(&self.classes, value);
-        }
-        if value.partial_cmp(value).is_none() {
-            return Err("unordered category");
-        }
-        let found = self
-            .by_label
-            .binary_search_by(|&i| self.classes[i].partial_cmp(value).unwrap_or(Ordering::Less));
-        Ok(found.ok().map(|rank| self.by_label[rank]))
     }
 
     /// Replace `columns` with the sorted, distinct positives for one row.
@@ -81,7 +52,7 @@ impl<T: PartialOrd> MultiLabelBinarizer<T> {
     ) -> Result<()> {
         columns.clear();
         for value in row {
-            match self.column(value)? {
+            match self.by_label.lookup(&self.classes, value)? {
                 Some(i) => columns.push(i),
                 None => unknown(value),
             }
@@ -152,7 +123,7 @@ mod checkpoint {
 
     impl<T: Serialize> Serialize for MultiLabelBinarizer<T> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            if self.by_label.is_empty() && !self.classes.is_empty() {
+            if self.by_label.is_identity() && !self.classes.is_empty() {
                 self.classes.serialize(s)
             } else {
                 Declared {
