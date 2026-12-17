@@ -574,8 +574,7 @@ class _Classifier(_Estimator):
         labels = _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
-        if labels.dtype.kind == "c":
-            raise ValueError("Complex data not supported")
+        _check_real(labels)
         if not _valid_label_numbers(labels, discrete=True):
             raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)

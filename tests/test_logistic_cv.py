@@ -117,6 +117,28 @@ def test_bad_shapes_preserve_the_fitted_model_and_the_next_split(rows):
     assert_array_equal(model.fit(rows(x), y).decision_function(x), previous)
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_invalid_values_do_not_draw_external_folds(rows):
+    x, y, w = problem(False)
+    folds = iter(GroupKFold(3).split(x, y, np.arange(len(y)) // 8))
+    model = rust.LogisticRegressionCV(cv=folds, alphas=[1.], scoring="accuracy")
+    bad = x.copy()
+    bad[1, 0] = np.nan
+    complex_weights = np.array([np.complex128(1 + 2j)] * len(y), dtype=object)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(rows(x), y, sample_weight=complex_weights)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(rows(x), np.full(y.shape, 1j, dtype=object))
+    with pytest.raises(ValueError, match="two classes"):
+        model.fit(rows(x), np.zeros(len(y)))
+    with pytest.raises(ValueError, match="finite"):
+        model.fit(rows(bad), y)
+    for invalid in (-w, w * np.nan, w * 0, w[:-1]):
+        with pytest.raises(ValueError, match="weight"):
+            model.fit(rows(x), y, sample_weight=invalid)
+    assert model.fit(rows(x), y, sample_weight=w).scores_.shape == (3, 1, 1)
+
+
 def test_scoring_distinguishes_adjacent_integer_keys_above_int64():
     x = [[1., 0.], [0., 2.], [3., 1.], [1., 3.]] * 4
     y = [2**63, 2**63 + 1, 0, 2**63 + 1] * 4

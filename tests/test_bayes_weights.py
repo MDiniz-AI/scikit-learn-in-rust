@@ -73,19 +73,6 @@ def test_integer_weights_repeat_rows_with_a_fixed_vocabulary(name):
     _compare(weighted, repeated, X)
 
 
-def test_reloaded_batch_uses_the_declared_integer_columns(restore):
-    rows = sparse.csr_matrix([[8., 1.], [1., 5.]])
-    classes = np.array([2**53, 2**53 + 1], dtype=np.int64)
-    batch = classes[::-1].astype(np.uint64)
-    model = rust.MultinomialNB().partial_fit(rows, batch, classes=classes)
-    assert_array_equal(model.class_count_, [1., 1.])
-    assert_array_equal(model.feature_count_, [[1., 5.], [8., 1.]])
-    saved = restore(model)
-    saved.partial_fit(rows, batch, sample_weight=[2., .5])
-    assert_array_equal(saved.feature_count_, [[1.5, 7.5], [24., 3.]])
-    assert_array_equal(model.class_count_, [1., 1.])
-
-
 def test_normalized_complement_ties_use_the_fitted_setting_after_reload(restore):
     # The weighted first class contains one token and the second is empty.
     # The reported prior cannot break a tie in multiclass ComplementNB.
@@ -191,3 +178,16 @@ def test_only_the_classifier_receives_document_weights():
     assert_array_equal(saved.named_steps["nb"].feature_count_, [[0., 0., .5], [0., 2., 0.], [0., 0., 0.]])
     assert_allclose(saved.predict_proba(queries), ref.predict_proba(queries), atol=1e-13)
     assert saved.score(queries, Y, sample_weight=WEIGHTS) == ref.score(queries, Y, sample_weight=WEIGHTS)
+
+
+def test_reloaded_batch_uses_the_declared_integer_columns(restore):
+    rows = sparse.csr_matrix([[8., 1.], [1., 5.]])
+    classes = np.array([2**53, 2**53 + 1], dtype=np.int64)
+    batch = classes[::-1].astype(np.uint64)
+    model = rust.MultinomialNB().partial_fit(rows, batch, classes=classes)
+    assert_array_equal(model.class_count_, [1., 1.])
+    assert_array_equal(model.feature_count_, [[1., 5.], [8., 1.]])
+    saved = restore(model)
+    saved.partial_fit(rows, batch, sample_weight=[2., .5])
+    assert_array_equal(saved.feature_count_, [[1.5, 7.5], [24., 3.]])
+    assert_array_equal(model.class_count_, [1., 1.])

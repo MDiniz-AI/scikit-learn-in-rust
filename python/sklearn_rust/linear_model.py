@@ -1,6 +1,6 @@
 """Linear regression and classification with dense or sparse prediction."""
 import warnings
-from numbers import Real
+from numbers import Integral, Real
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
@@ -266,14 +266,12 @@ def _linear_labels(y):
 
 def _linear_weights(classes, codes, class_weight, sample_weight):
     if sample_weight is not None and not isinstance(sample_weight, Real):
-        sample_weight = np.asarray(sample_weight)
-        if np.iscomplexobj(sample_weight):
-            raise ValueError("Complex data not supported")
+        sample_weight = _real_array(sample_weight)
     w = _weight_vector(sample_weight, len(codes))
     if w is not None and w.shape != codes.shape:
         raise ValueError("Expected one sample weight per row")
     if isinstance(class_weight, dict):
-        factors = _array(_class_factors(classes, class_weight))[codes]
+        factors = _real_array(_class_factors(classes, class_weight))[codes]
         w = factors if w is None else w * factors
     elif class_weight not in (None, "balanced"):
         raise ValueError("Expected None, 'balanced' or a class-weight dictionary")
@@ -956,10 +954,19 @@ class LogisticRegressionCV(LogisticRegression):
         if len(codes) != design.shape[0]:
             raise ValueError("Expected one label per row")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
-        cv = _native_cv(self.cv, X, y, groups)
-        count = cv if isinstance(cv, int) else len(cv)
-        parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
-                    else _integer(self.parallel_folds, "parallel_folds", 1))
+        if self.cv is not None and not isinstance(self.cv, Integral):
+            # Rust checks numeric domains during fitting. For external
+            # splits, catch invalid rows before advancing the iterator.
+            if len(classes) < 2:
+                raise ValueError("Logistic regression requires at least two classes")
+            # CSR construction already checks the stored values.
+            if not hasattr(design, "tocsr"):
+                design = _array(design)
+                if not np.isfinite(design.min()) or not np.isfinite(design.max()):
+                    raise ValueError("Expected finite features")
+            if weights is not None and (not np.isfinite(weights).all() or
+                                        weights.min() < 0 or not weights.any()):
+                raise ValueError("Expected finite nonnegative weights with positive mass")
         if isinstance(self.alphas, (int, np.integer)):
             alphas = _array(_native.Logit.grid(_integer(self.alphas, "alphas", 1)))
         else:
@@ -968,6 +975,10 @@ class LogisticRegressionCV(LogisticRegression):
         if alphas.ndim != 1 or ratios.ndim != 1:
             raise ValueError("Expected one-dimensional alphas and l1_ratios")
         x = _features(design)
+        cv = _native_cv(self.cv, X, y, groups)
+        count = cv if isinstance(cv, int) else len(cv)
+        parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
+                    else _integer(self.parallel_folds, "parallel_folds", 1))
         grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
         solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
                   self.tol, self.store_paths, parallel)
