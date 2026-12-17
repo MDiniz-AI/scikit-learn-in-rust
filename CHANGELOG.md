@@ -51,6 +51,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
   after a label delay. Trace each forecast to its fold and row, check
   group balance and score one-vs-rest `ClassificationStats::specificity`.
+- Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md).
+  Compare subgroup coverage and the cost of delayed answers with a
+  rolling window, then replay the endpoints and scores with Rust.
 - Rust `RandomForest` and `ExtraTrees` classifiers and regressors expose
   `fit_with_sampling` for fractional bootstrap sizes. It returns the fitted
   model and the [number of draws per tree](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-negative-weights-draw-a-tree).
