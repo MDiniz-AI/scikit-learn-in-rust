@@ -12,6 +12,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Choose `RobustScaler` percentiles, scale sparse columns without
   centering, or reuse writable arrays with `copy=False`. [Why does one
   missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-missing-zero-change-a-score)
+  Packed multi-feature queries now center and scale in one loop,
+  [keeping both roundings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-one-pass-keep-two-roundings).
 - Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
   its optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
   Training now rejects a non-finite optimizer update.
@@ -23,6 +25,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check Python types through `RidgeClassifier`, `LogisticRegression` and
   their `CV` variants, from sparse rows to labels and margins.
   [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
+
+### Fixed
+
+- A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
+  now keeps the last update if no validation score beats the earlier
+  record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
 
 ## 0.10.0 — 2026-12-17
 

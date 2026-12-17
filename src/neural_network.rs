@@ -438,6 +438,8 @@ impl MlpRegressorFit {
         )
     }
     /// Refit with a new optimizer, initialized at the learned parameters.
+    /// If validation beats the previous record, restore the first epoch
+    /// with this call's highest score. Otherwise keep the last update.
     pub fn refit<'a>(
         &mut self,
         x: impl Into<Features<'a>>,
@@ -618,6 +620,8 @@ impl MlpClassifierFit {
         )
     }
     /// Refit with a new optimizer, initialized at the learned parameters.
+    /// If validation beats the previous record, restore the first epoch
+    /// with this call's highest score. Otherwise keep the last update.
     pub fn refit<'a>(
         &mut self,
         x: impl Into<Features<'a>>,

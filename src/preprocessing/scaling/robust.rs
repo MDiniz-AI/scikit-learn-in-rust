@@ -282,13 +282,34 @@ impl RobustScaler {
         &self.scale
     }
 
+    // One traversal, still two roundings. Keep the broadcast operations
+    // for a single feature or views without contiguous rows.
+    fn packed(&self, x: &Matrix, op: impl Fn(f64, f64, f64) -> f64) -> Option<Matrix> {
+        let width = x.ncols();
+        if width == 1 {
+            return None;
+        }
+        let rows = x.as_slice()?.chunks_exact(width);
+        let center = self.center.as_slice()?;
+        let scale = self.scale.as_slice()?;
+        let mut out = Matrix::zeros(x.dim());
+        for (src, dst) in rows.zip(out.as_slice_mut()?.chunks_exact_mut(width)) {
+            for (((d, &v), &c), &s) in dst.iter_mut().zip(src).zip(center).zip(scale) {
+                *d = op(v, c, s);
+            }
+        }
+        Some(out)
+    }
+
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.center.len())?;
         // The first enabled operation creates the output. A separate clone
         // would read and write the whole input once more.
         Ok(
             match (self.options.with_centering, self.options.with_scaling) {
-                (true, true) => (x - &self.center) / &self.scale,
+                (true, true) => self
+                    .packed(x, |v, c, s| (v - c) / s)
+                    .unwrap_or_else(|| (x - &self.center) / &self.scale),
                 (true, false) => x - &self.center,
                 (false, true) => x / &self.scale,
                 (false, false) => x.clone(),
@@ -300,7 +321,9 @@ impl RobustScaler {
         check(x, self.center.len())?;
         Ok(
             match (self.options.with_centering, self.options.with_scaling) {
-                (true, true) => (x * &self.scale) + &self.center,
+                (true, true) => self
+                    .packed(x, |v, c, s| v * s + c)
+                    .unwrap_or_else(|| (x * &self.scale) + &self.center),
                 (true, false) => x + &self.center,
                 (false, true) => x * &self.scale,
                 (false, false) => x.clone(),

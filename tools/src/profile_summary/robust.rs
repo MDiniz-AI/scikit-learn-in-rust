@@ -1,20 +1,12 @@
 //! Each RobustScaler worker measures three phases on the same fitted
 //! model. Check the sorted oracle, query streams and launches before ratios.
-use super::{
-    fingerprint::hex, frozen, measurement, paired, repeat::check_rate, side, worker_hashes,
-};
+use super::{fingerprint::hex, measurement, paired, repeat::check_rate, side, worker_hashes};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{fmt::Write, fs};
+mod run;
+pub use run::{archive, run};
 
-const REVISIONS: [&str; 2] = [
-    "a982d77f8b84d32cff9ed5d82cba3b78d6cf9b23",
-    "7a7c13b214dbd37dfd5d824adc4fddea79413498",
-];
-const CHANGES: &[u8] = b"Cargo.lock\nsrc/preprocessing.rs\nsrc/preprocessing/scaling.rs\n\
-    src/preprocessing/scaling/checkpoint.rs\nsrc/preprocessing/scaling/robust.rs\n";
-const SEEDS: [u32; 2] = [167, 731];
 const TRAIN: u64 = 65_538;
 const HELD: u64 = 4_097;
 const TASKS: [&str; 3] = ["fit", "transform", "inverse"];
@@ -132,67 +124,13 @@ pub(super) fn summarize(report: &Value) -> Result<String> {
     ))
 }
 
-pub fn run(output: &str) -> Result<()> {
-    let logs = frozen::record(output, "robust", REVISIONS, CHANGES, SEEDS)?;
-    let summary = frozen::pair(
-        "robust",
-        logs.files.each_ref().map(Vec::as_slice),
-        SEEDS,
-        Some(logs.hashes.each_ref().map(String::as_str)),
-        summarize,
-    )?;
-    println!(
-        "Full sort `{}` → shared ranks `{}`\n\n{summary}",
-        REVISIONS[0], REVISIONS[1]
-    );
-    Ok(())
-}
-
-pub fn archive() -> Result<String> {
-    let root = crate::root()?.join("docs/profiles");
-    let mut results = format!(
-        "Full sort `{}` → shared ranks `{}`\n\n",
-        REVISIONS[0], REVISIONS[1]
-    );
-    for (prefix, digest) in [
-        (
-            "robust-linux",
-            "ec5c48519355e90729702bfe7b120a4ab248288e5e46cfa4baf85abe8cd975d4",
-        ),
-        (
-            "robust-macos",
-            "d5f19550cf36c37db14605e981f65dc01c1196bd8bb1a1932886fb30934791b9",
-        ),
-        (
-            "robust-m5",
-            "4e55ca3f652df6307431bfb7ced0e072d99f096726884524c03394c852a12ec3",
-        ),
-    ] {
-        results.push_str(&frozen::archive(prefix, SEEDS, digest, summarize)?);
-    }
-    results.push_str("## Earlier local comparisons\n\n");
-    let mut hash = Sha256::new();
-    for (name, revisions) in [
-        ("separate-167", "a982d77f → fae7122b"),
-        ("partition-167", "a982d77f → daab855c"),
-        ("copy-731", "daab855c → 7a7c13b2"),
-    ] {
-        let bytes = fs::read(root.join(format!("robust-{name}.json")))?;
-        hash.update(&bytes);
-        let text = summarize(&serde_json::from_slice(&bytes)?)?;
-        writeln!(results, "## robust-{name}.json · {revisions}\n\n{text}")?;
-    }
-    ensure!(
-        hex(hash) == "8c562e796101e79902e964acd1d1f0d63e5186a35f460dbedb56c51a5aaaf04f",
-        "changed RobustScaler pilots"
-    );
-    Ok(results)
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::frozen;
     use super::*;
+    use run::SEEDS;
     use serde_json::json;
+    use std::fs;
 
     #[test]
     fn catch_a_balanced_reshuffle_and_shared_wrong_answers() -> Result<()> {
@@ -224,7 +162,7 @@ mod tests {
     #[test]
     fn retain_the_ordered_and_tied_losses_alongside_the_shuffled_wins() -> Result<()> {
         let pilots = archive()?;
-        assert_eq!(pilots.matches(" fresh workers · ").count(), 9);
+        assert_eq!(pilots.matches(" fresh workers · ").count(), 19);
         assert!(pilots.contains("12/12 | 3.6270 [3.6051, 3.6311]"));
         assert!(pilots.contains("3/12 | 0.9972 [0.9966, 0.9977]"));
         assert!(pilots.contains("2/10 | 0.9287 [0.8809, 0.9964]"));
@@ -236,17 +174,32 @@ mod tests {
         assert!(pilots.contains("0/10 | 0.6681 [0.6648, 0.7012]"));
         assert!(pilots.contains("10/10 | 3.0557 [2.9389, 3.1439]"));
         assert!(pilots.contains("12/12 | 1.3048 [1.2810, 1.3483]"));
+        assert!(pilots.contains("0/12 | 0.8062 [0.7989, 0.8399]"));
+        assert!(pilots.contains("0/10 | 0.8407 [0.8290, 0.8885]"));
+        assert!(pilots.contains("2/10 | 0.9709 [0.9419, 0.9890]"));
+        assert!(pilots.contains("11/12 | 1.2883 [1.2867, 1.2962]"));
+        assert!(pilots.contains("10/10 | 1.5683 [1.5576, 1.6043]"));
+        assert!(pilots.contains("12/12 | 1.7179 [1.7086, 1.7328]"));
+        assert!(pilots.contains("4/10 | 0.9429 [0.9411, 0.9950]"));
+        assert!(pilots.contains("7/12 | 1.0851 [0.8726, 1.1816] | 1.1583 | 0.6767"));
+        assert!(pilots.contains("11/12 | 1.1445 [1.0759, 1.1920]"));
         Ok(())
     }
 
     #[test]
-    fn the_second_schedule_cannot_substitute_the_copy_pilot() -> Result<()> {
+    fn the_second_schedule_must_match_both_executables() -> Result<()> {
         let root = crate::root()?.join("docs/profiles");
         let first = fs::read(root.join("robust-m5-167.json"))?;
         let copy = fs::read(root.join("robust-copy-731.json"))?;
         // Same host, seed, final worker and all numerical results. The
         // earlier pilot compared against the partition build, not sorting.
         let err = frozen::pair("robust", [&first, &copy], SEEDS, None, summarize).unwrap_err();
+        assert!(err.to_string().contains("frozen binaries"));
+        // Conversely, the fit pilots have the same baseline as the packed
+        // study. Accidentally pairing a rejected candidate must also fail.
+        let first = fs::read(root.join("robust-packed-m5-167.json"))?;
+        let pilot = fs::read(root.join("robust-first-m5-731.json"))?;
+        let err = frozen::pair("robust", [&first, &pilot], SEEDS, None, summarize).unwrap_err();
         assert!(err.to_string().contains("frozen binaries"));
         Ok(())
     }
