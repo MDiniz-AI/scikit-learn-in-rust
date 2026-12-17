@@ -13,9 +13,11 @@ use std::{
 
 mod intervals;
 mod masked;
+mod resume;
 mod rotations;
 pub use intervals::intervals;
 pub use masked::masked_nmf;
+pub use resume::resume;
 pub use rotations::rotations;
 
 fn worker(mode: &str) -> Result<Command> {

@@ -706,10 +706,11 @@ cargo run --release --locked -p sklearn-bench --example validation_plans -- --ba
 
 ### What survives a search interruption?
 
-[Stop after 17 of 40 fits](docs/research/resume.md), then compare a
-fresh search with one that reads the saved scores and generator state.
-Check the same fold sequence after a lost write and measure what it
-costs to replace each checkpoint.
+Run `cargo xtask resume` to [stop after 17 of 40 fits](docs/research/resume.md)
+and check that a lost write leaves the previous scores intact. Compare
+fits saved, paired search time and whole-process time. In the published
+run, resuming won all four search timings and only two process timings.
+Use `--output FILE` to record a new study and `--check FILE` to verify it.
 
 ### What does an integer CV search keep in memory?
 

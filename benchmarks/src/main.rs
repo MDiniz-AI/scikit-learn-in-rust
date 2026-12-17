@@ -285,6 +285,9 @@ fn main() -> Result<()> {
     if env::args().nth(1).as_deref() == Some("intervals") {
         return research::intervals();
     }
+    if env::args().nth(1).as_deref() == Some("resume") {
+        return research::resume();
+    }
     if env::args().nth(1).as_deref() == Some("notebook-check") {
         return research::notebooks();
     }
