@@ -174,12 +174,12 @@ PORT_GAPS = {
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
-        LinearSVR LocalOutlierFactor MissingIndicator
+        LinearSVR LocalOutlierFactor
         MultiOutputClassifier MultiOutputRegressor NearestCentroid Normalizer NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SimpleImputer SVC SVR
+        SequentialFeatureSelector SVC SVR
     """.split()),
 }
 
