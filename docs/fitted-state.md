@@ -891,12 +891,49 @@ fit or update. `class_log_prior_` exposes the logs of the masses without
 rescaling. Pass one finite, nonnegative mass per class with at least one
 positive entry. `fit_prior=False` without fixed masses gives equal priors.
 **Exception:** `ComplementNB` reports the same priors but omits them from
-scores when comparing two or more classes.
+scores when comparing two or more classes. That matters when
+[every word occurs equally often](#can-repeating-every-word-break-a-tie).
 
 Run `cargo test --locked --features serde --test discrete_state` to
 [reload the model](../tests/discrete_state.rs) and try the seventh word
 in CSR. The [binding tests](../tests/test_text.py) compare the four
 estimators with scikit-learn, including a change of prior after a restart.
+
+## Can repeating every word break a tie?
+
+Train on one occurrence of the second word for class 7 and an empty
+document for class 41. With `norm=True`, which class wins if you ask
+for three copies of **each** word? What about seven copies?
+
+```python
+from sklearn_rust import ComplementNB
+
+model = ComplementNB(norm=True).fit([[0, 1], [0, 0]], [7, 41])
+print(model.predict([[3, 3], [7, 7], [4, 3], [3, 4]]))  # [ 7  7 41  7]
+print(model.predict_proba([[7, 7]]))                    # [[0.5 0.5]]
+```
+
+Each class uses the counts **outside** that class. After smoothing and
+normalization the score weights are `(1/2, 1/2)` for 7 and approximately
+`(0.7304, 0.2696)` for 41. Both pairs sum to one. At `[c, c]` both
+scores are `c`, so the first sorted class wins. One extra copy of the
+first word favors 41; one extra copy of the second favors 7.
+
+On Apple Silicon, the [previous Rust build](https://github.com/dmoliveira/scikit-learn-in-rust/tree/2a5e74793a2a29374913b13ee087dd90573d1e26)
+chose 41 at both three and seven copies. Replace `sklearn_rust` with
+`sklearn.naive_bayes`: scikit-learn 1.10.0 chose 7 then 41 on the same
+host. Rounding each product before summing can make one score slightly larger.
+Rust now cancels the common term before multiplying. This also prevents
+overflow at the largest finite count. Try `model.predict_proba([[1e100, 1e100]])`:
+the earlier Rust result was `[0, 1]` and the reference returned `[1, 1]`.
+The common offset is so large that adding `log(2)` to it in binary64
+loses the entire correction. Cancel first and the result is `[0.5, 0.5]`.
+
+The [dense and CSR checks](../tests/discrete.rs) require exact equality
+across the entire query. Even one omitted word counts as a zero.
+Near ties still depend on floating-point arithmetic. With `norm=False`
+the weights need not sum to one: `[3, 3]` really does favor 41.
+Try [changing that setting across a restart](../tests/test_bayes_weights.py).
 
 ## Can a tiny pseudocount change the winner?
 
