@@ -1,4 +1,4 @@
-//! Measure the existing numeric dictionary API across two wheel builds.
+//! Compare numeric dictionaries or raw documents across two wheel builds.
 //! Each extension travels with its own feature_extraction.py. Only the
 //! final transform is retained for comparison against scikit-learn.
 use anyhow::{Result, ensure};
@@ -16,8 +16,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 mod paired;
 
 const SEED: u64 = 539;
+const TEXT_SEED: u64 = 546;
 const ROWS: usize = 65_537;
 const FIELDS: usize = 8;
+const TERMS: usize = 16;
 
 #[derive(Parser)]
 struct Args {
@@ -25,12 +27,24 @@ struct Args {
     /// Supply the corresponding earlier library via --baseline.
     #[arg(long)]
     extension: PathBuf,
+    /// Hash mixed and repeated words instead of numeric mappings.
+    #[arg(long)]
+    documents: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Corpus {
+    Dictionaries,
+    Mixed,
+    Repeated,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Job {
+    corpus: Corpus,
     width: usize,
     sparse: bool,
     repeats: usize,
@@ -69,6 +83,35 @@ fn records(py: Python<'_>) -> Result<(Bound<'_, PyList>, String)> {
             }
         }
         data.append(row)?;
+    }
+    Ok((data, paired::hex(digest)))
+}
+
+fn documents(py: Python<'_>, repeated: bool) -> Result<(Bound<'_, PyList>, String)> {
+    let mut rng = StdRng::seed_from_u64(TEXT_SEED);
+    let mut digest = Sha256::new();
+    // Three base-26 letters give 17,576 suffixes. Use disjoint blocks
+    // to guarantee 16 distinct words without rejecting hash collisions.
+    let letter = |j: usize| char::from(b'a' + (j % 26) as u8);
+    let terms = (0..TERMS * 1024)
+        .map(|j| format!("word{}{}{}", letter(j / 676), letter(j / 26), letter(j)))
+        .collect::<Vec<_>>();
+    let data = PyList::empty(py);
+    let mut doc = String::new();
+    for i in 0..ROWS {
+        doc.clear();
+        if i % 17 != 0 {
+            let first = rng.random_range(0..1024);
+            doc.push_str(&terms[first]);
+            for j in 1..TERMS {
+                let next = j * 1024 + rng.random_range(0..1024);
+                doc.push(' ');
+                doc.push_str(&terms[if repeated { first } else { next }]);
+            }
+        }
+        digest.update((doc.len() as u64).to_le_bytes());
+        digest.update(doc.as_bytes());
+        data.append(&doc)?;
     }
     Ok((data, paired::hex(digest)))
 }
@@ -113,22 +156,31 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
             if job.sparse {
                 py.import("scipy.sparse")?;
             }
-            let (data, inputs_sha256) = records(py)?;
+            let (module, class, (data, inputs_sha256)) = match job.corpus {
+                Corpus::Dictionaries => {
+                    ("sklearn.feature_extraction", "FeatureHasher", records(py)?)
+                }
+                corpus => (
+                    "sklearn.feature_extraction.text",
+                    "HashingVectorizer",
+                    documents(py, corpus == Corpus::Repeated)?,
+                ),
+            };
             let options = PyDict::new(py);
+            options.set_item("n_features", job.width)?;
             options.set_item("sparse_output", job.sparse)?;
-            let model = lib
-                .getattr("FeatureHasher")?
-                .call((job.width,), Some(&options))?;
+            let model = lib.getattr(class)?.call((), Some(&options))?;
             let (transform, actual) = measure(ROWS, job.repeats, || {
                 Ok(model.call_method1("transform", (&data,))?)
             })?;
             // Import and run the independent oracle after the memory and
             // timing passes, even for a one-build repeatability control.
             ensure!(py.import("sklearn")?.getattr("__version__")?.eq("1.10.0")?);
+            options.del_item("sparse_output")?;
             let reference = py
-                .import("sklearn.feature_extraction")?
-                .getattr("FeatureHasher")?
-                .call1((job.width,))?
+                .import(module)?
+                .getattr(class)?
+                .call((), Some(&options))?
                 .call_method1("transform", (&data,))?;
             Ok(Trial {
                 transform,
@@ -149,11 +201,21 @@ fn main() -> Result<()> {
     }
     let mut args = Args::parse();
     args.pairs.extension = Some(args.extension);
-    let jobs = [(16, false), (1 << 20, true)].map(|(width, sparse)| Job {
+    let (study, fields, seed, corpus) = if args.documents {
+        ("hash-documents-v1", TERMS, TEXT_SEED, Corpus::Mixed)
+    } else {
+        ("hash-binding-v1", FIELDS, SEED, Corpus::Dictionaries)
+    };
+    let job = |corpus, width, sparse| Job {
+        corpus,
         width,
         sparse,
         repeats: args.pairs.repeats.get(),
-    });
+    };
+    let mut jobs = vec![job(corpus, 16, false), job(corpus, 1 << 20, true)];
+    if args.documents {
+        jobs.push(job(Corpus::Repeated, 1 << 20, true));
+    }
     let sources = Sha256::new()
         .chain_update(include_bytes!("hash_binding.rs"))
         .chain_update(include_bytes!("paired/mod.rs"))
@@ -161,23 +223,28 @@ fn main() -> Result<()> {
         .chain_update(include_bytes!("../src/builds.rs"))
         .chain_update(include_bytes!("../src/lib.rs"));
     let mut common = None;
+    let mut inputs = BTreeMap::new();
     let mut wrappers = BTreeMap::new();
     let mut outputs = BTreeMap::new();
     args.pairs.run(
         &jobs,
         serde_json::json!({
-            "study":"hash-binding-v1", "host":builds::system()?, "rows":ROWS,
-            "fields":FIELDS, "seed":SEED, "runner_sources_sha256":paired::hex(sources)
+            "study":study, "host":builds::system()?, "rows":ROWS,
+            "fields":fields, "seed":seed, "runner_sources_sha256":paired::hex(sources)
         }),
         |build, round, job, t: &Trial| {
-            let shared = (
-                t.shared_modules_sha256.clone(),
-                t.inputs_sha256.clone(),
-                t.versions.clone(),
-            );
+            let shared = (t.shared_modules_sha256.clone(), t.versions.clone());
             ensure!(
                 common.get_or_insert_with(|| shared.clone()) == &shared,
-                "different inputs or environment"
+                "different environment"
+            );
+            ensure!(
+                inputs
+                    .entry(job.corpus)
+                    .or_insert_with(|| t.inputs_sha256.clone())
+                    == &t.inputs_sha256,
+                "different inputs for {:?}",
+                job.corpus
             );
             let wrapper = wrappers
                 .entry(build.to_owned())
@@ -188,12 +255,15 @@ fn main() -> Result<()> {
             );
             let output = (t.outputs_sha256.clone(), t.entries);
             ensure!(
-                outputs.entry(job.width).or_insert_with(|| output.clone()) == &output,
+                outputs
+                    .entry((job.corpus, job.width))
+                    .or_insert_with(|| output.clone())
+                    == &output,
                 "different outputs"
             );
             println!(
-                "{build} round {round}, width {}: {:.3} ms, {} stored entries",
-                job.width, t.transform.median_ms, t.entries
+                "{build} round {round}, {:?} width {}: {:.3} ms, {} stored entries",
+                job.corpus, job.width, t.transform.median_ms, t.entries
             );
             Ok(())
         },

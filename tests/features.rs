@@ -40,6 +40,74 @@ fn signed_bytes_add_occurrences_and_distinguish_skipped_zeros() -> Result<()> {
 }
 
 #[test]
+fn binary_hashes_count_occupied_columns_after_signs_have_cancelled() -> Result<()> {
+    let one = HashingVectorizer(1);
+    let raw = HashingOptions {
+        norm: None,
+        ..Default::default()
+    };
+    for (alternate_sign, binary, values) in [
+        (true, false, [0., -2.]),
+        (false, false, [2., 2.]),
+        (true, true, [1., 1.]),
+    ] {
+        let mut stream = one.stream(HashingOptions {
+            alternate_sign,
+            binary,
+            ..raw.clone()
+        })?;
+        let mut buffer = String::from("CAT dog");
+        stream.push(&buffer);
+        buffer.clear();
+        stream.push(&buffer);
+        buffer.push_str("dog dog");
+        stream.push(&buffer);
+        let (offsets, indices, counts) = stream.finish()?.into_parts();
+        assert_eq!(offsets, [0, 1, 1, 2]);
+        assert_eq!(indices, [0, 0]);
+        assert_eq!(counts, values);
+    }
+    let x = HashingVectorizer(10).transform_sparse_with(
+        ["dog cat cat", ""],
+        HashingOptions {
+            norm: Some(preprocessing::Norm::L1),
+            ..raw
+        },
+    )?;
+    assert_eq!(
+        x.into_parts(),
+        (vec![0, 2, 2], vec![3, 9], vec![-1. / 3., 2. / 3.])
+    );
+    Ok(())
+}
+
+#[test]
+fn windows_count_characters_and_join_only_retained_words() -> Result<()> {
+    let mut opts = HashingOptions {
+        stop_words: ["and".to_owned()].into(),
+        ngram_range: (1, 2),
+        ..Default::default()
+    };
+    assert_eq!(opts.analyze("Cat AND dog!")?, ["cat", "dog", "cat dog"]);
+    assert_eq!(opts.analyze("किताब है")?, ["किताब", "है", "किताब है"]);
+    opts.analyzer = HashAnalyzer::Char;
+    opts.lowercase = false;
+    opts.ngram_range = (2, 2);
+    assert_eq!(opts.analyze("É\t東 \n京")?, ["É\t", "\t東", "東 ", " 京"]);
+    opts.analyzer = HashAnalyzer::CharWb;
+    opts.ngram_range = (4, usize::MAX);
+    assert_eq!(opts.analyze("猫  xyz")?, [" 猫 ", " xyz", "xyz ", " xyz "]);
+    opts.ngram_range = (0, 1);
+    let unread = std::iter::from_fn(|| -> Option<String> { panic!("consumed invalid input") });
+    assert!(
+        HashingVectorizer(1)
+            .transform_sparse_with(unread, opts)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn dictionary_matches_only_training_keys_and_retains_stored_zeros() -> Result<()> {
     let model = DictVectorizer::fit(&[
         Record::from([("z".into(), 1.), ("a".into(), 2.)]),

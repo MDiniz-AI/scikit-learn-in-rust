@@ -51,6 +51,7 @@ const REFERENCES: &[(&str, &[&str])] = &[
         &[
             "src/feature_extraction.rs",
             "src/feature_extraction/hashing.rs",
+            "src/feature_extraction/hashed_text.rs",
         ],
     ),
     (

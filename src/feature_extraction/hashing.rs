@@ -12,13 +12,17 @@ impl FeatureHasher {
 
     /// Hash raw bytes as supplied. Switching off sign alternation keeps the
     /// same column and applies a multiplier of one, even to negative inputs.
-    pub fn hash_bytes(&self, mut key: &[u8], alternate_sign: bool) -> Result<(usize, f64)> {
+    pub fn hash_bytes(&self, key: &[u8], alternate_sign: bool) -> Result<(usize, f64)> {
         if self.0 == 0 {
             return Err("zero hash width");
         }
+        Ok(self.bucket(key, alternate_sign))
+    }
+
+    fn bucket(&self, mut key: &[u8], alternate_sign: bool) -> (usize, f64) {
         let hash = murmur3::murmur3_32(&mut key, 0).expect("in-memory byte slice") as i32;
         let sign = if alternate_sign && hash < 0 { -1. } else { 1. };
-        Ok((hash.unsigned_abs() as usize % self.0, sign))
+        (hash.unsigned_abs() as usize % self.0, sign)
     }
 
     pub fn transform(&self, rows: &[Record]) -> Result<Matrix> {
@@ -56,29 +60,68 @@ impl FeatureHasher {
         rows: impl IntoIterator<Item = R>,
         alternate_sign: bool,
     ) -> Result<CsrMatrix> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        let mut offsets = vec![0];
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
-        let mut entries = Vec::new();
+        let mut out = Buckets::new(self.0, alternate_sign)?;
         for row in rows {
-            entries.clear();
             for (key, value) in row {
                 if value != 0. {
-                    let (col, sign) = self.hash_bytes(key.as_ref(), alternate_sign)?;
-                    entries.push((col, value * sign));
+                    out.add(key.as_ref(), value);
                 }
             }
-            // Keep equal-column contributions in input order: addition rounds.
-            entries.sort_by_key(|&(col, _)| col);
-            for bucket in entries.chunk_by(|a, b| a.0 == b.0) {
-                indices.push(bucket[0].0);
-                values.push(bucket.iter().map(|&(_, v)| v).sum());
-            }
-            offsets.push(indices.len());
+            out.end_row();
         }
-        CsrMatrix::new((offsets.len() - 1, self.0), offsets, indices, values)
+        out.finish()
+    }
+}
+
+/// Scratch space is proportional to the longest row, never the hash width.
+pub(super) struct Buckets {
+    hasher: FeatureHasher,
+    signed: bool,
+    entries: Vec<(usize, f64)>,
+    offsets: Vec<usize>,
+    indices: Vec<usize>,
+    values: Vec<f64>,
+}
+
+impl Buckets {
+    pub fn new(width: usize, signed: bool) -> Result<Self> {
+        if width == 0 {
+            return Err("zero hash width");
+        }
+        Ok(Self {
+            hasher: FeatureHasher(width),
+            signed,
+            entries: Vec::new(),
+            offsets: vec![0],
+            indices: Vec::new(),
+            values: Vec::new(),
+        })
+    }
+
+    pub fn add(&mut self, name: &[u8], value: f64) {
+        let (column, sign) = self.hasher.bucket(name, self.signed);
+        self.entries.push((column, value * sign));
+    }
+
+    pub fn end_row(&mut self) -> &mut [f64] {
+        let start = self.values.len();
+        // Keep equal-column contributions in input order: addition rounds.
+        self.entries.sort_by_key(|&(col, _)| col);
+        for bucket in self.entries.chunk_by(|a, b| a.0 == b.0) {
+            self.indices.push(bucket[0].0);
+            self.values.push(bucket.iter().map(|&(_, v)| v).sum());
+        }
+        self.entries.clear();
+        self.offsets.push(self.indices.len());
+        &mut self.values[start..]
+    }
+
+    pub fn finish(self) -> Result<CsrMatrix> {
+        CsrMatrix::new(
+            (self.offsets.len() - 1, self.hasher.0),
+            self.offsets,
+            self.indices,
+            self.values,
+        )
     }
 }

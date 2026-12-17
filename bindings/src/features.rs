@@ -5,14 +5,16 @@ use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
     feature_extraction::{
-        CountVectorizer, DictVectorizer, HashingVectorizer, PatchExtractor, Record, TfidfOptions,
-        TfidfTransformer, TfidfVectorizer,
+        CountVectorizer, DictVectorizer, PatchExtractor, Record, TfidfOptions, TfidfTransformer,
+        TfidfVectorizer,
     },
     preprocessing::Norm,
 };
 
 mod hashing;
 pub use hashing::hash_features;
+mod windows;
+pub use windows::TextWindows;
 
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
     Dense(Matrix),
@@ -110,14 +112,18 @@ pub(crate) fn sparse_output<T: numpy::Element>(
 
 type Weighting<'a> = (Option<&'a str>, bool, bool, bool);
 
+fn text_norm(norm: Option<&str>) -> PyResult<Option<Norm>> {
+    Ok(match norm {
+        Some("l1") => Some(Norm::L1),
+        Some("l2") => Some(Norm::L2),
+        None => None,
+        _ => return Err(invalid("expected norm='l1', 'l2' or None")),
+    })
+}
+
 fn weighting((norm, use_idf, smooth_idf, sublinear_tf): Weighting<'_>) -> PyResult<TfidfOptions> {
     Ok(TfidfOptions {
-        norm: match norm {
-            Some("l1") => Some(Norm::L1),
-            Some("l2") => Some(Norm::L2),
-            None => None,
-            _ => return Err(invalid("expected norm='l1', 'l2' or None")),
-        },
+        norm: text_norm(norm)?,
         use_idf,
         smooth_idf,
         sublinear_tf,
@@ -281,19 +287,6 @@ impl DictVec {
             Ok(x.into_pyarray(py).into_any())
         }
     }
-}
-
-#[pyfunction]
-pub fn hash_text<'py>(
-    py: Python<'py>,
-    docs: Vec<String>,
-    n_features: usize,
-    sparse: bool,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = py
-        .detach(|| HashingVectorizer(n_features).transform_sparse(&docs))
-        .map_err(invalid)?;
-    output(py, x, sparse)
 }
 
 #[pyfunction]
