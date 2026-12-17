@@ -695,6 +695,49 @@ The choice of imputer also affects what travels with the model:
   numbers. The appended missing indicators use the **original** numbers.
   They can still flag the first sensor even when its values were dropped.
 
+### What does a blank sparse reading mean?
+
+The first sensor reported **0, 2, 0** across three rows. CSR can store just
+the 2. What will fill the first gap tomorrow: 2, 2/3 or 0?
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import SimpleImputer
+
+gap = np.nan
+train = csr_matrix([[0, gap, 0, gap], [2, 0, 4, gap], [0, 2, gap, gap]])
+tomorrow = csr_matrix([[gap, 0, gap, 12]])
+fit = SimpleImputer(add_indicator=True).fit(train)
+print(fit.statistics_)                    # [2/3, 1, 2, nan] (approximately)
+print(fit.indicator_.features_)           # [1, 2, 3]
+print(fit.transform(tomorrow).toarray())  # [[2/3, 0, 2, 0, 1, 0]]
+```
+
+The mean divides 2 by **three**. Try `strategy="median"`: the middle
+reading is **0**. Only a stored NaN is missing. Column 0 had no gaps at
+fit time, so its new gap gets no flag. Column 3 has a flag but no value
+column: even the new 12 is dropped. To see that value, refit with
+`keep_empty_features=True`. This example expands just the six output
+cells for display.
+
+Save and reload the same fitted model to switch between dense and sparse
+queries. Python returns a dense array for dense queries and CSC for sparse
+ones, even for zero output columns. Duplicate coordinates are summed on a
+private copy before looking for gaps. For a fitted `indicator_`, give
+`transform` a Boolean mask: set `mask = tomorrow.copy()` and replace its `data` with
+`np.isnan(mask.data)`. A standalone `MissingIndicator` takes the numeric
+readings and by default rejects the new gap in column 0.
+
+Rust accepts `CsrMatrix::with_missing` via `fit_sparse` or
+`fit_sparse_with_options`. `transform_sparse` produces finite CSR.
+Use `sparse_parts` for interchange when no columns survive. The
+[Rust checks](../tests/sparse_imputation.rs) cover all 15,625 length-six
+columns over five readings, including NaN. The
+[Python checks](../tests/test_sparse_imputation.py) reload an imputer,
+uncentered scaler and ridge classifier together in a new process.
+See [what the buffers cost](research/impute-storage.md).
+
 ## Does an unused category matter?
 
 Train two `CategoricalNB` models on the same four rows. In the first
