@@ -212,26 +212,36 @@ fn top(scores: &mut [f32], seen: &[u32], full_sort: bool) -> Result<Vec<usize>> 
     for &i in seen {
         scores[i as usize] = f32::NEG_INFINITY;
     }
-    let mut ids: Vec<_> = (0..scores.len())
-        .filter(|&i| scores[i].is_finite())
-        .collect();
-    ensure!(
-        ids.len() == scores.len() - seen.len(),
-        "non-finite candidate score"
-    );
     // Both signed zeros are ties. Compact IDs follow ascending movie ID.
-    let by_score = |&a: &usize, &b: &usize| scores[b].partial_cmp(&scores[a]).unwrap();
+    let candidates = scores.len() - seen.len();
     if full_sort {
-        ids.sort_by(by_score);
+        let mut ids: Vec<_> = (0..scores.len())
+            .filter(|&i| scores[i].is_finite())
+            .collect();
+        ensure!(ids.len() == candidates, "non-finite candidate score");
+        ids.sort_by(|&a, &b| scores[b].partial_cmp(&scores[a]).unwrap());
         ids.truncate(K);
         return Ok(ids);
     }
-    let compare = |a: &usize, b: &usize| by_score(a, b).then(a.cmp(b));
-    if ids.len() > K {
-        ids.select_nth_unstable_by(K, compare);
-        ids.truncate(K);
+    // IDs arrive in tie-break order. A later equal score cannot displace
+    // the current tenth ID. Keep only the short sorted prefix in memory.
+    let mut ids = Vec::with_capacity(K);
+    let mut cutoff = f32::NEG_INFINITY;
+    let mut finite = 0;
+    for (i, &score) in scores.iter().enumerate() {
+        finite += usize::from(score.is_finite());
+        if score > cutoff {
+            let pos = ids.partition_point(|&j| scores[j] >= score);
+            if ids.len() == K {
+                ids.pop();
+            }
+            ids.insert(pos, i);
+            if ids.len() == K {
+                cutoff = scores[ids[K - 1]];
+            }
+        }
     }
-    ids.sort_unstable_by(compare);
+    ensure!(finite == candidates, "non-finite candidate score");
     Ok(ids)
 }
 
@@ -523,6 +533,18 @@ mod tests {
             assert_eq!(ids, [3, 4, 5, 0, 2, 6, 7, 8, 9, 10]);
             assert_eq!(metrics(&ids, 10), (10, [0.1, 1., 1. / 11f64.log2()]));
             assert_eq!(metrics(&ids, 11), (0, [0.; 3]));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_cutoff_matches_every_prefix_of_a_tied_catalogue() -> Result<()> {
+        let scores: Vec<_> = (0..128).map(|i| ((i * 73) % 23) as f32 - 13.).collect();
+        for n in 1..=scores.len() {
+            let seen: Vec<_> = (0..n as u32).step_by(7).collect();
+            let fast = top(&mut scores[..n].to_vec(), &seen, false)?;
+            let expected = top(&mut scores[..n].to_vec(), &seen, true)?;
+            assert_eq!(fast, expected);
         }
         Ok(())
     }
