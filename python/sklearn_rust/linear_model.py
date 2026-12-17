@@ -8,7 +8,8 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _label_array, _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
+                    _label_array, _parallel_limit, _real_array, _Regressor, _responses, _seed,
+                    _weight_vector)
 from ._row_types import _Rows
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
@@ -986,7 +987,7 @@ class LogisticRegressionCV(LogisticRegression):
         if labels.ndim == 2 and labels.shape[1] == 1:
             labels = labels[:, 0]
         codes = self._known_labels(labels, self.classes_)
-        if sample_weight is not None and np.ndim(sample_weight) == 0:
+        w = None if sample_weight is None else _real_array(sample_weight)
+        if w is not None and w.shape != codes.shape:
             raise ValueError("Expected one sample weight per row")
-        w = _linear_weights(self.classes_, codes, None, sample_weight)
         return model.score(_features(design), codes, self.scoring == "neg_log_loss", w)

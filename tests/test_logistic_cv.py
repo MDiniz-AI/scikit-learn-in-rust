@@ -127,13 +127,29 @@ def test_scoring_distinguishes_adjacent_integer_keys_above_int64():
     assert model.score(x, [2**63] * len(x)) == .25
 
 
+@pytest.mark.parametrize("scoring", ["accuracy", "neg_log_loss"])
+@pytest.mark.parametrize("train,query", [(np.int64, np.uint64), (np.uint64, np.int64)])
+def test_score_looks_up_the_actual_integer_key(scoring, train, query):
+    x = sparse.csr_array([[-1.], [1.]] * 8)
+    y = np.array([2**53, 2**53 + 1] * 8, dtype=train)
+    model = rust.LogisticRegressionCV(cv=2, alphas=[1.], scoring=scoring).fit(x, y)
+    weights = np.arange(1., 17.)
+    for answers in (y, y[::-1]):
+        expected = model.score(x, answers, sample_weight=weights)
+        assert model.score(x, answers.astype(query), sample_weight=weights) == expected
+    # A search between two even keys must not accept the odd key in the gap.
+    model.fit(x, np.array([2**53, 2**53 + 2] * 8, dtype=train))
+    with pytest.raises(ValueError, match="known labels"):
+        model.score(x, y.astype(query))
+
+
 def test_score_checks_the_matrix_and_weight_vector_before_casting():
     x, y, w = problem(False)
     model = rust.LogisticRegressionCV(cv=2, alphas=[1.], scoring="neg_log_loss").fit(x, y)
     for design in (x + 1j, sparse.csr_array(x + 1j)):
         with pytest.raises(ValueError, match="Complex"):
             model.score(design, y)
-    for bad in (w + 1j, w[:, None], w[:-1], 2.):
+    for bad in (w + 1j, (w + 1j).astype(object), w[:, None], w[:-1], 2.):
         with pytest.raises(ValueError):
             model.score(x, y, sample_weight=bad)
 

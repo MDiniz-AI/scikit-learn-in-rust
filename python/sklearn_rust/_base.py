@@ -22,6 +22,19 @@ def _array(x: ArrayLike) -> NDArray[np.float64]:
     return np.asarray(x, dtype=np.float64)
 
 
+def _check_real(x: Any) -> None:
+    if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
+                              any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
+        raise ValueError("Complex data not supported")
+
+
+def _real_array(x: ArrayLike) -> NDArray[np.float64]:
+    """Check the original values before a float cast can discard an imaginary part."""
+    values = np.asarray(x)
+    _check_real(values)
+    return _array(values)
+
+
 def _responses(y: ArrayLike) -> tuple[NDArray[np.float64], bool]:
     """Return a samples-by-targets matrix and whether the input was a vector."""
     values = _array(y)
@@ -113,6 +126,17 @@ def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray
     # A common dtype for signed and unsigned integers can be float64.
     # Boxing separately preserves the original integers even above 2**53.
     return a.astype(object, copy=False), b.astype(object, copy=False)
+
+
+def _checked_positions(labels: NDArray[Any], classes: NDArray[Any], message: str) -> NDArray[np.intp]:
+    """Check the actual insertion positions, including gaps in the vocabulary."""
+    try:
+        positions = np.searchsorted(classes, labels)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    if np.any(positions == classes.size) or not np.array_equal(classes[positions], labels):
+        raise ValueError(message)
+    return positions
 
 
 def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
@@ -499,9 +523,7 @@ class _Estimator:
     def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
         """Validate shape and dtype before conversion, retaining sparse storage."""
         x = X if hasattr(X, "tocsr") else np.asarray(X)
-        if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
-                                  any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
-            raise ValueError("Complex data not supported")
+        _check_real(x)
         if x.ndim != 2:
             raise ValueError("Reshape your data into a matrix of samples by features")
         if not x.shape[0]:
@@ -562,10 +584,13 @@ class _Classifier(_Estimator):
     @staticmethod
     def _known_labels(y: ArrayLike, classes: NDArray[Any]) -> NDArray[np.uintp]:
         """Encode `y` against `classes`, which must be sorted as `_labels` returns them."""
-        labels = np.asarray(y)
-        if labels.ndim != 1 or not np.isin(labels, classes).all():
-            raise ValueError("Expected a vector of known labels")
-        return np.searchsorted(classes, labels).astype(np.uintp)
+        labels = _label_array(y)
+        _check_real(labels)
+        labels, classes = _label_pair(labels, classes)
+        message = "Expected a vector of known labels"
+        if labels.ndim != 1:
+            raise ValueError(message)
+        return _checked_positions(labels, classes, message).view(np.uintp)
 
     def predict(self, X: ArrayLike) -> NDArray[Any]:
         codes = self._fitted().predict(_array(X))
