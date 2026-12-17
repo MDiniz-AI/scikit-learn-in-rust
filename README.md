@@ -1105,6 +1105,11 @@ To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
 An independently fitted `MissingIndicator` takes the raw `query` instead.
 [Missing-data checks →](tests/imputation.rs)
 
+For numeric CSR or CSC input, `SimpleImputer` and `MissingIndicator` return
+CSC in Python. Only a stored NaN is missing. A blank position counts as
+zero, just like a stored zero. [Try a sparse sensor table](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
+and see why the flags alone can cost more space in sparse form.
+
 In Python, call `get_feature_names_out()` on a fitted imputer or
 `MissingIndicator`. Pass the original column names to label the output.
 For example, if only `age` was missing and its entire training column was

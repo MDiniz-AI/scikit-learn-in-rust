@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fit `SimpleImputer` and `MissingIndicator` on [sparse numeric readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-blank-sparse-reading-mean).
+  Stored NaNs mark gaps. Implicit zeros count toward means and medians.
+  Pass Boolean masks to the fitted `indicator_` and numeric rows to the
+  standalone transformer. Category encoders require dense input.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.
