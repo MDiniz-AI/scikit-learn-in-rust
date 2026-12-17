@@ -92,6 +92,13 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
+Run `python3 benchmarks/studies/check_centroid.py` to check
+[when a cheaper fit loses the race](docs/research/centroid.md).
+The same 4,096 six-term documents fit in far less memory as CSR. At
+2,048 columns the reference recovered its extra fit time by the second
+batch of 512 queries. Check the 32 empty-query ties and the slower
+dense fits before comparing the two layouts.
+
 Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
 on the same 32,768 rows. Rust reconstructs the input and nine outputs,
 then checks paired timings and sampled process memory. Look for the
@@ -102,10 +109,18 @@ Making the same addition available for inlining [won 130 of 132 CSR fit pairs](d
 at three storage densities. Check the slower macOS dense control and the
 separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
 
-Run `python3 benchmarks/studies/check_dbscan.py` to reconstruct
+Run `cargo xtask dbscan-summary` to reconstruct
 [three encodings of one signed radius graph](docs/research/dbscan.md).
-Check all 576 core rows and the paired costs. A single value at the
-radius can prevent the sparse filter from discarding any extra pairs.
+Check all 576 core rows before comparing the paired costs. The original
+filter won 10/10 one-hot CSR fits but only 4/10 on the boundary layout.
+What changed when one stored zero per row became a one?
+Pass matching report paths to replay further runs offline.
+
+Run `cargo xtask dbscan-summary --gap` for the
+[two-host follow-up](docs/research/dbscan-9808ff5e/README.md).
+The strict gap cut won all 20 boundary CSR pairs but slowed the
+axis case on both hosts. Check the fourth layout, `chain`, to see
+why accepting an equal gap can turn a border point into a core point.
 
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four

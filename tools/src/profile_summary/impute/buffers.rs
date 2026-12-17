@@ -1,5 +1,6 @@
 //! Reconstruct the fixture by coordinate. Only one dense row is live;
 //! explicit zeros still occupy a slot in each compressed representation.
+use super::super::fingerprint::{compressed, hex};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
@@ -20,46 +21,6 @@ pub(super) struct Fixture {
     pub source: String,
     pub dense_mean: f64,
     pub outputs: [(&'static str, [Layout; 2]); 3],
-}
-
-pub(super) fn hex(hash: Sha256) -> String {
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
-}
-
-// Match common.fingerprint: NumPy dtype and tuple shape precede the
-// contiguous bytes of *each* array. Headers do not count as buffer space.
-fn compressed(
-    groups: impl IntoIterator<Item = impl IntoIterator<Item = (usize, f64)>>,
-    boolean: bool,
-) -> (usize, String) {
-    let mut offsets = Vec::from(0_i32.to_le_bytes());
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
-    for group in groups {
-        for (index, value) in group {
-            indices.extend((index as i32).to_le_bytes());
-            if boolean {
-                values.push(u8::from(value != 0.));
-            } else {
-                values.extend(value.to_le_bytes());
-            }
-        }
-        offsets.extend(((indices.len() / 4) as i32).to_le_bytes());
-    }
-    let mut hash = Sha256::new();
-    for (dtype, n, bytes) in [
-        ("<i4", offsets.len() / 4, &offsets),
-        ("<i4", indices.len() / 4, &indices),
-        (
-            if boolean { "|b1" } else { "<f8" },
-            indices.len() / 4,
-            &values,
-        ),
-    ] {
-        hash.update(format!("{dtype}:({n},):"));
-        hash.update(bytes);
-    }
-    (offsets.len() + indices.len() + values.len(), hex(hash))
 }
 
 fn rotating(i: usize) -> (usize, f64) {
@@ -92,7 +53,7 @@ impl Fixture {
         });
         let (bytes, source) = compressed(rows, false);
         Self {
-            source,
+            source: hex(source),
             dense_mean,
             outputs: [
                 ("mean", outputs(bytes, Some([dense_mean, 2.]))),
@@ -154,7 +115,7 @@ fn outputs(input_bytes: usize, fill: Option<[f64; 2]>) -> [Layout; 2] {
             shape: [ROWS, width],
             input_bytes,
             output_bytes,
-            output_sha256,
+            output_sha256: hex(output_sha256),
         },
     ]
 }

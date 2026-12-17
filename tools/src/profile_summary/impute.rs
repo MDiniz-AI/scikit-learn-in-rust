@@ -1,6 +1,6 @@
 //! Offline replay of the three-engine imputation study. Verify values and
 //! storage first: a faster operation which dropped stored zeros is different.
-use super::{measurement, median_in_place, ratios, sha256};
+use super::{fingerprint::hex, measurement, median_in_place, ratios, sha256};
 use anyhow::{Context, Result, ensure};
 use buffers::{Fixture, Layout, ROWS, WIDTH};
 use serde::Deserialize;
@@ -256,7 +256,7 @@ impl Case {
 
 fn parse_archive(bytes: &[u8]) -> Result<Report> {
     ensure!(
-        buffers::hex(Sha256::new().chain_update(bytes)) == SHA256,
+        hex(Sha256::new().chain_update(bytes)) == SHA256,
         "changed imputation archive"
     );
     Ok(serde_json::from_slice(bytes)?)
