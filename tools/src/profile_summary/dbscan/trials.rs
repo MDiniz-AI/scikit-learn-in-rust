@@ -28,7 +28,7 @@ impl Case {
         table.times(name, times)?;
         let mut compare = |a, b, ratio| table.compare(name, a, b, ratio, comparisons);
         compare(0, 1, &self.ratios.old_dense_over_new_dense)?;
-        let csr_lower = compare(2, 3, &self.ratios.old_csr_over_new_csr)?;
+        let csr_lower = compare(2, 3, &self.ratios.old_csr_over_new_csr)?.lower;
         compare(1, 3, &self.ratios.new_dense_over_new_csr)?;
         compare(4, 3, &self.ratios.sklearn_csr_over_new_csr)?;
         Ok(csr_lower)

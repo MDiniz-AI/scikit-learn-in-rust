@@ -19,6 +19,10 @@ offline. The command uses Rust only. Start with the two rows under
 **When does the cheaper fit lose?** Each entry in the last column
 comes from a different pair of processes.
 
+**Follow-up:** Does the two-batch crossover survive a faster sparse
+prediction path? [Replay the count and fractional queries](centroid-grid-c71316e3/README.md#replay-the-measurements)
+with `cargo xtask centroid-summary --grid`.
+
 ## Check the classification first
 
 Each of eight classes has 512 six-term documents. One term identifies

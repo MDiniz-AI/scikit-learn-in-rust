@@ -14,12 +14,36 @@ falls back to the scan and scikit-learn wins all 20 wide rounds.
 [Supplementary run](m5/centroid-grid.json) · [Plan](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162#issuecomment-7799207856) ·
 [Hosted jobs](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50007284965)
 
-Replay all three reports from the repository root with the Python
-standard library:
+## Replay the measurements
+
+Run the [Rust replay](../../../tools/src/profile_summary/centroid/grid.rs)
+from the repository root. Both commands work offline:
 
 ```sh
-python3 benchmarks/studies/check_centroid_grid.py
+cargo xtask centroid-summary --grid
+cargo xtask centroid-summary --grid --details
 ```
+
+Start with **batch**. In each row the denominator is the new Rust build
+(`grid`). Values above 1 favor that build. On Linux the direct scan took
+42.158 times as long, while scikit-learn took 3.585 times as long.
+Now read **off_grid**. With the same labels but a fractional count,
+scikit-learn took only 0.083 times as long. **Single** uses just the
+first query. Neither control enters the hosted decision.
+
+Both views verify the ten published files, all six input cases and all
+6,000 timed calls. `--details` also shows the narrower input, same-build
+repeat slots, CPU and memory. Look for the extra 44.123 µs to fit on
+Linux. The **Grid wins incl. fit** column asks whether the first batch
+already repays that cost. **First cheaper scikit-learn batch** asks a
+different question: when does the reference catch up?
+
+For a fresh run, append a JSON filename or a directory containing
+`centroid-grid.json` and `builds.jsonl`. A directory also checks the
+wheel log against the reported extensions. Each input gets its own
+summary. Only the two pinned hosted archives decide the result. The
+[original checker](../../../benchmarks/studies/check_centroid_grid.py)
+is available for an independent comparison.
 
 ## Try the arithmetic first
 
@@ -52,6 +76,10 @@ width, it also requires `w × (2M)² ≤ 2⁵³`. Why?
    Removing a square that is still present and inserting its replacement
    keeps both intermediate sums nonnegative and within the bound.
    The scale cap keeps every nonzero square normal.
+   [`centroid_replacements`](../../../proofs/Neighbors.lean) proves the
+   integer update: given a budget for the untouched sum and all possible
+   replacements, each subtraction is safe and the final sum equals
+   direct addition. The proof assumes the scaled squares are exact.
 3. Compare **rounded square roots**. The exactly representable integers
    `8,866,461,766,385,664` and `8,866,461,766,385,665` have the same
    binary64 square root. Comparing squares instead would change the
@@ -185,7 +213,7 @@ Python environment and Cargo build directories:
     .venv/bin/python benchmarks/studies/centroid_grid.py \
       --before-python "$PWD/../grid-before/.venv/bin/python" --output target/fresh.json
   )
-  python3 benchmarks/studies/check_centroid_grid.py ../grid-study/target/fresh.json
+  cargo xtask centroid-summary --grid --details ../grid-study/target/fresh.json
 )
 ```
 

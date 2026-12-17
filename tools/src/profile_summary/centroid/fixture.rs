@@ -2,6 +2,7 @@
 //! Sum class documents as integers and delay division until the very end.
 use super::super::fingerprint::{append_compressed, hex};
 use anyhow::{Result, ensure};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 
@@ -10,17 +11,28 @@ const TRAIN: usize = 4096;
 const QUERY: usize = 512;
 const PER_CLASS: i64 = (TRAIN / CLASSES) as i64;
 const LABELS: [i64; CLASSES] = [7, 44, 81, 118, 155, 192, 229, 266];
+const FRACTION: f64 = 1. / 3.;
 
 pub(super) struct Fixture {
     pub width: usize,
-    pub source: String,
-    pub nnz: [usize; 2],
-    pub decisions: String,
+    pub train_nnz: usize,
+    pub batch: Query,
+    pub off_grid: Query,
+    pub single: Query,
     pub exact: String,
     pub previous: String,
     pub error: f64,
     pub sparse_bytes: usize,
     pub dense_bytes: usize,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Query {
+    pub source: String,
+    pub nnz: usize,
+    shape: [usize; 2],
+    pub decisions: String,
 }
 
 // The two widths are fixed by the study, never supplied by the report.
@@ -65,7 +77,7 @@ fn centers(width: usize, values: &[f64]) -> String {
     hex(hash)
 }
 
-fn decisions(sums: &[i64], width: usize, queries: &[Row]) -> Result<String> {
+fn winners(sums: &[i64], width: usize, queries: &[Row]) -> Result<Vec<i64>> {
     let norms: Vec<i64> = sums
         .chunks_exact(width)
         .map(|row| row.iter().map(|v| v * v).sum())
@@ -89,10 +101,75 @@ fn decisions(sums: &[i64], width: usize, queries: &[Row]) -> Result<String> {
         labels.push(LABELS[winner]);
     }
     ensure!(ties == 32, "wrong number of blank documents");
-    let mut hash = Sha256::new();
-    integers(&mut hash, &LABELS);
-    integers(&mut hash, &labels);
-    Ok(hex(hash))
+    Ok(labels)
+}
+
+// Check a sufficient scale directly from the integer totals. A third
+// cannot become integral even at the largest permitted scale. It changes
+// a shared context coordinate, so it adds the same cost to every class.
+fn controls(width: usize, sums: &[i64], query: &[Row]) -> Result<()> {
+    let peak = sums
+        .iter()
+        .copied()
+        .chain(query.iter().flatten().map(|&(_, v)| v * PER_CLASS))
+        .max()
+        .unwrap();
+    ensure!(
+        width as i64 * (2 * peak).pow(2) <= 1 << 53,
+        "uncertified count grid"
+    );
+    ensure!(
+        (FRACTION * (1_u64 << 52) as f64).fract() != 0.,
+        "expected an off-grid control"
+    );
+    for class in sums.chunks_exact(width) {
+        ensure!(
+            class[CLASSES..] == sums[CLASSES..width],
+            "context differs by class"
+        );
+    }
+    let mut changes = 0;
+    for row in query.iter().filter(|r| !r.is_empty()) {
+        ensure!(
+            matches!(row.get(1), Some((8..=15, 2))),
+            "wrong context term"
+        );
+        changes += 1;
+    }
+    ensure!(
+        changes == 480 && query[0].len() == 6,
+        "wrong query controls"
+    );
+    Ok(())
+}
+
+fn query_buffers(
+    training: &Sha256,
+    width: usize,
+    rows: &[Row],
+    labels: &[i64],
+    off_grid: bool,
+) -> (Query, usize) {
+    let mut hash = training.clone();
+    let term = |&(j, v): &(usize, i64)| {
+        let changed = off_grid && (8..16).contains(&j);
+        (j, if changed { FRACTION } else { v as f64 })
+    };
+    let bytes = append_compressed(
+        &mut hash,
+        rows.iter().map(|row| row.iter().map(term)),
+        false,
+    );
+    let mut decisions = Sha256::new();
+    integers(&mut decisions, &LABELS);
+    integers(&mut decisions, &labels[..rows.len()]);
+    let check = Query {
+        source: hex(hash),
+        nnz: rows.iter().map(Row::len).sum(),
+        shape: [rows.len(), width],
+        decisions: hex(decisions),
+    };
+    (check, bytes)
 }
 
 fn rebuild(width: usize) -> Result<Fixture> {
@@ -131,27 +208,29 @@ fn rebuild(width: usize) -> Result<Fixture> {
         "lost the running-mean control"
     );
 
-    let mut hash = Sha256::new();
-    let csr = |hash: &mut Sha256, rows: &[Row]| {
-        append_compressed(
-            hash,
-            rows.iter()
-                .map(|row| row.iter().map(|&(j, v)| (j, v as f64))),
-            false,
-        )
-    };
-    let mut sparse_bytes = csr(&mut hash, train);
-    integers(&mut hash, &targets);
-    sparse_bytes += TRAIN * 8 + csr(&mut hash, query);
+    controls(width, &sums, query)?;
+    let labels = winners(&sums, width, query)?;
+    let mut training = Sha256::new();
+    let train_bytes = append_compressed(
+        &mut training,
+        train
+            .iter()
+            .map(|row| row.iter().map(|&(j, v)| (j, v as f64))),
+        false,
+    );
+    integers(&mut training, &targets);
+    let buffers = |rows: &[Row], off_grid| query_buffers(&training, width, rows, &labels, off_grid);
+    let (batch, query_bytes) = buffers(query, false);
     Ok(Fixture {
         width,
-        source: hex(hash),
-        nnz: [train, query].map(|rows| rows.iter().map(Row::len).sum()),
-        decisions: decisions(&sums, width, query)?,
+        train_nnz: train.iter().map(Row::len).sum(),
+        batch,
+        off_grid: buffers(query, true).0,
+        single: buffers(&query[..1], false).0,
         exact: centers(width, &exact),
         previous: centers(width, &running),
         error,
-        sparse_bytes,
+        sparse_bytes: train_bytes + TRAIN * 8 + query_bytes,
         dense_bytes: 8 * (TRAIN + (TRAIN + QUERY) * width),
     })
 }

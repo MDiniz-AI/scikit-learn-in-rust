@@ -78,6 +78,24 @@ pub(crate) struct Comparison {
     interval: [Sample; 2],
 }
 
+// Calculated from the workers, never copied from a rounded report.
+pub(crate) struct Paired {
+    pub wins: usize,
+    pub lower: f64,
+    median: f64,
+    upper: f64,
+}
+
+impl std::fmt::Display for Paired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:.3} [{:.3}, {:.3}]",
+            self.median, self.lower, self.upper
+        )
+    }
+}
+
 pub(crate) struct Table {
     engines: [&'static str; 5],
     workers: [[[f64; 5]; 10]; 5],
@@ -145,7 +163,7 @@ impl Table {
         b: usize,
         recorded: &Comparison,
         comparisons: &mut String,
-    ) -> Result<f64> {
+    ) -> Result<Paired> {
         let mut paired = [0.; 10];
         let mut by_launch = [0.; 10];
         for round in 0..10 {
@@ -180,12 +198,18 @@ impl Table {
         }
         let wins = paired.iter().filter(|&&r| r > 1.).count();
         let losses = paired.iter().filter(|&&r| r < 1.).count();
+        let result = Paired {
+            wins,
+            lower: lo,
+            median: middle,
+            upper: hi,
+        };
         writeln!(
             comparisons,
-            "| {name} | {numerator} / {denominator} | {wins} / {} / {losses} | {middle:.3} [{lo:.3}, {hi:.3}] | {:.3} |",
+            "| {name} | {numerator} / {denominator} | {wins} / {} / {losses} | {result} | {:.3} |",
             10 - wins - losses,
             median_in_place(&mut by_launch)
         )?;
-        Ok(lo)
+        Ok(result)
     }
 }

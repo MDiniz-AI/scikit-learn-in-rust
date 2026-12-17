@@ -101,11 +101,13 @@ crossover varied from 1 to 112 batches. The offline replay checks the
 32 empty-query ties, the old dense rounding error and both clocks.
 
 Does that crossover survive a change to prediction? Run
-`python3 benchmarks/studies/check_centroid_grid.py` to
+`cargo xtask centroid-summary --grid` to
 [replay the follow-up](docs/research/centroid-grid-c71316e3/README.md).
 Reusing class norms sped up the wide count batch in 19/20 hosted rounds.
 Replace one count per document with 1/3: the labels stay the same,
 Rust uses the direct scan and scikit-learn wins all 20 rounds.
+Add `--details` for both widths, same-build controls, the slower Linux
+fit, and the first cheaper batch in each round.
 
 Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
 on the same 32,768 rows. Rust reconstructs the input and nine outputs,

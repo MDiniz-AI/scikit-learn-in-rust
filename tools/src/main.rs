@@ -56,6 +56,8 @@ Usage: cargo xtask <command>
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
   centroid-summary [FILE...]        Rebuild document means and check fit vs prediction costs
+  centroid-summary --grid [--details] [FILE|DIR ...]
+                                   Check sparse predictions, fallbacks and same-build controls
   forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
