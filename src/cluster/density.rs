@@ -85,19 +85,33 @@ impl DBSCAN {
         // Project onto the widest coordinate. Any true neighbor lies within
         // this one-dimensional window, even for duplicate or boundary points.
         let projected;
-        let key = match x {
-            Features::Dense(rows) => rows.column(widest_dense(rows)),
+        let (key, groups) = match x {
+            Features::Dense(rows) => (rows.column(widest_dense(rows)), None),
             Features::Sparse(rows) => {
-                let axis = widest_sparse(rows);
+                let (axis, groups) = sparse_projection(rows, self.eps);
                 projected = Vector::from_shape_fn(n, |i| rows.value(i, axis));
-                projected.view()
+                (projected.view(), groups)
             }
         };
-        let mut order: Vec<_> = (0..n).collect();
         // Signed zeros tie with implicit zeros, including in the order of
         // floating-point weight additions. All coordinates are finite.
-        order.sort_unstable_by(|&a, &b| key[a].partial_cmp(&key[b]).unwrap().then(a.cmp(&b)));
+        let mut order: Vec<_> = (0..n).collect();
+        let compare = |&a: &usize, &b: &usize| key[a].partial_cmp(&key[b]).unwrap().then(a.cmp(&b));
+        let buckets = if let Some(group) = groups {
+            order.sort_unstable_by(|a, b| group[*a].cmp(&group[*b]).then_with(|| compare(a, b)));
+            let mut buckets = vec![order.as_slice(); n];
+            for bucket in order.chunk_by(|&a, &b| group[a] == group[b]) {
+                for &i in bucket {
+                    buckets[i] = bucket;
+                }
+            }
+            Some(buckets)
+        } else {
+            order.sort_unstable_by(compare);
+            None
+        };
         let candidates = |i: usize| {
+            let order = buckets.as_ref().map_or(order.as_slice(), |b| b[i]);
             let lo = order.partition_point(|&j| key[j] - key[i] < -self.eps);
             let hi = order.partition_point(|&j| key[j] - key[i] <= self.eps);
             order[lo..hi].iter().copied()
@@ -172,20 +186,24 @@ fn widest_dense(rows: &Matrix) -> usize {
         .0
 }
 
-fn widest_sparse(rows: &CsrMatrix) -> usize {
+fn sparse_projection(rows: &CsrMatrix, eps: f64) -> (usize, Option<Vec<usize>>) {
     let (n, p) = rows.shape();
     let mut ranges = HashMap::new();
     for (j, v) in rows.entries() {
-        let (count, lo, hi) = ranges.entry(j).or_insert((0, v, v));
+        if v == 0. {
+            continue;
+        }
+        let (count, lo, hi, separated) = ranges.entry(j).or_insert((0, v, v, true));
         *count += 1;
         *lo = lo.min(v);
         *hi = hi.max(v);
+        *separated &= v.abs() > eps;
     }
-    // An implicit zero participates only if a row omitted this column.
+    // Include zero only when at least one row has an explicit or implicit zero.
     // Resolve equal spreads like the dense scan, independent of hash order.
-    ranges
-        .into_iter()
-        .map(|(j, (count, lo, hi))| {
+    let axis = ranges
+        .iter()
+        .map(|(&j, &(count, lo, hi, _))| {
             let spread = if count < n {
                 hi.max(0.) - lo.min(0.)
             } else {
@@ -194,5 +212,20 @@ fn widest_sparse(rows: &CsrMatrix) -> usize {
             (j, spread)
         })
         .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
-        .map_or(p - 1, |(j, _)| j)
+        .map_or(p - 1, |(j, _)| j);
+
+    // In a separated column no nonzero can reach zero within eps. Neighbors
+    // must therefore share the same first such column, or both have none.
+    // One small nonzero anywhere invalidates the cut for the entire column.
+    ranges.retain(|_, (count, _, _, separated)| *separated && *count < n);
+    let groups = (!ranges.is_empty()).then(|| {
+        (0..n)
+            .map(|i| {
+                rows.row(i)
+                    .find(|(j, v)| *v != 0. && ranges.contains_key(j))
+                    .map_or(p, |(j, _)| j)
+            })
+            .collect()
+    });
+    (axis, groups)
 }

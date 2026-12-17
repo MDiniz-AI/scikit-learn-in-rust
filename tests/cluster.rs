@@ -116,6 +116,33 @@ fn zero_storage_does_not_reorder_cancelling_weights() -> Result<()> {
 }
 
 #[test]
+fn sparse_zero_cut_cannot_split_a_chain_that_reaches_zero_at_the_boundary() -> Result<()> {
+    // In each group the first coordinate reaches zero via the middle row.
+    // The two other coordinates separate groups, including negative values.
+    let x = array![
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [2., 0., 0.],
+        [0., -4., 0.],
+        [1., -4., 0.],
+        [2., -4., 0.],
+        [0., 0., 4.],
+        [1., 0., 4.],
+        [2., 0., 4.]
+    ];
+    for scale in [1e-200, 1., 1e200] {
+        let rows = &x * scale;
+        let csr = Features::from(&rows).to_csr()?;
+        let rule = DBSCAN::new(scale).with_min_samples(3);
+        let result = rule.partition(&csr, None)?;
+        assert_eq!(result.core_sample_indices, [1, 4, 7]);
+        assert_eq!(result.labels, array![0, 0, 0, 1, 1, 1, 2, 2, 2]);
+        assert_eq!(result.labels, rule.fit_predict(&rows)?);
+    }
+    Ok(())
+}
+
+#[test]
 fn dbscan_needs_no_workspace_per_unobserved_feature_or_neighbor_pair() -> Result<()> {
     let (n, p) = (20_000, 1_000_000_000);
     let x = CsrMatrix::new(
