@@ -1999,6 +1999,19 @@ two fall back to the global mean for unseen IDs. Cold counts are test
 Allow 1 GiB of disk and several GiB of RAM; each worker loads the sparse
 training matrix, never a dense user-by-movie table.
 
+#### MovieLens 25M: will the next like make the top ten?
+
+Use the same verified cache and research terms. Rank all previously unseen
+training movies for each eligible user. [Compare popularity, item cosine
+and pairwise factors](docs/research/ranking.md) on 10,314 people. Read the
+warm-user timings separately: 5,702 users fall back to popularity.
+The guide includes a full-sort control, an independent replay and paired
+user intervals. Only aggregates and digests are published.
+
+```sh
+RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
+```
+
 ### Scaling experiments
 
 The [scaling guide](docs/scaling.md) compares matched revisions on
