@@ -878,6 +878,9 @@ print(model.predict(words.transform(["rose bloom", "goal kick"])))
 
 `CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
 by default. With `sparse_output=True` they return SciPy CSR matrices.
+New count vectorizers return `int64`. Use `dtype="float64"` for floating-point
+counts. In [lesson 107](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook),
+give the vocabulary just one column. [Which word wins?](docs/vocabulary.md)
 Pass the fitted count vectorizer's `get_feature_names_out()` to
 `TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
 [Check the vocabulary order →](tests/test_text.py)

@@ -715,6 +715,13 @@ as `../estimators.json`. Each estimator may contain:
 | `benchmarks` | Objects with the exact `case` identifier from a report. Optional `report` selects an archived `docs/reliability/runs/<name>.json`; when omitted it uses `../benchmarks/report.json`. Include `revision` for a matched before/after comparison. The report's estimator name must match the inventory entry. |
 | `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples`, `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. |
 
+For a test in a submodule, use the full name from the log, such as
+`vocabulary::filters_and_declared_columns_preserve_both_splits` in
+[the word comparison](runs/vocabulary-62131dc.txt). List both
+`benchmarks/tests/SUITE.rs` and `benchmarks/tests/SUITE/MODULE.rs` in
+`tests`. The suite must declare that file with `#[path = "SUITE/MODULE.rs"]`
+followed by `mod MODULE;`. The command still names the suite.
+
 Count training rows by default, including `scope: "pipeline"` for a
 composition. Count **input rows** for `scope: "stateless"` (no fit)
 or `scope: "declared"` (a fixed vocabulary with no training rows).

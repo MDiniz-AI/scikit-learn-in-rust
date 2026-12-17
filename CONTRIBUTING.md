@@ -194,6 +194,17 @@ If the module fails to import, report that failure separately: no test
 cases ran. The [local checks](tests/test_hashing_vectorizer.py) also
 exercise borrowed streams, subclass analyzers and float32 rounding.
 
+For `CountVectorizer` and `TfidfVectorizer`, run `--vocabulary --upstream`
+and `--vocabulary` in separate processes, then `cargo xtask reference
+text_restart_reference`. The Rust runner selects 89 public cases from
+the pinned text suite. It checks both hashes and opts into CSR for our
+two classes before collection. It excludes the private SciPy column
+reindexer. Check that the import path points to the intended wheel.
+For changes to [vocabulary selection](docs/vocabulary.md), also exercise
+the dense default, narrow counters, empty batches and one-shot streams in
+[the local tests](tests/test_vocabulary.py). A suite import failure has
+no pass count.
+
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The

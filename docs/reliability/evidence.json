@@ -1,12 +1,12 @@
 {
   "inventory_count": 207,
   "direct_count": 24,
-  "pipeline_count": 11,
+  "pipeline_count": 12,
   "difference_count": 11,
-  "imported_count": 111,
-  "unknown_count": 96,
+  "imported_count": 112,
+  "unknown_count": 95,
   "untested_count": 0,
-  "passed_count": 111,
+  "passed_count": 112,
   "failed_count": 0,
   "estimators": [
     {
@@ -5848,7 +5848,8 @@
       "evidence": [
         "exported",
         "tested in a pipeline",
-        "directly compared"
+        "directly compared",
+        "archived check"
       ],
       "operations": [
         {
@@ -6399,17 +6400,39 @@
       "imported": true,
       "source": [
         "src/feature_extraction/text.rs",
-        "bindings/src/features.rs",
+        "bindings/src/features/vocabulary.rs",
         "python/sklearn_rust/feature_extraction.py"
       ],
       "tests": [
         "tests/text_state.rs",
         "tests/test_text.py",
         "tests/test_text_restart.py",
-        "tests/test_sparse_centroid.py"
+        "tests/test_sparse_centroid.py",
+        "tests/test_vocabulary.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/text_restart_reference.rs",
+        "benchmarks/tests/text_restart_reference/vocabulary.rs"
       ],
-      "theorems": [],
-      "checks": [],
+      "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "binary_budget_flip",
+          "scope": "Two terms, one column, natural counts. If blue occurs in more documents, red wins by count exactly when its advantage in repeated mentions exceeds that deficit."
+        }
+      ],
+      "checks": [
+        {
+          "test": "vocabulary::filters_and_declared_columns_preserve_both_splits",
+          "revision": "62131dc246a6960acbae119f97049e67d0ceadc0",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Compare the one-pass Rust counter with CountVectorizer on training and 8,193 held-out notes. Exact names, CSR offsets, indices and counts for pruned words, binary padded character windows and a fixed order with one unseen term.",
+          "command": "cargo xtask reference text_restart_reference",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -6569,18 +6592,38 @@
       "name": "TfidfTransformer",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "tested in a pipeline"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/feature_extraction/text.rs"
+        "src/feature_extraction/text.rs",
+        "bindings/src/features/vocabulary.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
-      "tests": [],
+      "tests": [
+        "tests/text_state.rs",
+        "tests/vocabulary.rs",
+        "tests/test_text.py",
+        "benchmarks/tests/text_restart_reference.rs"
+      ],
       "theorems": [],
-      "checks": [],
+      "checks": [
+        {
+          "test": "restored_words_and_count_columns_agree_on_unseen_documents",
+          "scope": "pipeline",
+          "revision": "62131dc246a6960acbae119f97049e67d0ceadc0",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8193,
+          "options": "Pipeline check: fit on CountVectorizer counts, reload, then compare IDF and 1,031 held-out CSR rows with scikit-learn TfidfVectorizer. L2 smoothing, L1 with log counts, and unnormalized log counts without IDF. Absolute tolerance 1e-12.",
+          "command": "cargo xtask reference text_restart_reference",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -6592,7 +6635,8 @@
       "evidence": [
         "exported",
         "tested in a pipeline",
-        "directly compared"
+        "directly compared",
+        "archived check"
       ],
       "operations": [
         {
@@ -7754,11 +7798,38 @@
       ],
       "imported": true,
       "source": [
-        "src/feature_extraction/text.rs"
+        "src/feature_extraction/text.rs",
+        "bindings/src/features/vocabulary.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/text_state.rs",
+        "tests/test_text.py",
+        "tests/test_vocabulary.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/text_restart_reference.rs",
+        "benchmarks/tests/text_restart_reference/vocabulary.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "term_frequency_split",
+          "scope": "With natural counts, total occurrences equal the number of documents containing the term plus all mentions after the first in each document. The identity precedes any floating-point weighting."
+        }
+      ],
+      "checks": [
+        {
+          "test": "vocabulary::filters_and_declared_columns_preserve_both_splits",
+          "revision": "62131dc246a6960acbae119f97049e67d0ceadc0",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Pruned words, binary padded character windows and a fixed order with a term first seen at query time. Exact names and CSR coordinates, smoothed IDF and normalized training and 8,193 query rows within 1e-13 absolute error.",
+          "command": "cargo xtask reference text_restart_reference",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt"
+        }
+      ],
       "benchmarks": []
     },
     {

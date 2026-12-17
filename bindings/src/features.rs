@@ -4,10 +4,7 @@ use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{
-        CountVectorizer, DictVectorizer, PatchExtractor, Record, TfidfOptions, TfidfTransformer,
-        TfidfVectorizer,
-    },
+    feature_extraction::{DictVectorizer, PatchExtractor, Record, TfidfOptions, TfidfTransformer},
     preprocessing::Norm,
 };
 
@@ -15,6 +12,8 @@ mod hashing;
 pub use hashing::hash_features;
 mod windows;
 pub use windows::TextWindows;
+mod vocabulary;
+pub use vocabulary::Vocabulary;
 
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
     Dense(Matrix),
@@ -128,69 +127,6 @@ fn weighting((norm, use_idf, smooth_idf, sublinear_tf): Weighting<'_>) -> PyResu
         smooth_idf,
         sublinear_tf,
     })
-}
-
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-enum Words {
-    Counts(CountVectorizer),
-    Weighted(TfidfVectorizer),
-}
-
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct Vocabulary(Words);
-
-#[pymethods]
-impl Vocabulary {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    #[new]
-    fn new(py: Python<'_>, docs: Vec<String>, options: Option<Weighting<'_>>) -> PyResult<Self> {
-        let options = options.map(weighting).transpose()?;
-        py.detach(move || {
-            if let Some(options) = options {
-                TfidfVectorizer::fit_with_options(&docs, options).map(Words::Weighted)
-            } else {
-                CountVectorizer::fit(&docs).map(Words::Counts)
-            }
-        })
-        .map(Self)
-        .map_err(invalid)
-    }
-    fn terms(&self) -> Vec<String> {
-        match &self.0 {
-            Words::Counts(m) => m.dictionary.vocabulary.clone(),
-            Words::Weighted(m) => m.dictionary.vocabulary.clone(),
-        }
-    }
-    fn idf(&self) -> Option<Vec<f64>> {
-        match &self.0 {
-            Words::Counts(_) => None,
-            Words::Weighted(m) => Some(m.idf().to_vec()),
-        }
-    }
-    #[pyo3(signature = (docs, sparse, binary=false))]
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        docs: Vec<String>,
-        sparse: bool,
-        binary: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let x = py
-            .detach(move || match &self.0 {
-                Words::Counts(m) => m.transform_sparse_with(&docs, binary),
-                Words::Weighted(m) => m.transform_sparse_with(&docs, binary),
-            })
-            .map_err(invalid)?;
-        output(py, x, sparse)
-    }
 }
 
 #[pyclass(frozen, module = "sklearn_rust._native")]

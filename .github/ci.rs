@@ -55,6 +55,18 @@ const REFERENCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "text_restart_reference",
+        &[
+            "src/feature_extraction.rs",
+            "src/feature_extraction/hashed_text.rs",
+            "src/feature_extraction/text.rs",
+            "src/feature_extraction/text/",
+            "src/feature_extraction/vocabulary.rs",
+            "tests/text_state.rs",
+            "tests/vocabulary.rs",
+        ],
+    ),
+    (
         "ordinal_reference",
         &[
             "src/preprocessing/categorical.rs",

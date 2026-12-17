@@ -376,6 +376,110 @@ Read the [60-worker report](docs/profiles/documents-b531ef6.json) offline
 with `cargo xtask profile-summary docs/profiles/documents-b531ef6.json`.
 For each workload only `wrapper_sha256` differs among the evidence fields.
 
+### Which part of learning a vocabulary gets faster?
+
+**Returning the training matrix saved the most time.** On a local
+Apple M5 Pro, the paired `fit_transform` speedup was 3.05–3.15× for
+dense output and 4.40–4.57× for CSR. The new build took less time in
+all 120 pairs. The two Rust builds agreed byte for byte on both splits.
+Against scikit-learn, all counts and coordinates matched; the largest
+absolute difference in IDF or TF-IDF was `3.33e-16` (rounded).
+
+| Vectorizer · output | Call | Median ms before → after | Paired Δ ms | Before / after [range] | Before first | After first |
+|---|---|---:|---:|---:|---:|---:|
+| Count · dense | fit | 15.6467 → 9.3741 | −7.3967 | 1.8218 [1.7846, 1.8218] | 1.7993 | 1.8442 |
+| Count · dense | fit_transform | 33.4206 → 10.8793 | −22.6233 | 3.1494 [3.0863, 3.2213] | 3.1501 | 3.1487 |
+| Count · dense | transform | 4.5031 → 2.3423 | −1.9106 | 1.7143 [1.6265, 1.7389] | 1.7118 | 1.7169 |
+| Count · CSR | fit | 39.1306 → 14.6861 | −23.1837 | 2.4687 [2.2473, 2.9381] | 2.8118 | 2.2694 |
+| Count · CSR | fit_transform | 67.2289 → 15.8038 | −51.8637 | 4.5707 [4.2230, 4.7143] | 4.5645 | 4.7222 |
+| Count · CSR | transform | 9.1810 → 2.7446 | −5.3643 | 3.1140 [2.8230, 3.1797] | 3.1207 | 2.9711 |
+| TF-IDF · dense | fit | 17.3315 → 9.2871 | −7.7967 | 1.8926 [1.8083, 1.9326] | 1.9780 | 1.8657 |
+| TF-IDF · dense | fit_transform | 38.2357 → 12.7364 | −25.4993 | 3.0493 [2.8973, 3.1106] | 3.0516 | 3.0471 |
+| TF-IDF · dense | transform | 4.8749 → 3.0216 | −1.7727 | 1.6966 [1.6460, 1.8538] | 1.6910 | 1.7022 |
+| TF-IDF · CSR | fit | 35.8269 → 12.8588 | −21.8293 | 2.6988 [2.3898, 2.9531] | 2.6959 | 2.7017 |
+| TF-IDF · CSR | fit_transform | 64.1557 → 15.0623 | −49.3842 | 4.3965 [4.3206, 4.4078] | 4.4289 | 4.2122 |
+| TF-IDF · CSR | transform | 8.5423 → 2.6266 | −5.5490 | 3.1271 [3.0869, 3.2598] | 3.1241 | 3.2144 |
+
+Each worker reports the median of seven calls. Pair the two workers in
+each round before taking the median change or ratio. The brackets span
+the 2.5th to 97.5th percentiles of all 3,125 resamples of five reversed
+two-round blocks. These describe one host. Other local work overlapped
+the last round. As a sensitivity check, omitting each block in turn
+left all 60 median ratios above 1.66. The table includes every round.
+
+**Memory tradeoff.** Dense queries started about 2 MiB lower and peaked
+lower, but used more memory above their own start: +0.17 MiB for counts
+and +0.14 MiB for TF-IDF. Extra RSS rose in 10 and 8 of the respective
+10 pairs. Each column below is a separate median in MiB from an untimed
+first call, sampled at 0.5 ms intervals and at return. Short peaks can
+fall between samples.
+
+| Vectorizer · output | Call | Start | Peak | Extra | Paired Δ extra |
+|---|---|---:|---:|---:|---:|
+| Count · dense | fit | 48.44 → 48.62 | 51.02 → 49.26 | 2.58 → 0.64 | −1.94 |
+| Count · dense | fit_transform | 48.80 → 48.90 | 64.05 → 62.73 | 15.44 → 13.48 | −2.14 |
+| Count · dense | transform | 51.15 → 49.13 | 53.88 → 52.09 | 2.75 → 2.97 | +0.17 |
+| Count · CSR | fit | 65.64 → 65.66 | 70.25 → 68.88 | 4.66 → 3.30 | −1.33 |
+| Count · CSR | fit_transform | 65.74 → 66.05 | 76.12 → 75.77 | 10.89 → 10.25 | −0.65 |
+| Count · CSR | transform | 70.00 → 68.79 | 71.25 → 69.70 | 1.16 → 1.04 | −0.12 |
+| TF-IDF · dense | fit | 48.94 → 49.13 | 51.59 → 49.80 | 2.64 → 0.67 | −1.98 |
+| TF-IDF · dense | fit_transform | 49.45 → 48.94 | 63.88 → 62.30 | 15.51 → 13.25 | −1.73 |
+| TF-IDF · dense | transform | 51.76 → 49.65 | 54.45 → 52.37 | 2.83 → 2.95 | +0.14 |
+| TF-IDF · CSR | fit | 65.34 → 65.55 | 71.50 → 68.84 | 5.67 → 3.31 | −2.38 |
+| TF-IDF · CSR | fit_transform | 65.40 → 65.18 | 76.33 → 75.42 | 11.26 → 10.30 | −0.98 |
+| TF-IDF · CSR | transform | 71.04 → 68.27 | 72.23 → 69.59 | 1.30 → 1.28 | −0.02 |
+
+**What does each clock include?** `fit` builds a fresh estimator.
+`fit_transform` also returns the training matrix. `transform` uses an
+already fitted estimator and independent queries. The old fit-transform
+path tokenized each document twice. The [new counter](src/feature_extraction/vocabulary.rs)
+assigns temporary columns as it reads documents and remaps the stored
+rows after choosing the vocabulary. Fit alone can skip storing the rows.
+Queries look up the frozen column numbers.
+
+**Inputs and checks.** The [registered protocol](https://github.com/dmoliveira/scikit-learn-in-rust/issues/552#issuecomment-7813478516)
+uses 32,768 training notes and 8,193 queries (seeds 552 and 553).
+Every seventeenth note is blank. The other notes have eight lowercase
+ASCII words, the first repeated. A nonempty query ends in an unknown
+word if its zero-based row index is divisible by three. Training covers every column. Both
+builds return float64, including counts. The dense case has 32 columns,
+CSR has 16,384. These are different corpora: compare builds within a
+row, not output formats across rows.
+
+Each worker checks both splits after timing, even if it timed only
+`fit`. It fits independent scikit-learn 1.10.0 models, compares names
+and vocabulary indices, checks count bytes and canonical CSR coordinates,
+and bounds absolute error in IDF and weighted values by `1e-13`.
+The [separate reference suite](docs/reliability/runs/vocabulary-62131dc.txt)
+also checks pruning, binary padded character windows and declared order.
+The timings cover default word analysis on in-memory lists. They do not
+measure Python callbacks, file I/O, narrow output types or pruning.
+
+**Replay.** Set `BEFORE` and `AFTER` to the installed `_native` files
+as in the [dictionary comparison](#does-streaming-feature-names-help).
+Build the earlier default release wheel at `b531ef64`, the new wheel and
+[driver](benchmarks/examples/vocabulary_binding.rs) at `62131dc2`.
+Each extension uses its own `feature_extraction.py`. All other modules
+come from the driver checkout, including `_text_analysis.py` and
+`_vocabulary.py`. Only the new fitted vectorizers use those two helpers.
+Start with `PYTHONPATH` unset.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=552 \
+  PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 BLIS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference --example vocabulary_binding -- \
+  --baseline "$BEFORE" --extension "$AFTER" --threads 1 --rounds 10 \
+  --repeats 7 --order-seed 552 --output target/vocabulary-repeat.json
+cargo xtask profile-summary target/vocabulary-repeat.json
+```
+
+To inspect the [240-worker archive](docs/profiles/vocabulary-62131dc.json)
+offline, run `cargo xtask profile-summary docs/profiles/vocabulary-62131dc.json`.
+Only `wrapper_sha256` changes among the per-worker evidence fields within
+each case. The archive records 196,627 training and 46,995 query entries
+for the narrow corpus, 215,847 and 51,399 for the wide one.
+
 ### Comparing two native builds
 
 **Build each revision in its own directory.** Selecting a checkout with

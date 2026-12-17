@@ -2392,6 +2392,31 @@ days = [1, 0]  # wet, dry
 fit = BernoulliNB().partial_fit([[1.], [0.]], days, classes=[0, 1])
 fit.set_params(binarize=2., alpha=.5).partial_fit([[1.], [2.]], days)
 print(f"{fit.predict_proba([[3.]])[0, 1]:.1%} rain")  # 75.0%`
+  },
+  {
+    title: "Which word gets the only column?",
+    text: "Three notes mention a color. One says red three times. The others each say blue once. A fourth note is blank. If we count every mention, red wins 3 to 2. If each note gets one vote per color, blue wins 2 to 1. Binary counting changes which word we keep, even before we encode the next note.",
+    try: "Require a word to appear in at least half the notes. In Rust replace Count(1) with Fraction(0.5); in Python add min_df=0.5. Why do both runs now keep blue? Add another blank note and predict what happens.",
+    imports: "feature_extraction::{DocumentFrequency::*, HashingOptions, VocabularyBuilder}",
+    rust: `let notes = ["red red red", "blue", "blue", ""];
+for binary in [false, true] {
+    let mut words = VocabularyBuilder::new(None, binary, true)?;
+    for note in notes {
+        words.push(note, &HashingOptions::default())?;
+    }
+    let fit = words.finish(Count(1), Fraction(1.), Some(1))?;
+    let (terms, rows) = fit.into_parts()?;
+    println!("{terms:?}: {}", rows.unwrap().to_dense());
+}`,
+    python: `from sklearn_rust import CountVectorizer
+
+notes = ["red red red", "blue", "blue", ""]
+for binary in [False, True]:
+    words = CountVectorizer(binary=binary, max_features=1)
+    rows = words.fit_transform(iter(notes))
+    print(words.get_feature_names_out(), rows.ravel())
+# ['red'] [3 0 0 0]
+# ['blue'] [0 1 1 0]`
   }
 ];
 
