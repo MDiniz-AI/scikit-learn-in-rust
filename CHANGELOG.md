@@ -70,6 +70,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   This can change a later fit sharing that stream. Rust can replay the
   pair with `HistBoostingSeeds` and `fit_with_seeds`.
 
+- The [evidence viewer](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/)
+  now rejects conflicting experiment settings instead of choosing the
+  first value. Retry a failed report without losing your filters.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing

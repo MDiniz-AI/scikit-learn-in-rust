@@ -409,6 +409,155 @@ fn evidence_viewer() -> Result<()> {
     check_evidence(&mut Browser::launch()?, &url)
 }
 
+fn check_operation_link(browser: &mut Browser, url: &str, expected: &str) -> Result<()> {
+    browser.open(url)?;
+    let response = browser.eval(
+        "const end=performance.now()+5000;
+         const response=()=>document.querySelector('details[open] .record')?.textContent;
+         while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+         return response()",
+    )?;
+    ensure!(
+        response.as_str().is_some_and(|s| s.contains(expected)),
+        "expected {expected:?} at {url}, got {:?}",
+        response
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(140)
+            .collect::<String>()
+    );
+    Ok(())
+}
+
+fn check_report_recovery(browser: &mut Browser) -> Result<()> {
+    browser.eval(r#"
+        const until = async (check, where) => {
+            const end=performance.now()+5000;
+            while(!check() && performance.now()<end) await frame();
+            if(!check()) throw Error(where);
+        };
+        const rows=[...el('cards').querySelectorAll('details[data-revision^="a818efc"]')];
+        const [a,b]=rows.filter(d=>d.dataset.model==='linear_model.RidgeClassifier');
+        const forest=rows.find(d=>d.querySelector('summary').textContent.includes('stochastic'));
+        const original=window.fetch;
+        let attempts=0, trees=0;
+        window.fetch=async (path,...args) => {
+            if(path==='runs/operations-a818efc.json') {
+                if(++attempts===1) return new Response('',{status:503});
+                if(attempts===2) return new Response('{}');
+            }
+            if(path==='../profiles/forest-votes.json' && ++trees===1) throw TypeError('offline');
+            return original(path,...args);
+        };
+        const failed = node => node.querySelector('.record [role=status] button');
+        const loaded = node => node.querySelector('.record tbody tr');
+        try {
+            a.open=true;
+            await until(()=>a.textContent.includes('503'),'missing HTTP diagnostic');
+            b.open=true;
+            await until(()=>b.textContent.includes('SHA-256 differs') || b.textContent.includes('503'),
+                        'missing archive diagnostic');
+            if(attempts!==2 || !b.textContent.includes('SHA-256 differs') || loaded(a) || loaded(b))
+                throw Error('a failed request poisoned another result or unverified output was shown');
+            failed(a).click();
+            failed(b).click();
+            await until(()=>loaded(a) && loaded(b),'shared archive retry');
+            forest.open=true;
+            await until(()=>failed(forest),'tree replay failure');
+            if(forest.querySelectorAll('.record tr.outside').length!==4 || forest.querySelector('.vote-controls'))
+                throw Error('optional replay hid the original votes');
+            failed(forest).click();
+            await until(()=>forest.querySelector('.vote-controls'),'tree replay retry');
+            if(attempts!==3 || trees!==2 || !forest.textContent.includes('Rust 1/7, Python 1/7'))
+                throw Error('repeated a verified request or loaded the wrong tree replay');
+        } finally {
+            window.fetch=original;
+        }
+    "#)?;
+    Ok(())
+}
+
+// A current index can still point at missing or superseded bytes. Exercise
+// the same lazy, digest-checked reads as a reader, once per distinct report.
+fn check_archived_outputs(browser: &mut Browser, url: &str) -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Panel = (String, String, String, String, bool);
+
+    browser.open(&format!("{url}reliability/"))?;
+    let results = browser.eval(r#"
+        const end=performance.now()+15000;
+        while(!el('cards').children.length && performance.now()<end) await frame();
+        const rows=[...el('cards').querySelectorAll('details[data-fixture]')];
+        if(!rows.length) throw Error('no operations: '+el('matches').textContent);
+        for(const row of rows) row.open=true;
+        const pending = row => {
+            const record=row.querySelector('.record');
+            return record.textContent.startsWith('Loading') ||
+                record.querySelector('.votes')?.textContent.startsWith('Checking');
+        };
+        while(rows.some(pending) && performance.now()<end) await frame();
+        return rows.map(row=>{
+            const {model,revision,fixture}=row.dataset;
+            const panel=row.querySelector('.record');
+            const error=panel.querySelector('[role=status] button')?.parentNode;
+            if(error || !panel.querySelector('table tbody tr') || pending(row))
+                throw Error(`${model} ${revision} ${fixture}: ${(error||panel).textContent.slice(0,200)}`);
+            const report=row.querySelector(':scope > a[href^="runs/"]').getAttribute('href');
+            return [model,revision,fixture,report,!!panel.querySelector('.votes a[href*="trace="]')];
+        });
+    "#)?;
+    let index = super::root()?.join("docs/reliability/evidence.json");
+    let index: Value = serde_json::from_slice(
+        &fs::read(&index).with_context(|| format!("reading {}", index.display()))?,
+    )?;
+    let panels: Vec<Panel> = serde_json::from_value(results)?;
+    let mut expected = BTreeMap::new();
+    for row in index["estimators"]
+        .as_array()
+        .context("missing inventory")?
+    {
+        let module = row["module"].as_str().context("missing module")?;
+        let name = row["name"].as_str().context("missing estimator name")?;
+        for op in row["operations"].as_array().into_iter().flatten() {
+            let report = op["report"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("docs/reliability/"))
+                .context("unexpected report path")?;
+            let key = (
+                format!("{module}.{name}"),
+                op["revision"].as_str().context("missing revision")?,
+                op["fixture_sha256"].as_str().context("missing fixture")?,
+            );
+            let replay = !op["forest_replay"].is_null();
+            ensure!(
+                expected.insert(key, (report, replay)).is_none(),
+                "ambiguous operation link"
+            );
+        }
+    }
+    let count = expected.len();
+    let mut reports = BTreeSet::new();
+    for (model, revision, fixture, report, replay) in &panels {
+        let actual = expected.remove(&(model.clone(), revision, fixture));
+        ensure!(
+            actual == Some((report.as_str(), *replay)),
+            "wrong archive or replay for {model} {revision} {fixture}"
+        );
+        reports.insert(report);
+    }
+    ensure!(
+        expected.is_empty(),
+        "missing operation panels: {:?}",
+        expected.keys().next()
+    );
+    println!(
+        "Opened {count} operation panels from {} reports and checked the linked tree replays",
+        reports.len()
+    );
+    Ok(())
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -427,6 +576,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         }
         return paths.size;
     "#)?;
+    check_report_recovery(browser)?;
     let mut coverage = Value::Null;
     for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
@@ -612,19 +762,28 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "bootstrap intervention lost from permalink"
     );
-    browser.open(&trace.replace("17c5f355b98d85678710a723c7c01be61be653fc", &"0".repeat(40)))?;
-    ensure!(
-        browser.eval(
-            r#"
-            const end=performance.now()+5000;
-            const missing=()=>document.querySelector('.votes')?.textContent.includes('experiment is unavailable');
-            while(!missing() && performance.now()<end) await frame();
-            return missing() && !document.querySelector('.vote-controls') &&
-                document.querySelectorAll('.record tr.outside').length===4;
-        "#,
-        )? == true,
-        "stale tree replay silently fell back or hid the original comparison"
-    );
+    let revision = "17c5f355b98d85678710a723c7c01be61be653fc";
+    for address in [
+        trace.replace(revision, &"0".repeat(40)),
+        trace.replace(&format!("&trace={revision}"), ""),
+        format!("{trace}&counts=rust"),
+        format!("{trace}&query=3"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                r#"
+                const end=performance.now()+5000;
+                const replay=()=>document.querySelector('.votes');
+                while((!replay() || replay().textContent.startsWith('Checking')) && performance.now()<end) await frame();
+                return replay()?.textContent.includes('experiment is unavailable') &&
+                    !document.querySelector('.vote-controls') &&
+                    document.querySelectorAll('.record tr.outside').length===4;
+            "#,
+            )? == true,
+            "invalid tree replay silently fell back or hid the original comparison: {address}"
+        );
+    }
     let permalink = browser.eval(
         r#"
         el('revision').value='';
@@ -649,16 +808,26 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
           !panel.querySelector('.outside') && el('cards').children.length===1;
     "#)? == true, "RidgeClassifier permalink did not preserve the result");
     let permalink = permalink.as_str().context("missing fixture permalink")?;
-    browser.open(&permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"))?;
-    ensure!(
-        browser.eval(
-            "const end=performance.now()+5000;
-             while(!el('cards').children.length && performance.now()<end) await frame();
-             return !document.querySelector('details[open]') &&
-                 el('matches').textContent.includes('exact archived result is unavailable')"
-        )? == true,
-        "missing estimator opened a different model's comparison"
-    );
+    check_operation_link(
+        browser,
+        &format!("{permalink}&query=3"),
+        "setting is unavailable",
+    )?;
+    for address in [
+        permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"),
+        format!("{url}reliability/?model=linear_model.RidgeClassifier&weight=0&query=4"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                "const end=performance.now()+5000;
+                 while(!el('cards').children.length && performance.now()<end) await frame();
+                 return !document.querySelector('details[open]') &&
+                     el('matches').textContent.includes('exact archived result is unavailable')"
+            )? == true,
+            "incomplete result link fell back at {address}"
+        );
+    }
     let link = browser.eval("return el('weight-example').href")?;
     browser.open(link.as_str().context("missing weight example")?)?;
     let share = browser.eval(r#"
@@ -694,24 +863,18 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return panel.querySelector('a').href;
     "#)?;
     let share = share.as_str().context("missing weight path link")?;
-    for (address, expected) in [
-        (share.to_owned(), "Rust 97, Python 97"),
-        (
-            share.replace("0.000011", "0.000012"),
-            "requested weight or query is unavailable",
-        ),
+    check_operation_link(browser, share, "Rust 97, Python 97")?;
+    for address in [
+        share.replace("0.000011", "0.000012"),
+        format!("{share}&weight=0.000010"),
+        format!("{share}&query=1"),
+        format!("{share}&counts=own"),
     ] {
-        browser.open(&address)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
+        check_operation_link(
+            browser,
+            &address,
+            "requested weight or query is unavailable",
         )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "weight permalink did not preserve the requested setting"
-        );
     }
     let crossfit = browser.eval("return el('crossfit-example').href")?;
     browser.open(crossfit.as_str().context("missing cross-fit example")?)?;
@@ -746,26 +909,17 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return link;
     "#)?;
     let selected = selected.as_str().context("missing fit link")?;
-    for (url, expected) in [
-        (selected.to_owned(), "Training column: [0, 0, 1, 1, 0, 0]"),
-        (
-            selected.replace("1.0000000000000002", "1.0000000000000004"),
-            "requested fit or penalty is unavailable",
-        ),
+    check_operation_link(browser, selected, "Training column: [0, 0, 1, 1, 0, 0]")?;
+    for address in [
+        selected.replace("1.0000000000000002", "1.0000000000000004"),
+        format!("{selected}&alpha=1"),
+        format!("{selected}&training=Cross-fit"),
+        format!("{selected}&counts=rust"),
     ] {
-        browser.open(&url)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
-        )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "cross-fit permalink did not preserve the requested setting"
-        );
+        check_operation_link(browser, &address, "requested fit or penalty is unavailable")?;
     }
     check_sparse_readings(browser)?;
+    check_archived_outputs(browser, url)?;
     println!(
         "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit and 6 sparse settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
@@ -827,17 +981,7 @@ fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
             (format!("{shared}&flags=off"), invalid),
             (format!("{shared}&query=1"), invalid),
         ] {
-            browser.open(&url)?;
-            let response = browser.eval(
-                "const end=performance.now()+5000;
-                 const response=()=>document.querySelector('details[open] .record')?.textContent;
-                 while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-                 return response()",
-            )?;
-            ensure!(
-                response.as_str().is_some_and(|s| s.contains(expected)),
-                "lost sparse setting at {width}px"
-            );
+            check_operation_link(browser, &url, expected)?;
         }
     }
     Ok(())
@@ -2329,19 +2473,39 @@ pub fn lessons() -> Result<()> {
     Ok(())
 }
 
+fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+    use sha2::{Digest, Sha256};
+
+    let expected: String =
+        Sha256::digest(fs::read(local).with_context(|| format!("reading {local}"))?)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    let actual = browser
+        .eval(&format!(
+            r#"
+        const r=await fetch({},{{cache:'no-store'}});
+        if(!r.ok) throw Error(`HTTP ${{r.status}} for ${{r.url}}`);
+        const hash=await crypto.subtle.digest('SHA-256',await r.arrayBuffer());
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    "#,
+            json!(filename)
+        ))
+        .with_context(|| format!("fetching published {filename}"))?;
+    ensure!(
+        actual == expected,
+        "published {filename} differs from checkout: SHA-256 {actual}, expected {expected}"
+    );
+    Ok(())
+}
+
 pub fn live() -> Result<()> {
     let mut browser = Browser::launch()?;
     browser.resize(1280, 850, 1.)?;
     browser.open("https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca")?;
     let ids = gallery(&mut browser)?;
-    let local: serde_json::Value = serde_json::from_slice(&fs::read("docs/estimators.json")?)?;
-    let deployed =
-        browser.eval("return (await fetch('estimators.json',{cache:'no-store'})).json()")?;
-    ensure!(
-        deployed == local,
-        "published inventory differs from local checkout"
-    );
     for filename in [
+        "estimators.json",
         "index.html",
         "models.js",
         "playbook.js",
@@ -2426,22 +2590,11 @@ pub fn live() -> Result<()> {
         "streams/optimized/report.json",
         "streams/unpaced/report.json",
     ] {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("docs/{filename}"))?,
-            "published {filename} differs from checkout"
-        );
+        check_published_file(&mut browser, filename, &format!("docs/{filename}"))?;
     }
     for (id, _) in BOOKS {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('notebooks/{id}.ipynb',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("notebooks/{id}.ipynb"))?,
-            "published {id} notebook differs from checkout"
-        );
+        let filename = format!("notebooks/{id}.ipynb");
+        check_published_file(&mut browser, &filename, &filename)?;
     }
     let count = browser.eval("return document.querySelectorAll('.lessons button').length")?;
     ensure!(
@@ -2453,6 +2606,10 @@ pub fn live() -> Result<()> {
         browser.eval("return el('modelResult').value.includes('0.454')")? == true,
         "unexpected ridge prediction"
     );
+    check_archived_outputs(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+    )?;
     check_streams(
         &mut browser,
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
