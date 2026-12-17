@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Extract [image patches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/patches.md) from a batch with Rust `PatchExtractor::transform_batch`
+  or Python `PatchExtractor`. Scan all positions or draw a count or
+  fraction per image with replacement. Color channels stay together.
 - Learn a vocabulary in one pass with Rust `VocabularyBuilder` or Python
   `CountVectorizer` and `TfidfVectorizer`. Filter by document frequency,
   limit the number of words or declare columns in advance. Python also
@@ -33,6 +36,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Python `PatchExtractor` now treats `(1, height, width)` as a batch
+  and returns `(patches, h, w)`. The batch default is one tenth of each
+  side, rounded down. Set `patch_size` for sides under ten. To keep the
+  old flat rows and half-size default, pass `batch[0]`.
 - New Python `CountVectorizer` instances return `int64` counts. Pass
   `dtype="float64"` to keep floating-point counts. Older pickles keep
   their floating-point default. Use `sparse_output=True` for SciPy CSR.

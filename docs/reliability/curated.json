@@ -1051,6 +1051,32 @@
     },
     {
       "module": "feature_extraction",
+      "name": "PatchExtractor",
+      "source": ["src/feature_extraction/patches.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": ["tests/patches.rs", "tests/test_patches.py", "benchmarks/examples/encoder_suite.rs", "benchmarks/tests/patch_reference.rs"],
+      "theorems": [
+        {
+          "name": "patch_channel_roundtrip",
+          "path": "proofs/Baselines.lean",
+          "scope": "For a valid column and channel, integer division and remainder recover the local row, column and channel from a flattened patch offset."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference patch_reference",
+          "date": "2026-12-17",
+          "options": "Compare the bits of every pixel in 257 images of 17 × 23 pixels, with one and three channels. Check exhaustive order, fractions 0.375 and 0.5, capped draws with replacement, seeds 0 and 4294967295, single-position axes and zero output rows.",
+          "report": "docs/reliability/runs/patches-3129430.txt",
+          "samples": 257,
+          "scope": "stateless",
+          "status": "passed",
+          "test": "patch_pixels_match_in_image_row_column_channel_order",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "feature_extraction",
       "name": "TfidfTransformer",
       "source": ["src/feature_extraction/text.rs", "bindings/src/features/vocabulary.rs", "python/sklearn_rust/feature_extraction.py"],
       "tests": ["tests/text_state.rs", "tests/vocabulary.rs", "tests/test_text.py", "benchmarks/tests/text_restart_reference.rs"],

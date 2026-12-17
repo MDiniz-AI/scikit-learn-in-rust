@@ -3,10 +3,10 @@
   "direct_count": 24,
   "pipeline_count": 12,
   "difference_count": 11,
-  "imported_count": 112,
-  "unknown_count": 95,
+  "imported_count": 113,
+  "unknown_count": 94,
   "untested_count": 0,
-  "passed_count": 112,
+  "passed_count": 113,
   "failed_count": 0,
   "estimators": [
     {
@@ -6573,18 +6573,44 @@
       "name": "PatchExtractor",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/feature_extraction.rs"
+        "src/feature_extraction/patches.rs",
+        "bindings/src/features.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/patches.rs",
+        "tests/test_patches.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/patch_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "patch_channel_roundtrip",
+          "scope": "For a valid column and channel, integer division and remainder recover the local row, column and channel from a flattened patch offset."
+        }
+      ],
+      "checks": [
+        {
+          "test": "patch_pixels_match_in_image_row_column_channel_order",
+          "scope": "stateless",
+          "revision": "3129430f712bf7ef30c038abaf6b514fc13be859",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 257,
+          "options": "Compare the bits of every pixel in 257 images of 17 × 23 pixels, with one and three channels. Check exhaustive order, fractions 0.375 and 0.5, capped draws with replacement, seeds 0 and 4294967295, single-position axes and zero output rows.",
+          "command": "cargo xtask reference patch_reference",
+          "report": "docs/reliability/runs/patches-3129430.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
