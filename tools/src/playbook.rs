@@ -696,11 +696,12 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
             const searches=rev=>svm(rev) && !rev.startsWith('4b44bc8');
             const slopes=rev=>searches(rev) && !rev.startsWith('a8136a9');
-            const direct=rev=>slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103']
+            const supports=rev=>slopes(rev) && !['fc56490','f128103'].some(id=>rev.startsWith(id));
+            const direct=rev=>supports(rev)?25:slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103','6da7e9b']
                 .every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==24 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==25 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -732,22 +733,28 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                       ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
                        ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
                     models.has('linear_model.RidgeClassifierCV')!==slopes(rev) ||
+                    models.has('svm.OneClassSVM')!==supports(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
-                if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
+                if(cards.children.length!==direct(rev)+Number(sparse(rev))+Number(supports(rev)) ||
+                   records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
                     throw Error('mixed historical results at '+rev);
                 filter('scope','directly compared');
-                if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
-                    throw Error('pipeline-only scaler counted as direct evidence at '+rev);
+                if(cards.children.length!==models.size ||
+                   cards.querySelector('[data-model="preprocessing.StandardScaler"], [data-model="pipeline.Pipeline"]'))
+                    throw Error('pipeline-only path counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
+                const hasBoth=()=>['svm.OneClassSVM','pipeline.Pipeline'].every(
+                    name=>!!cards.querySelector(`[data-model="${name}"]`)===supports(rev));
+                if(cards.children.length!==(supports(rev)?13:svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) || !hasBoth() ||
                    cards.textContent.includes('LinearSVC')!==svm(rev) || cards.textContent.includes('LinearSVR'))
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 const gap=rev.startsWith('5d5d67c'), splitTie=rev.startsWith('fc56490');
-                if(cards.children.length!==(splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(supports(rev)?11:splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) ||
+                   !hasBoth() || !cards.textContent.includes('RandomForestClassifier') ||
                    cards.textContent.includes('RidgeClassifierCV')!==splitTie ||
                    ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
                    ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
@@ -970,11 +977,94 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_margins(browser)?;
     check_searches(browser)?;
     check_ridge_slopes(browser)?;
+    check_support_columns(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search and 16 Ridge CV settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search, 16 Ridge CV and 28 one-class settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_support_columns(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('support-example').href")?;
+    let link = link.as_str().context("missing one-class example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Selected ν: Rust 0.5, Python 0.75.")?;
+        let links = browser.eval(r#"
+            const revision=el('revision').value, cards=el('cards');
+            el('search').value='';
+            el('search').dispatchEvent(new Event('input'));
+            const details=[...cards.querySelectorAll('details[data-model="svm.OneClassSVM"],details[data-model="pipeline.Pipeline"]')];
+            for(const card of details) card.open=true;
+            const end=performance.now()+5000;
+            while(details.some(d=>!d.querySelector('.record table')) && performance.now()<end) await frame();
+            const panels=cards.querySelectorAll('.support-columns');
+            if(details.length!==7 || panels.length!==6 ||
+               !details.some(d=>d.querySelector('.record pre')?.textContent.includes('Checked call: predict')))
+                throw Error('incomplete one-class evidence');
+            const links=new Map(), swaps=[];
+            for(const panel of panels) {
+                const {model,fixture}=panel.closest('details[data-fixture]').dataset;
+                const [mode,nu]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                const capped=fixture.startsWith('71c0e25'), gram=fixture.startsWith('1070f96');
+                raw.open=true;
+                if(!mode.labels.length || (nu && !nu.labels.length) || mode.length!==2 ||
+                   raw.querySelectorAll('tbody tr').length!==(nu?50:capped?28:22) ||
+                   raw.querySelectorAll('tr.outside').length!==(nu?(gram?14:0):capped?0:7))
+                    throw Error('missing support, score or label');
+                for(const value of (capped?['dense','CSR']:['first','last'])) {
+                    mode.value=value; mode.dispatchEvent(new Event('change'));
+                    for(const choice of (nu?['0.75','0.5','0.125']:[null])) {
+                        if(nu) {nu.value=choice; nu.dispatchEvent(new Event('change'))}
+                        const first=value==='first', lost=gram && first;
+                        const column=i=>[...panel.querySelector('tbody').rows].map(r=>+r.cells[i].textContent);
+                        const expected=i=>{
+                            if(capped) return [1,1,3,1,1.5,1.5,0,-1];
+                            if(!nu) return first && i===2 ? [1,.5,2,1,5,6,1,1]
+                                : [first?2:1,.5,first?3:2,1,5,5,0,-1];
+                            const wrong=lost && i===2;
+                            const fit=choice==='0.75'?[18,wrong?-11:-9,-1,-1]:
+                                choice==='0.5'?[5,wrong?1:0,wrong?1:-1,1]:[.375,wrong?2.625:.375,1,1];
+                            return fit.concat(wrong?[.5,.5,.5,.75,.5,30,-1,-1]:[.5,1,.5,.5,1,13.75,-1,1]);
+                        };
+                        if([1,2].some(i=>column(i).join()!==expected(i).join()) ||
+                           document.documentElement.scrollWidth>innerWidth) throw Error(`wrong one-class ${value} ${choice}`);
+                        const url=fixture=>new URL('?'+new URLSearchParams({model,revision,fixture,
+                            ...(capped?{layout:value}:{zero:value}),...(nu?{nu:choice}:{})}),location).href;
+                        const [share,swap]=panel.querySelectorAll('a');
+                        if(share.href!==url(fixture)) throw Error('wrong one-class share link');
+                        if(nu) {
+                            const other=new URL(swap.href).searchParams.get('fixture');
+                            if(other===fixture || swap.href!==url(other)) throw Error('kernel link changed another setting');
+                            swaps.push(swap.href);
+                        }
+                        links.set(share.href,panel.querySelector('[role=status]').textContent);
+                    }
+                }
+            }
+            if(links.size!==28 || swaps.length!==24 || swaps.some(url=>!links.has(url)))
+                throw Error('unpaired kernel controls');
+            return [...links];
+        "#)?;
+        for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("zero=first", "zero=middle"),
+            link.replace("&nu=0.5", ""),
+            link.replace("nu=0.5", "nu=0.50"),
+            format!("{link}&nu=0.75"),
+            format!("{link}&layout=CSR"),
+        ] {
+            check_operation_link(
+                browser,
+                &bad,
+                "requested one-class layout, row position or ν is unavailable",
+            )?;
+        }
+    }
     Ok(())
 }
 
