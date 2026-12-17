@@ -13,11 +13,24 @@ use std::{
 const BEFORE: &str = "7947be428c621926291adf25a0a84bc769539bfe";
 const AFTER: &str = "c1db66d764d7c43c3a1217ee80d71d83ed93a7cd";
 const EXAMPLE: &str = "benchmarks/examples/extrema.rs";
-pub(super) const M5: &str = "d5a935dcc65920cac0f173cc837501138f2cc658df0c4f9676d63a79641aadc4";
+const RECORDINGS: [(&str, &str); 3] = [
+    (
+        "linux",
+        "3180438dc9796db0f2fd40100409a2dd5db638f5b34cf7896d58b61ec617f2d6",
+    ),
+    (
+        "macos",
+        "79d1c1703d4357addf5f9453e100d2132c6a130d168dcea14fb0501fb43bd478",
+    ),
+    (
+        "m5",
+        "d5a935dcc65920cac0f173cc837501138f2cc658df0c4f9676d63a79641aadc4",
+    ),
+];
 
 // The archived pair pins all samples and executables in seed order.
 // A fresh pair can change both binaries but must keep them across seeds.
-fn pair(files: [&[u8]; 2], frozen: Option<[&str; 2]>) -> Result<String> {
+fn pair(prefix: &str, files: [&[u8]; 2], frozen: Option<[&str; 2]>) -> Result<String> {
     let [a, b]: [Value; 2] = [
         serde_json::from_slice(files[0])?,
         serde_json::from_slice(files[1])?,
@@ -32,13 +45,13 @@ fn pair(files: [&[u8]; 2], frozen: Option<[&str; 2]>) -> Result<String> {
         "expected seeds 497 and 167 on the same host and frozen binaries"
     );
     Ok(format!(
-        "## extrema-497.json\n\n{}\n## extrema-167.json\n\n{}",
+        "## {prefix}-497.json\n\n{}\n## {prefix}-167.json\n\n{}\n",
         summarize(&a)?,
         summarize(&b)?
     ))
 }
 
-pub(super) fn recorded(host: &str, digest: &str) -> Result<String> {
+fn recorded(host: &str, digest: &str) -> Result<String> {
     let root = crate::root()?.join("docs/profiles");
     let read = |seed| fs::read(root.join(format!("extrema-{host}-{seed}.json")));
     let (a, b) = (read(497)?, read(167)?);
@@ -46,12 +59,15 @@ pub(super) fn recorded(host: &str, digest: &str) -> Result<String> {
         hex(Sha256::new().chain_update(&a).chain_update(&b)) == digest,
         "changed {host} recordings"
     );
-    pair([&a, &b], None)
+    pair(&format!("extrema-{host}"), [&a, &b], None)
 }
 
-pub fn archive() -> Result<()> {
-    println!("{}", recorded("m5", M5)?);
-    Ok(())
+pub fn archive() -> Result<String> {
+    let mut results = String::new();
+    for (host, digest) in RECORDINGS {
+        results.push_str(&recorded(host, digest)?);
+    }
+    Ok(results)
 }
 
 fn git(args: &[&str]) -> Result<Vec<u8>> {
@@ -176,7 +192,11 @@ pub fn run(output: &str) -> Result<()> {
     );
     println!(
         "{}",
-        pair([&a, &b], Some(hashes.each_ref().map(String::as_str)))?
+        pair(
+            "extrema",
+            [&a, &b],
+            Some(hashes.each_ref().map(String::as_str))
+        )?
     );
     Ok(())
 }

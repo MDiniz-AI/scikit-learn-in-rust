@@ -211,7 +211,10 @@ fn main() -> Result<()> {
         ["figures", "--write", ids @ ..] => playbook::figures(ids, true),
         ["figures", ids @ ..] => playbook::figures(ids, false),
         ["site"] => site::stage(),
-        ["profile-extrema", "--check"] => profile_summary::extrema::archive(),
+        ["profile-extrema", "--check"] => {
+            print!("{}", profile_summary::extrema::archive()?);
+            Ok(())
+        }
         ["profile-extrema", dir] if !dir.starts_with('-') => profile_summary::extrema::run(dir),
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),

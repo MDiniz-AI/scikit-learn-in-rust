@@ -7,7 +7,12 @@ fn fixture() -> Result<Value> {
 
 #[test]
 fn replay_keeps_the_slowdown_and_the_uncertain_fit() -> Result<()> {
-    let results = run::recorded("m5", run::M5)?;
+    let results = archive()?;
+    // The same row-major clip won on Linux, split on the virtual M1
+    // and lost on the local M5. Do not pool machines or launch orders.
+    assert!(results.contains("11/12 | 1.0875 [1.0740, 1.1084]"));
+    assert!(results.contains("6/10 | 1.0833 [0.9828, 1.1341] | 1.1913 | 0.8482"));
+    assert!(results.contains("3/12 | 0.9760 [0.8583, 0.9943]"));
     assert!(results.contains("7/10 | 1.0024 [0.9999, 1.0121]"));
     assert!(results.contains("0/10 | 0.7290 [0.7207, 0.7752] | 0.7291 | 0.7290"));
     assert!(results.contains("0/12 | 0.7386 [0.7082, 0.7544]"));

@@ -335,23 +335,39 @@ midpoint is 1.25 even though **neither build wins more often**.
 Yes, but saving a pass can still cost time. Fit `MinMaxScaler` on 10 and
 14. For a reading of 16 the ordinary score is 1.5. The older build wrote
 1.5 and a second pass replaced it with 1. The newer build can write 1
-directly. **Which one is faster depends on how the readings are stored.**
+directly. In the [hosted experiment](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50033382126)
+it won **all 44 column-major clipping pairs**. For packed rows the answer
+depended on the machine.
 
-| Operation | Row-major, 10 rounds | Row-major, 12 rounds | Column-major, 10 rounds | Column-major, 12 rounds |
-|---|---:|---:|---:|---:|
-| Fit | 1.002 [1.000, 1.012] | 1.001 [0.997, 1.016] | 5.170 [4.903, 5.601] | 5.412 [5.104, 6.194] |
-| Transform | 1.496 [1.491, 1.526] | 1.508 [1.468, 1.517] | 12.086 [10.462, 13.327] | 13.067 [12.403, 13.316] |
-| Transform and clip | **0.729 [0.721, 0.775]** | **0.739 [0.708, 0.754]** | 9.989 [9.292, 10.056] | 10.492 [10.211, 11.105] |
-| Inverse | 1.448 [1.422, 1.486] | 1.520 [1.485, 1.548] | 12.744 [11.411, 14.135] | 11.690 [9.727, 12.448] |
+Each cell gives two median **baseline/current** time ratios, first
+10 rounds (seed 497), then 12 (seed 167). Above one favors current.
+Read across one row before comparing operations.
 
-Local Apple M5 Pro, Rust 1.100.1, 17 December 2026.
-[Seed 497](docs/profiles/extrema-m5-497.json) and
-[seed 167](docs/profiles/extrema-m5-167.json) show the median paired
-baseline/current time ratios and [block ranges](#comparing-two-native-builds).
-Above one favors current. Row-major fit was inconclusive (13/22 wins).
-Row-major clipping lost **22/22**, adding 0.548 and 0.520 ms per batch.
-Launching the old build first or second gave 0.7291 and 0.7290 in the
-first recording. [Track the regression](https://github.com/dmoliveira/scikit-learn-in-rust/issues/502).
+| Layout | Operation | Linux EPYC | macOS virtual M1 | Local M5 Pro |
+|---|---|---:|---:|---:|
+| Rows | Fit | 1.0089 / 1.0054 | 1.0032 / 0.9760 | 1.0024 / 1.0014 |
+| Rows | Transform | 1.4324 / 1.4672 | 1.3893 / 1.2489 | 1.4962 / 1.5079 |
+| Rows | Transform and clip | **1.0908 / 1.0875** | **1.0833 / 0.9643** | **0.7290 / 0.7386** |
+| Rows | Inverse | 1.4011 / 1.3798 | 1.2649 / 1.4132 | 1.4482 / 1.5202 |
+| Columns | Fit | 1.9773 / 2.0003 | 4.5077 / 4.4268 | 5.1698 / 5.4115 |
+| Columns | Transform | 1.8038 / 1.8054 | 2.4247 / 2.6205 | 12.0860 / 13.0665 |
+| Columns | Transform and clip | 1.9310 / 1.9071 | 3.2745 / 2.8400 | 9.9886 / 10.4922 |
+| Columns | Inverse | 2.0066 / 1.9738 | 2.6385 / 2.6427 | 12.7439 / 11.6904 |
+
+- **Row clipping:** Linux won 21/22 pairs with [block ranges](#comparing-two-native-builds)
+  [1.0862, 1.1126] and [1.0740, 1.1084]. The M1 split 11/22; both
+  ranges crossed one. In its first run, launching the old build first
+  or second gave ratios of 1.1913 and 0.8482. The local M5 lost 22/22,
+  adding 0.548 and 0.520 ms per batch. [Track the regression](https://github.com/dmoliveira/scikit-learn-in-rust/issues/502).
+- **Row fit:** no consistent gain. In the second M1 recording the new
+  fit won only 3/12, adding 16.5 µs per batch, ratio 0.9760 [0.8583, 0.9943].
+- **Columns:** all four operations won every hosted pair. The comparison
+  includes both the changed affine arithmetic and the new memory traversal.
+
+Raw trials, Rust 1.100.1 on 17 December 2026:
+Linux [497](docs/profiles/extrema-linux-497.json) / [167](docs/profiles/extrema-linux-167.json) ·
+virtual M1 [497](docs/profiles/extrema-macos-497.json) / [167](docs/profiles/extrema-macos-167.json) ·
+local M5 [497](docs/profiles/extrema-m5-497.json) / [167](docs/profiles/extrema-m5-167.json).
 
 **Why separate the layouts?** With 65,537 rows, moving one column to
 the right advances one `f64` in row-major storage and 65,537 in
@@ -384,13 +400,13 @@ The [driver](tools/src/profile_summary/extrema/run.rs) exports
 [`7947be42`](https://github.com/dmoliveira/scikit-learn-in-rust/commit/7947be428c621926291adf25a0a84bc769539bfe)
 and [`c1db66d7`](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c1db66d764d7c43c3a1217ee80d71d83ed93a7cd)
 into isolated build directories, supplies the same example and freezes
-both executables. Each run uses one Rayon thread. Across both seeds,
-352 fresh processes each sample RSS once and time seven calls (2,464
+both executables. Each run uses one Rayon thread. Per machine, 352
+fresh processes each run a memory pass and time seven calls (2,464
 total). The [replay](tools/src/profile_summary/extrema.rs) checks launch
 order, fingerprints, strides and [integer-derived answers](tools/src/profile_summary/extrema/grid.rs)
-before calculating ratios. In the first recording, row clipping started
-at 31.078 → 31.047 MiB and peaked at 47.625 → 47.594 MiB. Both added
-16.547 MiB: the second pass reused the output. Sampling every 0.5 ms
+before calculating ratios. On Linux at seed 497, row clipping started
+at 27.836 → 27.840 MiB and peaked at 44.406 → 44.410 MiB. Both added
+16.570 MiB: the second pass reused the output. Sampling every 0.5 ms
 can miss brief peaks. [Run on Linux and macOS](.github/workflows/extrema.yml).
 
 ### Does copying a fitted model need a file format?
