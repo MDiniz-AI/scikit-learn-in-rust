@@ -22,6 +22,7 @@ _KGraph = TypeVar("_KGraph", bound="KNeighborsTransformer")
 _RadiusGraph = TypeVar("_RadiusGraph", bound="RadiusNeighborsTransformer")
 _Centroid = TypeVar("_Centroid", bound="NearestCentroid")
 _Mode = Literal["connectivity", "distance"]
+_Algorithm = Literal["auto", "brute", "kd_tree"]
 _Offsets = NDArray[np.int32] | NDArray[np.int64]
 
 
@@ -169,7 +170,8 @@ class _Search(_Neighbors):
     _sparse_input = True
     effective_metric_params_: dict[str, Any]
 
-    def __init__(self, metric, p, metric_params):
+    def __init__(self, algorithm, metric, p, metric_params):
+        self.algorithm = algorithm
         self.metric = metric
         self.p = p
         self.metric_params = metric_params
@@ -177,6 +179,7 @@ class _Search(_Neighbors):
     def __setstate__(self, state):
         # Pickles from the Euclidean-only wrapper predate these constructor keys.
         self.__dict__.update(state)
+        self.__dict__.setdefault("algorithm", "auto")
         self.__dict__.setdefault("metric", "minkowski")
         self.__dict__.setdefault("p", 2)
         self.__dict__.setdefault("metric_params", None)
@@ -191,8 +194,9 @@ class _Search(_Neighbors):
                 not isinstance(self.p, Real) or isinstance(self.p, bool) or not self.p > 0):
             raise ValueError("p must be a positive number or None")
         if not isinstance(self.metric, str) or self.metric not in (
-                "euclidean", "l2", "manhattan", "cityblock", "l1", "minkowski"):
-            raise ValueError("Expected metric='euclidean', 'manhattan' or 'minkowski' with p=1 or 2")
+                "euclidean", "l2", "sqeuclidean", "manhattan", "cityblock", "l1", "minkowski"):
+            raise ValueError("Expected metric='euclidean', 'sqeuclidean', 'manhattan' "
+                             "or 'minkowski' with p=1 or 2")
         if self.metric != "minkowski":
             if params:
                 raise ValueError("Only Minkowski distance accepts metric_params")
@@ -209,8 +213,14 @@ class _Search(_Neighbors):
 
     def _fit_index(self, X, *, k=5, radius=1.):
         metric = self._distance()
+        algorithm = self.algorithm
+        if not isinstance(algorithm, str) or algorithm not in ("auto", "brute", "kd_tree"):
+            raise ValueError("Expected algorithm='auto', 'brute' or 'kd_tree'")
+        if algorithm == "kd_tree" and hasattr(X, "tocsr"):
+            warnings.warn("cannot use tree with sparse input: using brute force", stacklevel=3)
+            algorithm = "brute"
         x = _search_rows(X, self._sparse_input)
-        model = _native.NeighborIndex(x, k, radius, metric)
+        model = _native.NeighborIndex(x, k, radius, metric, algorithm)
         self.effective_metric_params_ = {}
         return self._store(model, x, metric)
 
@@ -221,10 +231,14 @@ class NearestNeighbors(_KQuery, _RadiusQuery, _Search):
     Minkowski powers 1 and 2 give Manhattan and Euclidean distance.
     A power in metric_params takes precedence over the constructor's p.
     A sparse operand selects a scan without expanding compressed rows.
+    Dense sqeuclidean uses squared units for both results and radius.
+    Choose brute for a scan, kd_tree for a dense Euclidean or Manhattan
+    tree, or auto to let Rust choose based on the training shape.
     """
 
-    def __init__(self, *, n_neighbors=5, radius=1., metric="minkowski", p=2, metric_params=None):
-        super().__init__(metric, p, metric_params)
+    def __init__(self, *, n_neighbors=5, radius=1., algorithm: _Algorithm = "auto",
+                 metric="minkowski", p=2, metric_params=None):
+        super().__init__(algorithm, metric, p, metric_params)
         self.n_neighbors = n_neighbors
         self.radius = radius
 
@@ -254,9 +268,9 @@ class KNeighborsTransformer(_KQuery, _GraphTransformer):
     """
 
     def __init__(self, *, mode: _Mode = "distance", n_neighbors: _Count = 5,
-                 metric: str = "minkowski", p: _Radius | None = 2,
+                 algorithm: _Algorithm = "auto", metric: str = "minkowski", p: _Radius | None = 2,
                  metric_params: dict[str, Any] | None = None):
-        super().__init__(metric, p, metric_params)
+        super().__init__(algorithm, metric, p, metric_params)
         self.n_neighbors = n_neighbors
         self.mode = mode
 
@@ -272,9 +286,9 @@ class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
     """Build a closed-radius CSR graph. Stored zero distances are edges."""
 
     def __init__(self, *, mode: _Mode = "distance", radius: _Radius = 1.,
-                 metric: str = "minkowski", p: _Radius | None = 2,
+                 algorithm: _Algorithm = "auto", metric: str = "minkowski", p: _Radius | None = 2,
                  metric_params: dict[str, Any] | None = None):
-        super().__init__(metric, p, metric_params)
+        super().__init__(algorithm, metric, p, metric_params)
         self.radius = radius
         self.mode = mode
 

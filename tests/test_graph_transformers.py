@@ -127,7 +127,7 @@ def test_legacy_euclidean_graph_reloads_and_refits(name, settings):
     cls = getattr(rust, name)
     x = [[1., 1.], [1.5, 0.], [4., 0.], [0., 4.], [6., 2.]]
     model = cls(**settings).fit(x)
-    for field in ("metric", "p", "metric_params", "effective_metric_params_"):
+    for field in ("algorithm", "metric", "p", "metric_params", "effective_metric_params_"):
         delattr(model, field)
     saved = pickle.loads(pickle.dumps(model))
     assert clone(saved).get_params() == cls(**settings).get_params()
@@ -135,3 +135,58 @@ def test_legacy_euclidean_graph_reloads_and_refits(name, settings):
     q = sparse.csr_array((1, 2))
     assert saved.transform(q).indices[0] == 0
     assert saved.set_params(metric="cityblock").fit(x).transform(q).indices[0] == 1
+
+
+@pytest.mark.parametrize("name,settings", TRANSFORMERS)
+@pytest.mark.parametrize("metric,algorithm", [
+    (metric, route) for metric in ("euclidean", "manhattan", "sqeuclidean")
+    for route in ("auto", "brute", "kd_tree") if (metric, route) != ("sqeuclidean", "kd_tree")
+])
+def test_dense_routes_match_held_out_graphs(name, settings, metric, algorithm):
+    rng = np.random.default_rng(583)
+    x, q = rng.normal(size=(193, 3)), rng.normal(size=(29, 3))
+    options = dict(settings, metric=metric, algorithm=algorithm)
+    model = getattr(rust, name)(**options).fit(x)
+    assert clone(model).get_params() == model.get_params()
+    expected = getattr(neighbors, name)(**options).fit(x).transform(q)
+    for est in (model, pickle.loads(pickle.dumps(model))):
+        actual = est.transform(q)
+        assert_array_equal(actual.indptr, expected.indptr)
+        assert_array_equal(actual.indices, expected.indices)
+        assert_allclose(actual.data, expected.data, rtol=1e-12, atol=1e-12)
+
+
+def test_squared_graphs_separate_a_rounded_tie_before_selection_and_radius():
+    x = [[2.**26, 1.], [2.**26, 0.], [0., 0.]]
+    q = [[0., 0.]]
+    # Both positive distances round to 2**26 after a square root.
+    ordinary = rust.KNeighborsTransformer(n_neighbors=1).fit(x).transform(q)
+    assert_array_equal(ordinary.indices, [2, 0])
+    for lib in (neighbors, rust):
+        k = lib.KNeighborsTransformer(n_neighbors=1, metric="sqeuclidean")
+        ball = lib.RadiusNeighborsTransformer(radius=2.**52, metric="sqeuclidean")
+        for est in (k, ball):
+            graph = est.fit(x).transform(q)
+            assert_array_equal(graph.indices, [2, 1])
+            assert_array_equal(graph.data, [0., 2.**52])
+
+
+@pytest.mark.parametrize("name", ["NearestNeighbors", "KNeighborsTransformer",
+                                  "RadiusNeighborsTransformer"])
+def test_invalid_route_preserves_squared_fit_and_sparse_tree_warns(name):
+    x = np.arange(12.).reshape(-1, 1)
+    est = getattr(rust, name)(metric="sqeuclidean").fit(x)
+    for algorithm, rows in [("kd_tree", x), ("ball_tree", x), ("auto", sparse.csr_matrix(x))]:
+        with pytest.raises(ValueError):
+            est.set_params(algorithm=algorithm).fit(rows)
+    method = est.radius_neighbors_graph if "Radius" in name else est.kneighbors_graph
+    assert est.effective_metric_ == "sqeuclidean"
+    with pytest.raises(ValueError, match="dense"):
+        method(sparse.csr_matrix(x))
+    with pytest.raises(ValueError, match="overflow"):
+        method([[1e200]])
+    assert method([[.5]], mode="distance").data[0] == .25
+    with pytest.warns(UserWarning, match="using brute force"):
+        est.set_params(algorithm="kd_tree", metric="euclidean").fit(sparse.csr_array(x))
+    assert est.algorithm == "kd_tree"
+    assert method([[.5]], mode="distance").data[0] == .5

@@ -27,6 +27,8 @@ fn rebuilt_rows_match_brute_force_in_both_search_paths() -> anyhow::Result<()> {
             (33, DistanceMetric::Euclidean, "euclidean"),
             (3, DistanceMetric::Manhattan, "manhattan"),
             (33, DistanceMetric::Manhattan, "manhattan"),
+            (3, DistanceMetric::SquaredEuclidean, "sqeuclidean"),
+            (33, DistanceMetric::SquaredEuclidean, "sqeuclidean"),
         ] {
             kw.set_item("metric", name)?;
             let mut rng = StdRng::seed_from_u64(326 + width as u64);

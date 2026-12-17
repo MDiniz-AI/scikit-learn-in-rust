@@ -587,8 +587,39 @@ different IDs depending on its search method.
 
 The same choice applies to `KNeighborsTransformer` and
 `RadiusNeighborsTransformer`. The k and radius classifiers and regressors
-still use dense Euclidean search. Backend selection, leaf size and job
-counts are separate controls.
+still use dense Euclidean search.
+
+### Can a square root change the winner?
+
+Measure from the origin to rows `[2**26, 1]` and `[2**26, 0]`. Their
+squared distances are **2⁵² + 1** and **2⁵²**. Both are exact in float64,
+but both square roots round to **2²⁶**. Euclidean search breaks the tie
+by row ID. Squared Euclidean search can still distinguish the rows.
+
+```python
+from sklearn_rust import NearestNeighbors
+
+x, q = [[2.**26, 1.], [2.**26, 0.]], [[0., 0.]]
+for metric in ("euclidean", "sqeuclidean"):
+    index = NearestNeighbors(n_neighbors=1, metric=metric).fit(x)
+    print(index.kneighbors(q)[1].tolist())  # [[0]], then [[1]]
+```
+
+For `sqeuclidean`, a radius of `2.**52` includes only row 1. Squaring
+the reported Euclidean distances would admit both. The
+[scan](../src/neighbors/search.rs) compares direct sums of squares.
+Very small squares can round to zero; overflow raises an error.
+
+`algorithm="brute"` scans all rows. `"kd_tree"` uses median splits for
+dense Euclidean or Manhattan rows. `"auto"` chooses that tree above
+64 training rows with at most 12 columns and a compatible distance.
+A compressed operand selects a scan; requesting a tree on sparse
+training rows warns. In Rust, `fit_owned_with_algorithm` takes a
+`SearchAlgorithm`, and `effective_algorithm()` reports the dense route
+after [reload](../tests/neighbor_state.rs). Rust also supports direct
+squared sums on compressed rows. The Python `sqeuclidean` option requires
+dense operands and `auto` or `brute`. Ball trees, `leaf_size` and `n_jobs`
+are unsupported.
 
 ### Why does one neighbor give two edges?
 
