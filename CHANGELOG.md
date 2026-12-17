@@ -15,6 +15,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
+- Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
+  in typed Python calls. Follow the fitted subclass, Boolean flags and
+  individual `IterativeImputer` steps.
 
 ## 0.12.0 — 2026-12-17
 
