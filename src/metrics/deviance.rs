@@ -112,20 +112,43 @@ impl<'a> Targets<'a> {
         {
             return Err("expected one finite prediction per target, positive for nonzero power");
         }
+        let result = 2. * self.half_loss(predicted);
+        if !result.is_finite() {
+            return Err("deviance overflow; rescale targets");
+        }
+        Ok(result)
+    }
+
+    // All rows have passed the domain checks, including any excluded below.
+    fn half_loss(&self, predicted: &Vector) -> f64 {
         let mut loss = 0.;
-        // The domain checks above include excluded rows. For the loss
-        // itself, read the pair only if its normalized weight contributes.
+        if self.power == 0.
+            && let (Some(y), Some(mu), Some(weights)) = (
+                self.y.as_slice(),
+                predicted.as_slice(),
+                self.weights.and_then(|w| w.as_slice()),
+            )
+        {
+            for ((&target, &prediction), &raw) in y.iter().zip(mu).zip(weights) {
+                if raw == 0. {
+                    continue;
+                }
+                // Division can itself round to zero. Skip the residual
+                // then too: even finite inputs can overflow on subtraction.
+                let w = raw / self.mass;
+                if w > 0. {
+                    loss += w * half(target, prediction, 0.);
+                }
+            }
+            return loss;
+        }
         for i in 0..self.y.len() {
             let w = self.weight(i);
             if w > 0. {
                 loss += w * half(self.y[i], predicted[i], self.power);
             }
         }
-        let result = 2. * loss;
-        if !result.is_finite() {
-            return Err("deviance overflow; rescale targets");
-        }
-        Ok(result)
+        loss
     }
     pub fn score(&self, predicted: &Vector) -> Result<f64> {
         let loss = self.deviance(predicted)?;
