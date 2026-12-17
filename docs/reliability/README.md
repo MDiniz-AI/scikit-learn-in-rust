@@ -33,7 +33,7 @@ revision; general source links follow the main branch.
 weight and query, training mode and penalty, flag and reading, blank row
 or storage layout and query, Bayes batch and query, MLP step (and query
 for a classifier), SVM tolerance and query, search weight destination or
-storage type, or tree replay, counts and query.
+storage type, Ridge CV layout and penalty, or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -134,6 +134,57 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Same final labels, same penalty?
+
+Start with [seven rows in CSR](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifierCV&revision=fc56490e75005066e199e13e0a3a52142ad15312&fixture=61e1f0abe1765fd8a69c7d5c4d94e9654ad885c988626090df9e0c4e878a5b1b&layout=CSR&alpha=1).
+`RidgeClassifierCV` tries α = 1, then 2. After refitting on all seven
+rows, both engines predict `[3, 97]` at `+1, −1`. Did they choose the
+same penalty? Inspect the scores **before** the refit:
+
+| Unit weights | Label at +1 for α = 1, 2 | Accuracy for α = 1, 2 | Selected α | Refitted slopes |
+|---|---|---|---:|---|
+| Earlier Rust, dense | 41, 41 | ½, ½ | 1 | `[3, 1, −5] / 10` |
+| Earlier Rust, CSR | 41, 3 | ½, 1 | 2 | `[3, 1, −5] / 11` |
+| [Corrected Rust](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifierCV&revision=f128103954fcf58061c718e7f035d56b39796881&fixture=61e1f0abe1765fd8a69c7d5c4d94e9654ad885c988626090df9e0c4e878a5b1b&layout=CSR&alpha=1), both layouts | 3, 3 | 1, 1 | 1 | `[3, 1, −5] / 10` |
+| scikit-learn 1.10.0, both layouts | 3, 3 | 1, 1 | 1 | `[3, 1, −5] / 10` |
+
+The last two rows are held out. At `−1` everyone gets 97. At `+1`,
+classes 3 and 41 [tie at `1 / (7 + α)`](../sample-weights.md#can-the-penalty-break-a-class-tie).
+The earlier CSR fit at α = 1 gave `0.12499999999999999` and `0.125`.
+The gap of **38** in the archive is `41 − 3`, the difference between
+label IDs. Switch to α = 2 to see the tie restored in CSR. Switching
+the inspected line leaves the recorded two-penalty selection in place.
+
+[Give row five weight 2](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifierCV&revision=fc56490e75005066e199e13e0a3a52142ad15312&fixture=7e49cb1d18241a14e96a75ade5b510e8ac13a0bf8a79198876a1af1f764cf273&layout=CSR&alpha=1).
+Its extra `+2` reading for class 3 changes the training slopes to
+`[3, −1, −5] / (11 + α)`. Now 3 wins outright at `+1`. Every fit gets both
+rows right and picks the first penalty. Separately, changing the second
+reading from zero to NaN makes both engines reject `fit` with the
+[single split still available](../model_selection.md#can-you-retry-a-one-shot-split).
+
+The [recorder](../../benchmarks/ridge_slopes.py) recovers each reference
+accuracy by fitting that penalty alone. It checks each score against a
+separate five-row `RidgeClassifier`, then saves and reloads the two-penalty
+fit. The [offline verifier](../../tools/src/reliability/operations/ridge_slopes.rs)
+checks the slopes, labels, both accuracies, first best penalty and refit.
+The corrected Rust slopes equal the rounded fractions on these inputs.
+The `1e-14` comparison tolerance applies to slopes, never to class ties.
+
+Run this command with the [benchmark pins](../../benchmarks/requirements.txt)
+at each recorded revision, `fc56490e75005066e199e13e0a3a52142ad15312`
+and `f128103954fcf58061c718e7f035d56b39796881`:
+
+```sh
+python benchmarks/operations.py --fixture 61e1f0abe1765fd8a69c7d5c4d94e9654ad885c988626090df9e0c4e878a5b1b
+```
+
+The [earlier](runs/operations-fc56490.json) and [corrected](runs/operations-f128103.json)
+runs each contain **82 comparisons and 1,438 paired values**. All 79
+previous records repeated exactly. Passes rose from 74 to 75 and known
+differences fell from eight to seven. Direct coverage rose once, from
+**23 to 24 of 207** paths. Eleven paths have pipeline comparisons. Across
+all 17 reports, eleven paths have a historical difference.
 
 ### When do two readings wrap?
 
