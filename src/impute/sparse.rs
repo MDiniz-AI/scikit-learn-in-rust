@@ -1,42 +1,15 @@
 //! An absent CSR coordinate is an observed zero. Only a stored NaN
 //! reduces the count or contributes a missingness flag.
-use super::{Imputation, MissingIndicator, SimpleImputer, Strategy};
-use crate::{Result, csr::CsrMatrix, reduction::roundoff};
+use super::{Imputation, Mean, MissingIndicator, SimpleImputer, Strategy};
+use crate::{Result, csr::CsrMatrix};
 
-#[derive(Clone, Copy)]
-struct Mean {
-    sum: f64,
-    tail: f64,
-    scale: f64,
-}
-
-impl Mean {
-    fn add(&mut self, value: f64, rows: usize) {
-        // Only change units on overflow. A finite mean need not have a
-        // representable sum, even for two identical observations.
-        if !(self.sum + value * self.scale).is_finite() {
-            self.scale = 0.5 / rows.next_power_of_two() as f64;
-            self.sum *= self.scale;
-            self.tail *= self.scale;
-        }
-        let term = value * self.scale;
-        let next = self.sum + term;
-        self.tail += roundoff(self.sum, term, next);
-        self.sum = next;
-    }
-
-    fn finish(&self, count: usize) -> f64 {
-        let n = count as f64;
-        let total = self.sum + self.tail;
-        if self.scale == 1. && total.is_finite() {
-            return total / n;
-        }
-        // The correction itself can push the total over MAX. Account for
-        // the division's rounding error before converting back to input units.
-        let mean = self.sum / n;
-        let remainder = (-mean).mul_add(n, self.sum) + self.tail;
-        (mean + remainder / n) / self.scale
-    }
+fn columns<T: Clone>(width: usize, initial: T) -> Result<Vec<T>> {
+    let mut columns = Vec::new();
+    columns
+        .try_reserve_exact(width)
+        .map_err(|_| "too many columns for SimpleImputer")?;
+    columns.resize(width, initial);
+    Ok(columns)
 }
 
 fn median(nonzero: &mut [f64], count: usize) -> f64 {
@@ -79,35 +52,17 @@ impl SimpleImputer {
         add_indicator: bool,
     ) -> Result<Imputation> {
         let (rows, width) = x.shape();
-        let mut counts = Vec::new();
-        counts
-            .try_reserve_exact(width)
-            .map_err(|_| "too many columns for SimpleImputer")?;
-        counts.resize(width, rows);
         match self.strategy {
             Strategy::Mean => {
-                let mut means = vec![
-                    Mean {
-                        sum: 0.,
-                        tail: 0.,
-                        scale: 1.
-                    };
-                    width
-                ];
+                let mut means = columns(width, Mean::EMPTY)?;
                 for (j, value) in x.entries() {
-                    if value.is_nan() {
-                        counts[j] -= 1;
-                    } else if value != 0. {
-                        means[j].add(value, rows);
-                    }
+                    means[j].observe(value, rows);
                 }
-                self.fit_columns(x.shape(), add_indicator, |j| {
-                    let n = counts[j];
-                    (n, (n > 0).then(|| means[j].finish(n)))
-                })
+                self.fit_columns(x.shape(), add_indicator, |j| means[j].statistic(rows))
             }
             Strategy::Median => {
-                let mut values = vec![Vec::new(); width];
+                let mut counts = columns(width, rows)?;
+                let mut values = columns(width, Vec::new())?;
                 for (j, value) in x.entries() {
                     if value.is_nan() {
                         counts[j] -= 1;

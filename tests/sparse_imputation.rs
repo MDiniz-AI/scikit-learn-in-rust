@@ -2,6 +2,7 @@ use sklearn_rust::{
     Matrix, Result, array,
     csr::CsrMatrix,
     impute::{MissingIndicator, SimpleImputer, Strategy},
+    linear_model::RidgeClassifier,
 };
 
 const NA: f64 = f64::NAN;
@@ -40,14 +41,7 @@ fn every_six_row_column_places_the_zero_block_between_the_two_signs() -> Result<
             let expected = dense.transform(&train)?;
             let actual = sparse.transform_sparse(&csr)?.to_dense();
             assert_eq!(expected.dim(), actual.dim());
-            let tolerance = if matches!(strategy, Strategy::Median) {
-                0.
-            } else {
-                1e-14
-            };
-            for (&a, &b) in expected.iter().zip(&actual) {
-                assert!((a - b).abs() <= tolerance, "{a} != {b}");
-            }
+            assert!(expected.iter().eq(&actual));
             assert_eq!(sparse.transform(&train)?, actual);
         }
     }
@@ -128,6 +122,8 @@ fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
     )?;
     let mean = SimpleImputer::new(Strategy::Mean).fit_sparse(&x)?;
     assert_eq!(mean.statistics(), &array![max, 1. / 3., 0.]);
+    let dense = SimpleImputer::new(Strategy::Mean).fit(&x.to_dense())?;
+    assert_eq!(dense.statistics(), mean.statistics());
     let median = SimpleImputer::new(Strategy::Median).fit_sparse(&x)?;
     assert_eq!(median.statistics(), &array![max, 1., 0.]);
     // Five equal values require rounding the scaled sum. In column 1
@@ -140,6 +136,76 @@ fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
     )?;
     let mean = SimpleImputer::new(Strategy::Mean).fit_sparse(&x)?;
     assert_eq!(mean.statistics(), &array![max, 5.992310449541053e307]);
+    let dense = SimpleImputer::new(Strategy::Mean).fit(&x.to_dense())?;
+    assert_eq!(dense.statistics(), mean.statistics());
+    // The first two terms overflow before cancellation. The last term
+    // would disappear if it were divided by the overflow scale up front.
+    let tiny = f64::from_bits(1);
+    let x = CsrMatrix::with_missing(
+        (5, 2),
+        vec![0, 2, 4, 6, 8, 10],
+        [0, 1].repeat(5),
+        vec![
+            max,
+            5. * tiny,
+            max,
+            max,
+            -max,
+            max,
+            -max,
+            -max,
+            5. * tiny,
+            -max,
+        ],
+    )?;
+    let rule = SimpleImputer::new(Strategy::Mean);
+    assert_eq!(rule.fit_sparse(&x)?.statistics(), &array![tiny, tiny]);
+    assert_eq!(rule.fit(&x.to_dense())?.statistics(), &array![tiny, tiny]);
+    Ok(())
+}
+
+#[test]
+fn the_mean_fill_stays_on_the_same_side_of_a_ridge_boundary_after_reload() -> Result<()> {
+    let rule = SimpleImputer::new(Strategy::Mean);
+    // A downstream model learned on ordinary readings separates 0.3125
+    // (the old dense fill) from 1/3. A new missing reading crosses that cut.
+    let ridge = RidgeClassifier::default().fit(&array![[0.30], [0.34]], &array![7, 99])?;
+    let query = array![[0.3125], [NA]];
+    for a in [1e15, 1e16] {
+        let x =
+            CsrMatrix::with_missing((4, 1), (0..=4).collect(), vec![0; 4], vec![a, 1., -a, NA])?;
+        let dense = rule.fit(&x.to_dense())?;
+        let sparse = rule.fit_sparse(&x)?;
+        for fit in [dense, sparse] {
+            assert_eq!(fit.statistics(), &array![1. / 3.]);
+            #[cfg(feature = "serde")]
+            let fit: sklearn_rust::impute::Imputation =
+                serde_json::from_value(serde_json::to_value(fit).unwrap()).unwrap();
+            assert_eq!(ridge.predict(&fit.transform(&query)?)?, array![7, 99]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_means_and_dropped_columns_follow_logical_rows_even_with_strides() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let x = array![
+        [tiny, 1e16, NA, NA],
+        [tiny, 1., NA, 0.],
+        [tiny, -1e16, NA, -tiny],
+        [NA, NA, NA, -tiny],
+    ];
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+    let mut reversed = x.clone();
+    reversed.invert_axis(sklearn_rust::Axis(0));
+    for train in [x, column_major, reversed] {
+        let fit = rule.fit_with_options(&train, true)?;
+        assert_eq!(fit.indicator_features(), [0, 1, 2, 3]);
+        let filled = fit.transform(&array![[NA, NA, 9., NA]])?;
+        assert_eq!(filled, array![[tiny, 1. / 3., -tiny, 1., 1., 0., 1.]]);
+    }
     Ok(())
 }
 
