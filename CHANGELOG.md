@@ -52,6 +52,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Histogram boosting now rounds the sampled feature count up and uses
   [the integer seed's separate feature stream](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#which-four-columns-can-the-stump-see).
   Refit models using `max_features < 1.0` to use the corrected draws.
+  With `None` or a shared `RandomState`, each fit now consumes
+  [two bounded draws](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#which-draw-belongs-to-the-next-fit).
+  This can change a later fit sharing that stream. Rust can replay the
+  pair with `HistBoostingSeeds` and `fit_with_seeds`.
 
 ## 0.7.0 — 2026-12-17
 
