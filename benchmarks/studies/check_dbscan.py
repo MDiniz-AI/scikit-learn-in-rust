@@ -17,6 +17,10 @@ ARCHIVE = Path("docs/research/dbscan-c7c81a3d.json")
 SHA256 = "7d776f4c35431a3c7fdbbff4491665d7bc9e80ee0b26a596663db05370d9488c"
 GAP_REVISION = "9808ff5e4c8989f3743152e0ace7c6cc726ee723"
 GAP_SOURCES = "39bee298626506af159d1d89499703543ada9984990272035615ad5c79f58621"
+GAP_REPORTS = {
+    "x86_64": "9064d6cf02b4fcd17d59ba3546c3b43d04855649c42fa966a1caad440881d652",
+    "arm64": "6f83a96c377e6118e217f04b0dd858012dde6c53fd2dd39c31e896a612dcd7a2",
+}
 
 
 def match(actual, expected, name):
@@ -63,9 +67,10 @@ def candidate_pairs(rows, neighbors, weights):
     # cross from <=1 to >1 in a single step. Dropping this exception is
     # equivalent to erroneously permitting a gap equal to the radius.
     cuts = {j for j, values in enumerate(columns) if min(values) <= 1 < max(values)}
+    zero_only = {j for j in cuts if 1 not in columns[j]}
     strict = {j for j in cuts if not {1, 2} <= columns[j]}
     summary = []
-    for allowed in (set(), strict, cuts):
+    for allowed in (set(), zero_only, strict, cuts):
         keys = [min((j for j, v in row.items() if j in allowed and v > 1), default=-1)
                 for row in rows]
         projected = [row.get(axis, 0) for row in rows]
@@ -107,8 +112,9 @@ def rebuild(case):
     masses = [sum(weights[j] for j in ids) for ids in neighbors]
     match(masses, [3, 3, 2, 0, 3] * 192, "signed neighborhood masses")
     match(sum(map(len, neighbors)), 2496, "directed edges including self")
-    projected, strict, unsafe = candidate_pairs(rows, neighbors, weights)
+    projected, support, strict, unsafe = candidate_pairs(rows, neighbors, weights)
     match(projected[1:], (0, 0), "projection")
+    match(support[1:], (0, 0), "zero-only filter")
     match(strict[1:], (0, 0), "strict gap")
     if case == "chain":
         match(unsafe[1:], (2, 1), "unit gap counterexample")
@@ -136,7 +142,7 @@ def rebuild(case):
     return (digest(*source, ("f8", weights)), storage,
             dict(clusters=count, noise=labels.count(-1), core=len(core),
                  partition=digest(("i8", labels), ("i8", core))),
-            f"projection: {projected[0]} pairs; strict gap: {strict[0]}; "
+            f"projection: {projected[0]} pairs; zero-only: {support[0]}; strict gap: {strict[0]}; "
             f"unsafe cut loses {unsafe[1]} edges and changes {unsafe[2]} core flags")
 
 
@@ -236,12 +242,41 @@ def check(report):
                 raise ValueError("wrong paired interval")
             summary.append(f"  {a}/{b}: {median(values):.3f} [{bounds[0]:.3f}, {bounds[1]:.3f}], "
                            f"denominator faster in {sum(v > 1 for v in values)}/10")
-    print(f"Checked {len(cases)} radius graphs, 576 core rows each, "
-          f"{len(cases) * 50} workers and {len(cases) * 8} interval endpoints.")
-    print("\n".join(summary))
+    return (f"Checked {len(cases)} radius graphs, 576 core rows each, "
+            f"{len(cases) * 50} workers and {len(cases) * 8} interval endpoints.\n"
+            + "\n".join(summary))
+
+
+def gap_study():
+    """Apply the predeclared decision separately to each of the two original hosts."""
+    summaries, passed = [], []
+    for arch, expected in GAP_REPORTS.items():
+        path = ARCHIVE.parent / f"dbscan-{GAP_REVISION[:8]}" / arch
+        raw = (path / "dbscan.json").read_bytes()
+        match(sha256(raw).hexdigest(), expected, f"{arch} published bytes")
+        report = json.loads(raw)
+        match(report["revision"], GAP_REVISION, "measured revision")
+        libraries = json.loads((path / "libraries.json").read_bytes())
+        fields = ("internal_api", "version", "num_threads", "architecture")
+        match([{k: lib.get(k) for k in fields} for lib in libraries], report["pools"], "worker pools")
+        run = report["results"]
+        compiler = (path / "toolchain.txt").read_text(encoding="utf-8").splitlines()
+        match(compiler[0], run["rustc"], "compiler")
+        target = "x86_64-unknown-linux-gnu" if arch == "x86_64" else "aarch64-apple-darwin"
+        if f"host: {target}" not in compiler or arch not in report["platform"]:
+            raise ValueError(f"unexpected {arch} host")
+        summaries.append(f"{arch} · {run['cpu']}\n{check(report)}")
+        rounds = run["cases"]["boundary"]["trials"]
+        ratios = [row["old_csr"]["median_ms"] / row["new_csr"]["median_ms"] for row in rounds]
+        passed.append(interval(ratios)[0] > 1)
+    decision = "pass" if all(passed) else "stop"
+    return "\n".join(summaries + [f"Boundary CSR: both lower bounds > 1 required — {decision}"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path, nargs="?", default=ARCHIVE)
-    check(json.loads(parser.parse_args().report.read_bytes()))
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("report", type=Path, nargs="?", default=ARCHIVE)
+    source.add_argument("--gap", action="store_true", help="check the two-host magnitude-gap decision")
+    args = parser.parse_args()
+    print(gap_study() if args.gap else check(json.loads(args.report.read_bytes())))
