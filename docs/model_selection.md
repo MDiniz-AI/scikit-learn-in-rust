@@ -500,6 +500,18 @@ for an explicit list. With an integer count, different folds can have
 different probability ranges, so interpolation onto a common grid is
 still needed. [Try the six permutations and the holdout checks](../tests/test_cv_splits.py).
 
+Rounding a slope can change the winner. Suppose one fold scores `1` at
+cutoff `1` and `-(1 - 2**-53)` at cutoff `2`. At `1.5` the score is
+`2**-54`, but rounding the difference to `-2` gives zero. If the other
+fold contributes zero, the mean `2**-55` beats a score of zero at the
+first cutoff. The tuner [combines both endpoints before rounding](../tests/test_cv_splits.py)
+and extends the endpoint scores outside each fold's range. A close result
+can therefore differ from scikit-learn's floating-point interpolation.
+
+A custom scorer must return one finite scalar per call. The tuner saves
+each value immediately, so the scorer can reuse a buffer. It sums the
+aligned callback scores exactly before dividing by the number of folds.
+
 By default the tuner uses `predict_proba` when available and falls back
 to `decision_function` for classifiers such as `RidgeClassifier`. Set
 `response_method="decision_function"` to tune a margin explicitly.
