@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, HashSet};
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 
+mod hashing;
+pub use hashing::FeatureHasher;
 mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 
@@ -81,66 +83,6 @@ impl DictVectorizer {
             indices,
             values,
         )
-    }
-}
-
-pub struct FeatureHasher(pub usize);
-
-fn hashed(key: &str, width: usize) -> (usize, f64) {
-    let h = murmur3::murmur3_32(&mut key.as_bytes(), 0).expect("in-memory byte slice") as i32;
-    (
-        h.unsigned_abs() as usize % width,
-        if h < 0 { -1. } else { 1. },
-    )
-}
-
-impl FeatureHasher {
-    /// Return the column and sign for one unit-valued feature without a dense row.
-    pub fn signed_hash(&self, key: &str) -> Result<(usize, f64)> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        Ok(hashed(key, self.0))
-    }
-
-    pub fn transform(&self, rows: &[Record]) -> Result<Matrix> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        let mut x = Matrix::zeros((rows.len(), self.0));
-        for (i, row) in rows.iter().enumerate() {
-            for (key, &v) in row {
-                let (j, sign) = hashed(key, self.0);
-                x[[i, j]] += v * sign;
-            }
-        }
-        Ok(x)
-    }
-
-    pub fn transform_sparse(&self, rows: &[Record]) -> Result<CsrMatrix> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        let mut offsets = Vec::with_capacity(rows.len() + 1);
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
-        offsets.push(0);
-        let mut acc = BTreeMap::new();
-        for row in rows {
-            acc.clear();
-            for (key, &v) in row {
-                let (j, sign) = hashed(key, self.0);
-                *acc.entry(j).or_insert(0.0) += v * sign;
-            }
-            for (j, v) in acc.iter() {
-                if *v != 0.0 {
-                    indices.push(*j);
-                    values.push(*v);
-                }
-            }
-            offsets.push(indices.len());
-        }
-        CsrMatrix::new((rows.len(), self.0), offsets, indices, values)
     }
 }
 

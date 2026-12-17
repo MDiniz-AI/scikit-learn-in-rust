@@ -5,11 +5,14 @@ use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
     feature_extraction::{
-        CountVectorizer, DictVectorizer, FeatureHasher, HashingVectorizer, PatchExtractor, Record,
-        TfidfOptions, TfidfTransformer, TfidfVectorizer,
+        CountVectorizer, DictVectorizer, HashingVectorizer, PatchExtractor, Record, TfidfOptions,
+        TfidfTransformer, TfidfVectorizer,
     },
     preprocessing::Norm,
 };
+
+mod hashing;
+pub use hashing::hash_features;
 
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
     Dense(Matrix),
@@ -278,19 +281,6 @@ impl DictVec {
             Ok(x.into_pyarray(py).into_any())
         }
     }
-}
-
-#[pyfunction]
-pub fn hash_features<'py>(
-    py: Python<'py>,
-    rows: Vec<Record>,
-    n_features: usize,
-    sparse: bool,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = py
-        .detach(|| FeatureHasher(n_features).transform_sparse(&rows))
-        .map_err(invalid)?;
-    output(py, x, sparse)
 }
 
 #[pyfunction]

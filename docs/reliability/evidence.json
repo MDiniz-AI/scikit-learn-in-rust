@@ -3,10 +3,10 @@
   "direct_count": 23,
   "pipeline_count": 11,
   "difference_count": 10,
-  "imported_count": 108,
-  "unknown_count": 99,
+  "imported_count": 109,
+  "unknown_count": 98,
   "untested_count": 0,
-  "passed_count": 108,
+  "passed_count": 109,
   "failed_count": 0,
   "estimators": [
     {
@@ -5939,18 +5939,44 @@
       "name": "FeatureHasher",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/feature_extraction.rs"
+        "src/feature_extraction/hashing.rs",
+        "bindings/src/features/hashing.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/features.rs",
+        "tests/test_feature_hasher.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/hashing_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "signed_bucket_average",
+          "scope": "For two integer features in one bucket, averaging the dot products for equal and opposite signs recovers the original dot product. A single fixed hash can still lose information."
+        }
+      ],
+      "checks": [
+        {
+          "test": "streamed_pairs_match_even_when_two_readings_cancel",
+          "scope": "stateless",
+          "revision": "a70feef6a68ebf0390c3ffbd4502709163decba1",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 65539,
+          "options": "Hash byte pairs at widths 1, 257 and 262,147 with and without sign alternation. Check every CSR row pointer, column and value bit, including empty rows, skipped zero inputs and stored cancellations.",
+          "command": "cargo xtask reference hashing_reference",
+          "report": "docs/reliability/runs/hashing-a70feef.txt"
+        }
+      ],
       "benchmarks": []
     },
     {

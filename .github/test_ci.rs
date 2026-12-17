@@ -117,6 +117,13 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         route(&[path], &JOBS, &["histogram_reference"]);
     }
     for path in [
+        "src/feature_extraction.rs",
+        "src/feature_extraction/hashing.rs",
+        "benchmarks/tests/hashing_reference.rs",
+    ] {
+        route(&[path], &JOBS, &["hashing_reference"]);
+    }
+    for path in [
         "src/preprocessing/categorical.rs",
         "src/preprocessing/categorical/checkpoint.rs",
         "benchmarks/tests/ordinal_reference/declared.rs",

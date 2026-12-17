@@ -975,6 +975,32 @@
       ]
     },
     {
+      "module": "feature_extraction",
+      "name": "FeatureHasher",
+      "source": ["src/feature_extraction/hashing.rs", "bindings/src/features/hashing.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": ["tests/features.rs", "tests/test_feature_hasher.py", "benchmarks/examples/encoder_suite.rs", "benchmarks/tests/hashing_reference.rs"],
+      "theorems": [
+        {
+          "name": "signed_bucket_average",
+          "path": "proofs/Baselines.lean",
+          "scope": "For two integer features in one bucket, averaging the dot products for equal and opposite signs recovers the original dot product. A single fixed hash can still lose information."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference hashing_reference",
+          "date": "2026-12-17",
+          "options": "Hash byte pairs at widths 1, 257 and 262,147 with and without sign alternation. Check every CSR row pointer, column and value bit, including empty rows, skipped zero inputs and stored cancellations.",
+          "report": "docs/reliability/runs/hashing-a70feef.txt",
+          "samples": 65539,
+          "scope": "stateless",
+          "status": "passed",
+          "test": "streamed_pairs_match_even_when_two_readings_cancel",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
       "module": "feature_selection",
       "name": "GenericUnivariateSelect",
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
