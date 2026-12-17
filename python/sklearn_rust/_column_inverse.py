@@ -4,7 +4,7 @@ from typing import Any, Literal, NamedTuple, overload
 import numpy as np
 from numpy.typing import NDArray
 
-from ._base import _not_fitted
+from ._base import _features, _not_fitted
 from .preprocessing import OneHotEncoder
 
 
@@ -31,25 +31,6 @@ def _capability(branch):
     if type(branch) is OneHotEncoder:
         return "onehot"
     return "unsupported"
-
-
-def _ambiguous_zeros(encoder, block):
-    """An ignored unknown is indistinguishable from a dropped reference."""
-    if hasattr(block, "tocsr"):
-        # There may be zero-width fields between the active ones. Map only
-        # nonzeros back through the fitted endpoints, skipping any tied ends.
-        ends = np.cumsum([len(levels) for levels in encoder._output_categories()])
-        missing = np.ones((len(ends), block.shape[0]), dtype=bool)
-        block.sum_duplicates()
-        rows, cols = block.nonzero()
-        missing[np.searchsorted(ends, cols, side="right"), rows] = False
-        yield from missing
-        return
-    start = 0
-    for categories in encoder._output_categories():
-        end = start + len(categories)
-        yield np.all(block[:, start:end] == 0, axis=1)
-        start = end
 
 
 def _undefined_scales(step):
@@ -133,12 +114,14 @@ class _ColumnInverse:
                 block = block.toarray()
             ambiguous = None
             lost = None
-            if kind != "passthrough":
+            if kind == "onehot":
+                # A label may literally be None or "infrequent_sklearn".
+                # Ask for loss information before converting native labels.
                 step = self.transformers_[i][1]
-                if kind == "onehot" and step._ignore_unknown:
-                    # Heterogeneous dense stacks can hold stringified 0 and 1.
-                    block = block.astype(np.float64, copy=False)
-                    ambiguous = list(_ambiguous_zeros(step, block))
+                rows, ambiguous = step._fitted().recover(_features(block))
+                block = np.asarray(rows, dtype=object)
+            elif kind != "passthrough":
+                step = self.transformers_[i][1]
                 if kind == "scale":
                     lost = _undefined_scales(step)
                     block = block.copy()  # StandardScaler(copy=False) can mutate a view.
@@ -151,10 +134,10 @@ class _ColumnInverse:
                     continue
                 decoded[:, col] = block[:, j]
                 missing[:, col] = False
-                if ambiguous is not None and ambiguous[j].any():
-                    reasons[col] = "unknown or ambiguous all-zero category"
-                    decoded[ambiguous[j], col] = None
-                    missing[ambiguous[j], col] = True
+                if ambiguous is not None and ambiguous[:, j].any():
+                    reasons[col] = "unknown, infrequent or ambiguous category"
+                    decoded[ambiguous[:, j], col] = None
+                    missing[ambiguous[:, j], col] = True
         if partial:
             return PartialColumns(decoded, missing, reasons)
         if reasons:

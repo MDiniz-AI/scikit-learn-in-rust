@@ -20735,18 +20735,28 @@
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/frequency.rs",
         "src/preprocessing/categorical/checkpoint.rs",
         "bindings/src/encoders.rs",
+        "python/sklearn_rust/_column_inverse.py",
         "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
         "tests/test_one_hot.py",
         "tests/test_declared_categories.py",
+        "tests/category_frequency.rs",
+        "tests/test_category_frequency.py",
         "benchmarks/tests/ordinal_reference.rs",
-        "benchmarks/tests/ordinal_reference/declared.rs"
+        "benchmarks/tests/ordinal_reference/declared.rs",
+        "benchmarks/tests/ordinal_reference/frequency.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "frequency_pool_collision",
+          "scope": "Before dropping a baseline or routing unknowns, two different vocabulary positions get the same compact code exactly when both are pooled."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "one_hot_zero_gap",
@@ -20754,6 +20764,17 @@
         }
       ],
       "checks": [
+        {
+          "test": "grouped_sparse_columns_survive_automatic_and_manual_drops",
+          "revision": "8f284b00acd9e267fdea872743303818f74934a9",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 98304,
+          "options": "Pool by fraction 1/65,536 and cap 8,193. Of 32,768 tied IDs only 8,192 keep separate columns. Reload with if_binary and with three manual drops. Check pool membership, original drop positions and every CSR offset, index and value on 65,539 queries, then 4,097 independent sparse inverse probes per policy. Unknowns reach the pool in two fields and zeros in the other.",
+          "command": "cargo xtask reference ordinal_reference",
+          "report": "docs/reliability/runs/frequency-8f284b0.txt"
+        },
         {
           "test": "declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload",
           "revision": "dfcad863b2d222aa4b5a8b25efe53ddeddb42366",
@@ -20792,17 +20813,27 @@
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/frequency.rs",
         "bindings/src/encoders.rs",
+        "bindings/src/encoders/ordinal.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
         "tests/test_ordinal.py",
         "tests/test_declared_categories.py",
+        "tests/category_frequency.rs",
+        "tests/test_category_frequency.py",
         "benchmarks/tests/ordinal_reference.rs",
-        "benchmarks/tests/ordinal_reference/declared.rs"
+        "benchmarks/tests/ordinal_reference/declared.rs",
+        "benchmarks/tests/ordinal_reference/frequency.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "frequency_pool_collision",
+          "scope": "For any fitted membership mask, two distinct ordinary positions collide exactly when they both use the shared last code. The statement excludes missing and unknown tokens."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "declared_code_stability",
@@ -20815,6 +20846,17 @@
         }
       ],
       "checks": [
+        {
+          "test": "tied_counts_preserve_declared_ordinal_order_after_grouping",
+          "revision": "8f284b00acd9e267fdea872743303818f74934a9",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 98304,
+          "options": "Use three declared fields, one with 131,073 permuted unsigned IDs. At fraction 1/65,536 and cap 8,193, keep 8,192 of 32,768 equally frequent IDs. Restore from original positions, compare all memberships, 196,617 query codes and 12,291 independently decoded cells including pooled values and unknowns. No missing markers in this comparison.",
+          "command": "cargo xtask reference ordinal_reference",
+          "report": "docs/reliability/runs/frequency-8f284b0.txt"
+        },
         {
           "test": "declared_ordinal_codes_and_independent_inverse_match",
           "revision": "dfcad863b2d222aa4b5a8b25efe53ddeddb42366",

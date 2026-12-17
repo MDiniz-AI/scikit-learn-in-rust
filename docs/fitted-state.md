@@ -66,6 +66,7 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   [class order](#can-a-new-column-recover-a-missing-label).
   `OrdinalEncoder` remembers which columns saw or declared a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
+  Both remember [which labels share the last code](ordinal.md#which-size-wins-a-tie).
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
   `PolynomialFeatures` saves one index range per fitted degree.
@@ -700,9 +701,25 @@ for any list of retained labels.
 
 The [declared-order example](ordinal.md#why-do-s-and-xl-both-decode-as-s)
 works even if the first shop has never sold its baseline item. A saved
-encoder keeps the catalog in output order. For a custom order it rebuilds
-a mapping from sorted rank to output position when loading. Sorted records
-retain the old format and still reject reordered or duplicate entries.
+encoder keeps the original catalog. For a custom order it rebuilds a
+mapping from sorted rank to catalog position when loading. Old sorted
+records still reject reordered or duplicate entries.
+
+With [frequency grouping](ordinal.md#which-size-wins-a-tie), save the
+**original positions** of pooled labels. Training counts are unnecessary:
+loading reconstructs both directions of the compact code map. Manual
+baselines are stored as compact codes and must identify retained labels.
+The [checkpoint checks](../tests/category_frequency.rs) reject repeated
+or out-of-range group positions and a baseline that points into the pool.
+Ungrouped models with automatic drop rules keep their earlier format.
+
+If unknowns reach the pool, an empty block can still uniquely identify
+a dropped frequent label. In a field without a pool, an ignored unknown
+can mimic that baseline. In Python, `ColumnTransformer.inverse_transform`
+with `partial=True` marks pooled and ambiguous cells in `missing`. It
+can still recover a real `None` or a literal `"infrequent_sklearn"`:
+the [mask comes from the fitted codes](../tests/test_category_frequency.py)
+before conversion to display labels.
 
 An ordinal column also needs its own vocabulary. If a training NaN
 occurred only in the first column, a pair of NaNs in a new row can
