@@ -4,69 +4,18 @@ from collections.abc import Iterable, Mapping
 import numpy as np
 
 from . import _native
-from ._base import _features, _integer, _Transformer, _unpack
+from ._base import _features, _integer, _not_fitted, _Transformer, _unpack
 from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
+from ._vocabulary import _declared_terms, _Text
 from .preprocessing import Normalizer, _OneToOne
-
-
-def _documents(docs):
-    if hasattr(docs, "tocsr"):
-        raise ValueError("Expected an iterable of documents, not a sparse matrix")
-    if isinstance(docs, (str, bytes)):
-        raise ValueError("Pass an iterable of documents, not a single string")
-    return docs if isinstance(docs, list) else list(docs)
 
 
 def _output(model, x, sparse):
     return _unpack(model.transform(x, sparse))
 
 
-class _Text(_Transformer):
-    _transformer = False
-    _params: tuple[str, ...] = ("binary", "sparse_output")
-    binary = False  # Older pickles always used occurrence counts.
-
-    def __init__(self, *, binary=False, sparse_output=False):
-        self.binary = binary
-        self.sparse_output = sparse_output
-
-    def _binary(self):
-        if not isinstance(self.binary, (bool, np.bool_)):
-            raise ValueError("Expected a boolean for binary")
-        return bool(self.binary)
-
-    def __sklearn_tags__(self):
-        tags = super().__sklearn_tags__()
-        tags.input_tags.two_d_array = False
-        tags.input_tags.string = True
-        return tags
-
-    def fit(self, raw_documents, y=None):
-        self._binary()
-        options = self._weighting() if self._weighted else None
-        model = _native.Vocabulary(_documents(raw_documents), options)
-        self.vocabulary_ = {term: i for i, term in enumerate(model.terms())}
-        if self._weighted:
-            self._store_idf(model)
-        self._model = model
-        return self
-
-    def transform(self, raw_documents):
-        model = self._fitted()
-        binary = self._binary()
-        return _unpack(model.transform(_documents(raw_documents), self.sparse_output, binary))
-
-    def fit_transform(self, raw_documents, y=None):
-        docs = _documents(raw_documents)
-        return self.fit(docs).transform(docs)
-
-    def get_feature_names_out(self, input_features=None):
-        return np.asarray(self._fitted().terms(), dtype=object)
-
-
 class CountVectorizer(_Text):
-    """Count lowercase words of at least two characters, once per document if binary."""
-    _weighted = False
+    """Count text windows in learned or declared columns. Dense int64 by default."""
 
 
 class _Tfidf:
@@ -96,13 +45,56 @@ class _Tfidf:
 class TfidfVectorizer(_Tfidf, _Text):
     """Weight word counts or binary presence with optional IDF and row normalization."""
     _weighted = True
-    _params = ("binary", *_Tfidf._params)
 
-    def __init__(self, *, binary=False, norm="l2", use_idf=True, smooth_idf=True,
+    def __init__(self, *, input="content", encoding="utf-8", decode_error="strict",
+                 strip_accents=None, lowercase=True, preprocessor=None, tokenizer=None,
+                 stop_words=None, token_pattern=WORD_PATTERN, ngram_range=(1, 1),
+                 analyzer="word", max_df=1.0, min_df=1, max_features=None, vocabulary=None,
+                 binary=False, dtype=np.float64, norm="l2", use_idf=True, smooth_idf=True,
                  sublinear_tf=False, sparse_output=False):
-        super().__init__(norm=norm, use_idf=use_idf, smooth_idf=smooth_idf,
-                         sublinear_tf=sublinear_tf, sparse_output=sparse_output)
-        self.binary = binary
+        _Text.__init__(self, input=input, encoding=encoding, decode_error=decode_error,
+                       strip_accents=strip_accents, lowercase=lowercase, preprocessor=preprocessor,
+                       tokenizer=tokenizer, stop_words=stop_words, token_pattern=token_pattern,
+                       ngram_range=ngram_range, analyzer=analyzer, max_df=max_df, min_df=min_df,
+                       max_features=max_features, vocabulary=vocabulary, binary=binary, dtype=dtype,
+                       sparse_output=sparse_output)
+        self.norm, self.use_idf = norm, use_idf
+        self.smooth_idf, self.sublinear_tf = smooth_idf, sublinear_tf
+
+    @property
+    def idf_(self):
+        if "idf_" not in self.__dict__:
+            raise _not_fitted()
+        return self.__dict__["idf_"]
+
+    @idf_.setter
+    def idf_(self, value):
+        settings = self._weighting()
+        if not self.use_idf:
+            raise ValueError("`idf_` cannot be set when `user_idf=False`.")
+        terms = _declared_terms(self.vocabulary)
+        fixed = terms is not None
+        if not fixed:
+            terms = self._fitted().terms()
+        idf = np.asarray(value)
+        if idf.shape != (len(terms),) or idf.dtype.kind not in "fiu":
+            raise ValueError("Expected one inverse document frequency per term")
+        idf = idf.astype(np.float32 if np.dtype(self.dtype) == np.float32 else np.float64)
+        model = _native.Vocabulary.declared(terms, (settings, idf))
+        self._publish(model, fixed, idf)
+
+    @property
+    def _tfidf(self):
+        """Expose the fitted weighting without copying its state on every fit."""
+        model = self._fitted()
+        norm, use, smooth, log = model.weighting()
+        transformer = TfidfTransformer(norm=norm, use_idf=use, smooth_idf=smooth, sublinear_tf=log,
+                                       sparse_output=self.sparse_output)
+        transformer._model = model.tfidf()
+        transformer.n_features_in_ = len(self.vocabulary_)
+        if use:
+            transformer.idf_ = self.idf_
+        return transformer
 
 
 class TfidfTransformer(_Tfidf, _OneToOne):
@@ -339,13 +331,6 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
             raise ValueError("Complex data not supported for normalization")
         return hasher, width, dtype
 
-    @staticmethod
-    def _check_documents(X):
-        if isinstance(X, (str, bytes)):
-            raise ValueError("Iterable over raw text documents expected, string object received.")
-        if hasattr(X, "tocsr"):
-            raise ValueError("Expected an iterable of documents, not a sparse matrix")
-
     def partial_fit(self, X, y=None):
         self._settings()
         return self
@@ -359,12 +344,7 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
     def transform(self, X):
         self._check_documents(X)
         hasher, width, dtype = self._settings()
-        if type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
-            prepare, analyze = self._analysis()
-            documents = map(prepare, X)
-        else:
-            analyze = self.build_analyzer()
-            documents = X
+        documents, analyze = self._document_stream(X)
         if dtype == np.float64 and isinstance(analyze, _native.TextWindows):
             settings = bool(self.alternate_sign), bool(self.binary), self.norm
             return _unpack(analyze.hash(documents, width, bool(self.sparse_output), settings))
@@ -375,10 +355,10 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
             return counts
         if dtype == np.float32 and self.norm == "l2":
             if self.sparse_output:
-                _native.TextWindows.l2_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
+                _native.TextWindows.normalize_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
             else:
                 offsets = np.arange(counts.shape[0] + 1, dtype=np.uintp) * width
-                _native.TextWindows.l2_float32(counts.ravel(), offsets)
+                _native.TextWindows.normalize_float32(counts.ravel(), offsets)
             return counts
         return Normalizer(norm=self.norm, copy=False).transform(counts)
 

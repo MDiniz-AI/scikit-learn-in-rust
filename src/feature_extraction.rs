@@ -11,6 +11,8 @@ mod hashed_text;
 pub use hashed_text::{DocumentHasher, HashAnalyzer, HashingOptions, HashingVectorizer};
 mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
+mod vocabulary;
+pub use vocabulary::{DocumentFrequency, TermIndex, TermQuery, VocabularyBuilder, VocabularyFit};
 
 pub type Record = BTreeMap<String, f64>;
 #[derive(Clone)]
@@ -91,14 +93,6 @@ impl DictVectorizer {
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| word.chars().nth(1).is_some())
-}
-
-fn tokenize(doc: &str) -> Record {
-    let mut row = Record::new();
-    for word in words(&doc.to_lowercase()) {
-        *row.entry(word.into()).or_default() += 1.;
-    }
-    row
 }
 
 /// Every valid, overlapping patch, flattened in row-major order.

@@ -10,12 +10,20 @@ fn main() -> Result<()> {
     let mut flags = args.iter().map(String::as_str).peekable();
     let hashing = flags.next_if_eq(&"--feature-hasher").is_some();
     let text = !hashing && flags.next_if_eq(&"--hashing-vectorizer").is_some();
+    let words = !hashing && !text && flags.next_if_eq(&"--vocabulary").is_some();
     let upstream = flags.next_if_eq(&"--upstream").is_some();
     ensure!(
         flags.next().is_none(),
-        "usage: encoder_suite [--feature-hasher|--hashing-vectorizer] [--upstream]"
+        "usage: encoder_suite [--feature-hasher|--hashing-vectorizer|--vocabulary] [--upstream]"
     );
-    let (module, suite, names, count): (_, _, &[&str], usize) = if text {
+    let (module, suite, names, count): (_, _, &[&str], usize) = if words {
+        (
+            "sklearn.feature_extraction.text",
+            "test_text",
+            &["CountVectorizer", "TfidfVectorizer"],
+            89,
+        )
+    } else if text {
         (
             "sklearn.feature_extraction.text",
             "test_text",
@@ -51,7 +59,7 @@ fn main() -> Result<()> {
         }
         let sklearn = py.import("sklearn")?;
         ensure!(sklearn.getattr("__version__")?.eq("1.10.0")?);
-        if !hashing && !text {
+        if !hashing && !text && !words {
             println!("pandas {}", py.import("pandas")?.getattr("__version__")?);
         }
         let sk = py.import(module)?;
@@ -70,6 +78,18 @@ fn main() -> Result<()> {
         for (&name, original) in names.iter().zip(&originals) {
             let encoder = source.getattr(name)?;
             ensure!(encoder.is(original) == upstream);
+            if words && !upstream {
+                // The pinned tests assume CSR and use .data and .toarray().
+                // Opt into it in this fresh process, before importing tests.
+                let defaults = encoder.getattr("__init__")?.getattr("__kwdefaults__")?;
+                ensure!(
+                    defaults
+                        .get_item("sparse_output")?
+                        .is(false.into_pyobject(py)?)
+                );
+                defaults.set_item("sparse_output", true)?;
+                println!("{name}: sparse_output=True");
+            }
             sk.setattr(name, encoder)?;
         }
         let parent = module.strip_suffix(".text").unwrap_or(module);
@@ -82,16 +102,36 @@ fn main() -> Result<()> {
             ensure!(tests.getattr(name)?.is(&source.getattr(name)?));
         }
         let file = tests.getattr("__file__")?.extract::<PathBuf>()?;
-        println!(
-            "{suite}.py SHA-256 {}",
-            hex(Sha256::new().chain_update(fs::read(&file)?))
-        );
+        let source_hash = hex(Sha256::new().chain_update(fs::read(&file)?));
+        println!("{suite}.py SHA-256 {source_hash}");
+        if words {
+            ensure!(
+                source_hash == "d5fce8b596a90e7e7af6d0f55ea89921e514f603225590a0baf8263489aaa33a",
+                "review the new text tests before changing the pinned selection"
+            );
+        }
         // Pluggy inspects Python function signatures. Reject a second import
         // during collection: it would silently exercise the originals twice.
         let audit = PyModule::from_code(
             py,
             c"cases, passed = [], 0
 def pytest_collection_modifyitems(items):
+    if words:
+        classes = (expected.CountVectorizer, expected.TfidfVectorizer)
+        def uses_words(item):
+            # Exclude the private in-place SciPy column reindexer. Rust
+            # builds canonical rows directly and has no such helper.
+            if item.name.startswith('test_countvectorizer_sort_features_64bit_sparse_indices'):
+                return False
+            if any(cls.__name__ in item.function.__code__.co_names for cls in classes):
+                return True
+            if not hasattr(item, 'callspec'):
+                return False
+            return any(p is cls or type(p) is cls or
+                       any(p is getattr(cls, name) for name in
+                           ('build_analyzer', 'build_preprocessor', 'build_tokenizer'))
+                       for cls in classes for p in item.callspec.params.values())
+        items[:] = [item for item in items if uses_words(item)]
     if text:
         cls = expected.HashingVectorizer
         def uses_hasher(item):
@@ -121,6 +161,7 @@ def pytest_runtest_logreport(report):
         )?;
         audit.setattr("expected", tests)?;
         audit.setattr("text", text)?;
+        audit.setattr("words", words)?;
         let mut args = vec![
             "-q",
             "--tb=short",
@@ -141,11 +182,17 @@ def pytest_runtest_logreport(report):
         sys.getattr("stderr")?.call_method0("flush")?;
         let cases: Vec<String> = audit.getattr("cases")?.extract()?;
         let passed: usize = audit.getattr("passed")?.extract()?;
+        let selection = hex(Sha256::new().chain_update(cases.join("\n")));
         println!(
-            "{passed}/{} passed · ordered case names SHA-256 {}",
-            cases.len(),
-            hex(Sha256::new().chain_update(cases.join("\n")))
+            "{passed}/{} passed · ordered case names SHA-256 {selection}",
+            cases.len()
         );
+        if words {
+            ensure!(
+                selection == "72c6ce1ee68a47ec2092b55c5990ba04058b8dd6b48a263500181e86475e9102",
+                "different vocabulary cases or collection order"
+            );
+        }
         ensure!(
             rc.eq(0)? && cases.len() == count && passed == count,
             "expected all {count} selected {suite} cases to pass without skips"

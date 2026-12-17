@@ -75,6 +75,8 @@ class _DocumentAnalysis:
     def build_preprocessor(self):
         if self.preprocessor is not None:
             return self.preprocessor
+        if not callable(self.strip_accents) and self.strip_accents not in (None, "ascii", "unicode"):
+            raise ValueError("strip_accents must be 'ascii', 'unicode', callable or None")
         return partial(_prepare, self.lowercase, self.strip_accents)
 
     def build_tokenizer(self):
@@ -128,6 +130,20 @@ class _DocumentAnalysis:
 
     def build_analyzer(self):
         return partial(_compose, *self._analysis())
+
+    @staticmethod
+    def _check_documents(documents):
+        if isinstance(documents, (str, bytes)):
+            raise ValueError("Iterable over raw text documents expected, string object received. "
+                             "Pass an iterable, not a single string.")
+        if hasattr(documents, "tocsr"):
+            raise ValueError("Expected an iterable of documents, not a sparse matrix")
+
+    def _document_stream(self, documents):
+        if type(self).build_analyzer is not _DocumentAnalysis.build_analyzer:
+            return documents, self.build_analyzer()
+        prepare, analyze = self._analysis()
+        return map(prepare, documents), analyze
 
     def _validate_analysis(self):
         if self.input not in ("content", "filename", "file"):
