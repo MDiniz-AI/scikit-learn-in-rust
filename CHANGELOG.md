@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Stream mappings, repeated pairs or token lists through `FeatureHasher`.
   Python adds `input_type`, `alternate_sign` and `dtype`. Rust adds
   `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md).
+- Pass weights and other fit arguments through Python `GridSearchCV` and
+  `RandomizedSearchCV`. Keep named columns and original category keys in
+  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
 
 ### Changed
 
@@ -19,6 +22,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   A zero input still adds no entry. Python hashes bytes directly, treats
   string values as `name=value`, and requires string or byte names for
   numeric entries. Convert numeric names with `str` to keep their old keys.
+- `cargo xtask profile-summary` now splits seeded time ratios by which
+  build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  to see whether a speedup holds in both launch orders.
 
 ## 0.12.0 — 2026-12-17
 
