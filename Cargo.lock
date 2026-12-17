@@ -1747,6 +1747,7 @@ checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
  "num-traits",
+ "serde",
 ]
 
 [[package]]
@@ -2127,6 +2128,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655"
 dependencies = [
  "libc",
+ "num-bigint 0.4.8",
+ "num-traits",
  "once_cell",
  "portable-atomic",
  "pyo3-build-config",
@@ -2712,6 +2715,8 @@ dependencies = [
  "ferrolearn-tree",
  "half",
  "minicbor-serde",
+ "num-bigint 0.4.8",
+ "num-traits",
  "numpy",
  "pyo3",
  "scikit-learn-in-rust",

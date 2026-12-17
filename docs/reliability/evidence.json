@@ -20857,6 +20857,7 @@
       "tests": [
         "tests/encoding.rs",
         "tests/test_multilabel.py",
+        "tests/test_encoder_inputs.py",
         "benchmarks/tests/preprocessing_reference.rs",
         "benchmarks/tests/preprocessing_reference/multilabel.rs"
       ],
@@ -21923,6 +21924,8 @@
       "tests": [
         "tests/encoding.rs",
         "tests/test_one_hot.py",
+        "tests/test_encoder_inputs.py",
+        "benchmarks/examples/encoder_suite.rs",
         "tests/test_declared_categories.py",
         "tests/category_frequency.rs",
         "tests/test_category_frequency.py",
@@ -21931,6 +21934,11 @@
         "benchmarks/tests/ordinal_reference/frequency.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "wide_category_order",
+          "scope": "The sign of an integer outside both 64-bit ranges determines its order against every signed or unsigned 64-bit label. This covers integer comparisons only."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "frequency_pool_collision",
@@ -22000,6 +22008,8 @@
       "tests": [
         "tests/encoding.rs",
         "tests/test_ordinal.py",
+        "tests/test_encoder_inputs.py",
+        "benchmarks/examples/encoder_suite.rs",
         "tests/test_declared_categories.py",
         "tests/category_frequency.rs",
         "tests/test_category_frequency.py",
@@ -22008,6 +22018,11 @@
         "benchmarks/tests/ordinal_reference/frequency.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "wide_category_order",
+          "scope": "The sign of an integer outside both 64-bit ranges determines its order against every signed or unsigned 64-bit label. This covers integer comparisons only."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "frequency_pool_collision",

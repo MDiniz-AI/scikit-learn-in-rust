@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Keep [order IDs wider than 64 bits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-order-did-the-customer-place)
+  exact in Python categorical encoders. Use `set_output(transform="pandas")`
+  to keep named columns and query indices. For one-hot frames also set
+  `sparse_output=False`.
 - Group rare labels in `OrdinalEncoder` and `OneHotEncoder` with Rust
   `CategoryOptions` or Python `min_frequency` and `max_categories`. Choose
   a one-hot baseline per field after grouping. [Which size wins a tie?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-size-wins-a-tie)
@@ -32,6 +36,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python encoders [identify conflicting missing codes and empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_encoder_inputs.py)
+  by feature. Sparse one-hot inverses report the affected rows without
+  expanding the matrix.
 - Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
   instead of warning and fitting with only the real part. Use a boolean for
   `fit_intercept` and a positive `intercept_scaling` even when it is off.

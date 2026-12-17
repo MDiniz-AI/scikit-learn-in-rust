@@ -1,8 +1,9 @@
 """Feature-wise transforms with Rust fitting and inference."""
 import numbers
+import sys
 import warnings
 from collections.abc import Iterable, Mapping, Set
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -13,6 +14,11 @@ from ._base import _array, _csr_rows, _features, _input_names, _integer, _seed, 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
     model._fitted()
+    fitted = getattr(model, "feature_names_in_", None)
+    if fitted is not None:
+        if input_features is not None and not np.array_equal(input_features, fitted):
+            raise ValueError("input_features does not match feature_names_in_")
+        return fitted.copy()
     return _input_names(model.n_features_in_, input_features)
 
 
@@ -806,22 +812,38 @@ def _to_seq_list(y):
     return arr.tolist(), arr.dtype
 
 
-def _to_table_list(X):
+def _check_table_shape(X):
+    if X.ndim != 2:
+        raise ValueError(f"Expected 2D array, got {X.ndim}D array instead")
+
+
+def _require_dense_categories(X):
     # Iterating a sparse matrix can turn an entire row into one category;
     # iterating a sparse array can instead expand every implicit zero.
     if hasattr(X, "tocsr"):
-        raise TypeError("Sparse input is unsupported; expected a dense category table")
-    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+        raise TypeError("Sparse data was passed, but dense data is required. "
+                        "Sparse input is supported only for inverse one-hot indicators.")
+
+
+def _to_table_list(X):
+    _require_dense_categories(X)
+    if hasattr(X, "iloc"):
+        if X.ndim != 2:
+            raise ValueError(f"Expected a 2-dimensional container but got {type(X)} instead.")
         # Iterating a frame yields its column names. Convert directly to
         # objects so an adjacent float column cannot round integer IDs.
         X = X.to_numpy(dtype=object)
     if isinstance(X, np.ndarray):
-        if X.ndim != 2:
-            raise ValueError("Expected 2D array")
+        _check_table_shape(X)
         if X.dtype.kind == "c":
             raise ValueError("Complex data not supported")
         return X.tolist()
-    rows = [list(r) for r in X]
+    rows = []
+    for row in X:
+        if (not isinstance(row, (list, tuple)) and
+                (isinstance(row, (str, bytes)) or not isinstance(row, Iterable))):
+            raise ValueError("Expected 2D array, got 1D array instead. Wrap each sample in a row.")
+        rows.append(list(row))
     if not rows or not rows[0]:
         raise ValueError("Expected non-empty 2D array")
     return rows
@@ -973,8 +995,7 @@ def _ordinal_table(X, *, numeric=True):
     if numeric and isinstance(X, np.ndarray) and (
         X.dtype.kind == "f" and X.itemsize <= 8 or X.dtype.kind in "biu" and X.itemsize <= 4
     ):
-        if X.ndim != 2:
-            raise ValueError("Expected 2D array")
+        _check_table_shape(X)
         return _array(X)
     return _to_table_list(X)
 
@@ -992,6 +1013,18 @@ def _category_dtype(X, values):
     return np.dtype(object)
 
 
+def _frame_names(X):
+    columns = getattr(X, "columns", None)
+    if columns is None:
+        return None
+    strings = [isinstance(name, str) for name in columns]
+    if all(strings):
+        return np.array(columns, dtype=object, copy=True)
+    if any(strings):
+        raise TypeError("Feature names must all be strings or all be non-strings")
+    return None
+
+
 class _Categorical(_Transformer):
     categories = "auto"  # wrappers saved before explicit vocabularies
     min_frequency = max_categories = None
@@ -1007,6 +1040,82 @@ class _Categorical(_Transformer):
     def _named_items(val):
         # A vocabulary such as ("west", "east") is not a named estimator.
         return None
+
+    def set_output(self, *, transform=None):
+        """Choose ``"default"`` arrays or dense ``"pandas"`` frames. None keeps the setting."""
+        if transform is not None:
+            if transform not in ("default", "pandas"):
+                raise ValueError("transform must be 'default', 'pandas' or None")
+            # Also copied by sklearn.base.clone, independently of fitted state.
+            self._sklearn_output_config = {"transform": transform}
+        return self
+
+    def _pandas_output(self):
+        mode = getattr(self, "_sklearn_output_config", {}).get("transform")
+        if mode is None:
+            # Respect a caller's active config_context without making
+            # scikit-learn a dependency of a NumPy-only wheel.
+            get_config = getattr(sys.modules.get("sklearn"), "get_config", None)
+            if get_config is not None:
+                mode = get_config().get("transform_output")
+        if mode in (None, "default"):
+            return False
+        if mode != "pandas":
+            raise ValueError("Categorical encoders support 'default' and 'pandas' output")
+        if getattr(self, "sparse_output", False):
+            raise ValueError("Pandas output does not support sparse data. Set sparse_output=False "
+                             "to output pandas dataframes or disable Pandas output with "
+                             "set_output(transform='default').")
+        return True
+
+    def _as_frame(self, X, values):
+        try:
+            import pandas as pd  # type: ignore[import-not-found,import-untyped]
+        except ImportError as exc:
+            raise ImportError("Install pandas to use set_output(transform='pandas')") from exc
+        index = X.index if hasattr(X, "iloc") else None
+        return pd.DataFrame(values, index=index, columns=self.get_feature_names_out(), copy=False)
+
+    def _fit_output(self, X, transform):
+        names = _frame_names(X)
+        frame = transform and self._pandas_output()
+        # Naming a new one-hot layout can run a user callable. Publish the
+        # new fit only after both the names and the frame are valid.
+        fitted = copy(self) if frame else self
+        result = fitted._fit(X, transform, names)
+        if names is None:
+            fitted.__dict__.pop("feature_names_in_", None)
+        else:
+            fitted.feature_names_in_ = names
+        if frame:
+            result = fitted._as_frame(X, result)
+            self.__dict__ = fitted.__dict__
+        return result
+
+    def fit(self, X, y=None):
+        self._fit_output(X, False)
+        return self
+
+    def fit_transform(self, X, y=None):
+        return self._fit_output(X, True)
+
+    def transform(self, X):
+        model = self._fitted()
+        frame = self._pandas_output()
+        names = _frame_names(X)
+        fitted = getattr(self, "feature_names_in_", None)
+        if fitted is not None and names is not None:
+            if not np.array_equal(names, fitted):
+                raise ValueError("The feature names should match those that were passed during fit "
+                                 "in the same order")
+        elif fitted is not None:
+            warnings.warn(f"X does not have valid feature names, but {type(self).__name__} "
+                          "was fitted with feature names", stacklevel=2)
+        elif names is not None:
+            warnings.warn(f"X has feature names, but {type(self).__name__} "
+                          "was fitted without feature names", stacklevel=2)
+        values = self._encode(model, X)
+        return self._as_frame(X, values) if frame else values
 
     def _frequency(self):
         if self.min_frequency is None and self.max_categories is None:
@@ -1040,11 +1149,12 @@ class _Categorical(_Transformer):
             raise ValueError("Shape mismatch: if categories is an array,"
                              " it has to be of shape (n_features,).")
 
+        infer = not isinstance(X, np.ndarray) and not hasattr(X, "iloc")
         if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
             dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
         else:
             dtype = X.dtype if isinstance(X, np.ndarray) else np.asarray(table).dtype
-            if (dtype.kind == "f" and not isinstance(X, np.ndarray)
+            if (dtype.kind == "f" and infer
                     and any(_wide_id(v) for row in table for v in row)):
                 dtype = np.dtype(object)
             dtypes = [dtype] * len(self.categories)
@@ -1052,7 +1162,17 @@ class _Categorical(_Transformer):
         levels = []
         for i, (column, dtype) in enumerate(zip(self.categories, dtypes)):
             # A training string can be shorter than an unobserved label.
-            values = np.array(column, dtype=object if dtype.kind == "U" else dtype, copy=True)
+            # Likewise a list of small numbers need not contain the widest
+            # declared integer. Never round it through a float or int64.
+            target = object if dtype.kind == "U" else dtype
+            if infer and dtype.kind == "f" and any(map(_wide_id, column)):
+                target = object
+            try:
+                values = np.array(column, dtype=target, copy=True)
+            except OverflowError:
+                if not infer or dtype.kind not in "iu":
+                    raise
+                values = np.array(column, dtype=object)
             if values.ndim != 1 or not values.size:
                 raise ValueError(f"Expected nonempty 1D categories in column {i}")
             if values.dtype.kind == "O" and isinstance(values[0], bytes):
@@ -1060,7 +1180,7 @@ class _Categorical(_Transformer):
                 raise ValueError(f"In column {i}, the predefined categories have type 'bytes'"
                                  f" which is incompatible with values of type '{type(first).__name__}'.")
             if dtype.kind in "biuf":
-                if dtype.kind == "f" and np.isnan(values[:-1]).any():
+                if values.dtype.kind == "f" and np.isnan(values[:-1]).any():
                     raise ValueError("Nan should be the last element in user provided categories")
                 if np.any(values[1:] < values[:-1]):
                     raise ValueError("Unsorted categories are not supported for numerical categories")
@@ -1072,6 +1192,9 @@ class _Categorical(_Transformer):
         if declared is not None:
             return declared
         values = model.categories()
+        if hasattr(X, "iloc"):
+            return [np.asarray(c, dtype=np.asarray(X.iloc[:, i]).dtype)
+                    for i, c in enumerate(values)]
         dtype = _category_dtype(X, values)
         return [np.asarray(c, dtype=dtype) for c in values]
 
@@ -1104,7 +1227,7 @@ class OrdinalEncoder(_Categorical, _OneToOne):
             return np.nan
         raise ValueError(f"{name} must be an integer or np.nan")
 
-    def _fit(self, X, transform):
+    def _fit(self, X, transform, names):
         if self.handle_unknown not in ("error", "use_encoded_value"):
             raise ValueError("handle_unknown must be 'error' or 'use_encoded_value'")
         output = np.dtype(self.dtype)
@@ -1114,7 +1237,7 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         if self.handle_unknown == "use_encoded_value":
             unk = self._code(self.unknown_value, "unknown_value")
             if np.isnan(unk) and output.kind != "f":
-                raise ValueError("unknown_value=np.nan requires a floating dtype")
+                raise ValueError("The dtype parameter should be a float dtype when unknown_value=np.nan")
         else:
             if self.unknown_value is not None:
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
@@ -1124,9 +1247,11 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         categories = self._declared(X, table)
         model = _native.OrdinalEnc(table, unk, missing,
                                    None if categories is None else [c.tolist() for c in categories],
-                                   frequency)
+                                   frequency, names.tolist() if missing >= 0 and names is not None else None)
         if output.kind != "f" and np.isnan(missing) and model.has_missing():
-            raise ValueError("Set encoded_missing_value to an integer or use a floating dtype")
+            raise ValueError(f"There are missing values in features {model.missing_indices()}. "
+                             f"For OrdinalEncoder to encode missing values with dtype: {self.dtype}, "
+                             "set encoded_missing_value to an integer or use a floating dtype")
         categories = self._levels(X, model, categories)
         dtype = categories[0].dtype
         if frequency is not None and model.has_infrequent():
@@ -1141,20 +1266,13 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         self._dtype, self._model = dtype, model
         return out
 
-    def fit(self, X, y=None):
-        self._fit(X, False)
-        return self
-
-    def fit_transform(self, X, y=None):
-        return self._fit(X, True)
-
-    def transform(self, X):
-        model = self._fitted()
+    def _encode(self, model, X):
         table = _ordinal_table(X, numeric=self._numeric)
         return model.transform(table).astype(self.dtype, copy=False)
 
     def inverse_transform(self, X):
         model = self._fitted()
+        _require_dense_categories(X)
         z = _array(X)
         if z.ndim != 2 or z.shape[1] != self.n_features_in_:
             raise ValueError(f"Shape of the passed X data is not correct. Expected {self.n_features_in_} columns.")
@@ -1200,7 +1318,7 @@ class OneHotEncoder(_Categorical):
             return lambda name, value: name + "_" + str(value)
         raise ValueError("feature_name_combiner must be 'concat' or a callable")
 
-    def _fit(self, X, transform):
+    def _fit(self, X, transform, names):
         self._name_combiner()
         frequency = self._frequency()
         if self.handle_unknown not in ("error", "ignore", "infrequent_if_exist", "warn"):
@@ -1227,13 +1345,6 @@ class OneHotEncoder(_Categorical):
         self.n_features_in_ = len(self.categories_)
         return out
 
-    def fit(self, X, y=None):
-        self._fit(X, False)
-        return self
-
-    def fit_transform(self, X, y=None):
-        return self._fit(X, True)
-
     def _output_categories(self):
         dropped = self.drop_idx_
         groups = self._model.infrequent_indices() if self._frequency_enabled else None
@@ -1257,13 +1368,13 @@ class OneHotEncoder(_Categorical):
         names = _names(self, input_features)
         combine = self._name_combiner()
         if not isinstance(combine("feature", "category"), str):
-            raise TypeError("feature_name_combiner must return a Python string")
+            raise TypeError("When `feature_name_combiner` is a callable, it should return a Python string.")
         return np.asarray([combine(name, value)
                            for name, levels in zip(names, self._output_categories())
                            for value in levels], dtype=object)
 
-    def transform(self, X):
-        return self._transform(self._fitted(), _to_table_list(X), getattr(self, "_warn_unknown", False))
+    def _encode(self, model, X):
+        return self._transform(model, _to_table_list(X), getattr(self, "_warn_unknown", False))
 
     def _transform(self, model, table, warn):
         dtype = np.dtype(self.dtype)
@@ -1282,7 +1393,7 @@ class OneHotEncoder(_Categorical):
                 msg += (f"The unknown categories in columns {pooled} will be encoded as the "
                         f"infrequent category. Those in columns {zeros} will be encoded as "
                         "all zeros, because these columns have no infrequent category.")
-            warnings.warn(msg, stacklevel=3)
+            warnings.warn(msg, stacklevel=4)
         if self.sparse_output and not sparse:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
