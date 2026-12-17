@@ -62,8 +62,8 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
     y.powf(a) / (a * b) - y * mu.powf(b) / b + mu.powf(a) / a
 }
 
-/// A validated target and optional nonnegative weights. Normalization makes
-/// both the data loss and the regularization invariant to weight units.
+/// Raw weights may share either sign. Dividing by the signed total gives
+/// nonnegative contributions without copying the vector or changing units.
 pub(crate) struct Targets<'a> {
     pub y: &'a Vector,
     weights: Option<&'a Vector>,
@@ -80,7 +80,7 @@ impl<'a> Targets<'a> {
         {
             return Err("invalid targets for the requested Tweedie power");
         }
-        let mass = sample_weight::check(w, y.len(), Rules::FINITE_MASS)?;
+        let mass = sample_weight::check(w, y.len(), Rules::COMMON_SIGN)?;
         Ok(Self {
             y,
             weights: w,
@@ -162,6 +162,7 @@ fn metric<'a>(y: &'a Vector, weight: Option<&'a Vector>, power: f64) -> Result<T
 pub fn mean_tweedie_deviance(y: &Vector, predicted: &Vector, power: f64) -> Result<f64> {
     metric(y, None, power)?.deviance(predicted)
 }
+/// Nonzero weights must share one sign and their sum must be finite and nonzero.
 pub fn mean_tweedie_deviance_with_sample_weight(
     y: &Vector,
     predicted: &Vector,
@@ -181,6 +182,7 @@ pub fn mean_gamma_deviance(y: &Vector, predicted: &Vector) -> Result<f64> {
 pub fn d2_tweedie_score(y: &Vector, predicted: &Vector, power: f64) -> Result<f64> {
     metric(y, None, power)?.score(predicted)
 }
+/// Use the same common-sign weights for the prediction and constant baseline.
 pub fn d2_tweedie_score_with_sample_weight(
     y: &Vector,
     predicted: &Vector,
