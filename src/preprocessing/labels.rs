@@ -47,9 +47,9 @@ impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de> for L
     }
 }
 
-// Unlike LabelEncoder, both binarizers require at least one output.
+// A learned binarizer vocabulary always has at least one output.
 #[cfg(feature = "serde")]
-fn nonempty_labels<'de, D, T>(d: D) -> std::result::Result<LabelEncoder<T>, D::Error>
+pub(super) fn nonempty_labels<'de, D, T>(d: D) -> std::result::Result<LabelEncoder<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de> + PartialOrd,
@@ -83,10 +83,6 @@ impl<T: PartialOrd + Clone> LabelEncoder<T> {
         Ok(Self { classes })
     }
 
-    pub fn classes(&self) -> &[T] {
-        &self.classes
-    }
-
     pub(super) fn lookup(&self, value: &T) -> Result<Option<usize>> {
         lookup(&self.classes, value)
     }
@@ -102,6 +98,16 @@ impl<T: PartialOrd + Clone> LabelEncoder<T> {
             .iter()
             .map(|&i| self.classes.get(i).cloned().ok_or("invalid class code"))
             .collect()
+    }
+}
+
+impl<T> LabelEncoder<T> {
+    pub fn classes(&self) -> &[T] {
+        &self.classes
+    }
+
+    pub(super) fn into_classes(self) -> Vec<T> {
+        self.classes
     }
 }
 
@@ -262,66 +268,5 @@ fn sparse_argmax(scores: &CsrMatrix, i: usize) -> usize {
         gap
     } else {
         best
-    }
-}
-
-/// Each row is a set of labels. Duplicates count once and unknown labels
-/// are ignored, so the training vocabulary fixes the output width.
-#[derive(Clone)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(
-        transparent,
-        bound(deserialize = "T: serde::Deserialize<'de> + PartialOrd")
-    )
-)]
-pub struct MultiLabelBinarizer<T>(
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "nonempty_labels"))] LabelEncoder<T>,
-);
-
-impl<T: PartialOrd + Clone> MultiLabelBinarizer<T> {
-    pub fn fit(rows: &[impl AsRef<[T]>]) -> Result<Self> {
-        Ok(Self(LabelEncoder::learn(
-            rows.iter().flat_map(|r| r.as_ref()),
-        )?))
-    }
-    pub fn classes(&self) -> &[T] {
-        self.0.classes()
-    }
-    pub fn transform_sparse(&self, rows: &[impl AsRef<[T]>]) -> Result<CsrMatrix> {
-        let mut ids = Vec::new();
-        indicators(rows.len(), self.classes().len(), 1., |i, cols| {
-            ids.clear();
-            for v in rows[i].as_ref() {
-                ids.extend(self.0.lookup(v)?);
-            }
-            ids.sort_unstable();
-            ids.dedup();
-            cols.extend_from_slice(&ids);
-            Ok(())
-        })
-    }
-    pub fn transform(&self, rows: &[impl AsRef<[T]>]) -> Result<Matrix> {
-        Ok(self.transform_sparse(rows)?.to_dense())
-    }
-    pub fn inverse_transform<'a>(
-        &self,
-        values: impl Into<crate::csr::Features<'a>>,
-    ) -> Result<Vec<Vec<T>>> {
-        let x = values.into();
-        x.validate(|&v| v == 0. || v == 1.)?;
-        if x.shape().1 != self.classes().len() {
-            return Err("expected one column per class");
-        }
-        let mut rows = vec![Vec::new(); x.shape().0];
-        for (i, row) in rows.iter_mut().enumerate() {
-            x.visit(i, |j, v| {
-                if v == 1. {
-                    row.push(self.classes()[j].clone());
-                }
-            });
-        }
-        Ok(rows)
     }
 }

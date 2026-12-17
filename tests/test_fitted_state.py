@@ -206,7 +206,8 @@ def test_saved_label_indicators_keep_threshold_and_order(restore):
 def test_saved_multilabel_vocabulary_keeps_sparse_columns(restore):
     original = rust.MultiLabelBinarizer(sparse_output=True).fit([["c", "a"], [], ["b"]])
     resumed = restore(original)
-    result = resumed.transform([["b", "b", "z"], [], ["c", "a"]])
+    with pytest.warns(UserWarning, match="unknown class"):
+        result = resumed.transform([["b", "b", "z"], [], ["c", "a"]])
     assert result.format == "csr" and result.shape == (3, 3)
     assert_array_equal(result.indices, [1, 0, 2])
     assert resumed.inverse_transform(result) == [("b",), (), ("a", "c")]

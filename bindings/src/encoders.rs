@@ -10,12 +10,12 @@ use pyo3::{
 };
 use sklearn_rust::{
     Array2, Matrix,
-    preprocessing::{
-        DropCategory, LabelBinarizer, LabelEncoder, MultiLabelBinarizer, OneHotEncoder,
-        OrdinalEncoder,
-    },
+    preprocessing::{DropCategory, LabelBinarizer, LabelEncoder, OneHotEncoder, OrdinalEncoder},
 };
 use std::cmp::Ordering;
+
+mod multilabel;
+pub use multilabel::MultiLabelBin;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum CatVal {
@@ -173,20 +173,6 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
 
 fn extract_seq(items: &Bound<'_, PyList>) -> PyResult<Vec<CatVal>> {
     items.iter().map(|item| extract_cat(&item)).collect()
-}
-
-fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
-    // Finish a row before advancing the outer iterator: it may yield a
-    // generator, or reuse the same mutable container for the next row.
-    let mut rows = Vec::new();
-    for row in items.try_iter()? {
-        let values = row?.try_iter()?.map(|v| extract_cat(&v?));
-        rows.push(values.collect::<PyResult<Vec<_>>>()?);
-    }
-    if rows.is_empty() {
-        return Err(invalid("expected non-empty rows"));
-    }
-    Ok(rows)
 }
 
 fn extract_table(items: &Bound<'_, PyAny>) -> PyResult<Array2<CatVal>> {
@@ -363,76 +349,6 @@ impl LabelBin {
             })
             .map_err(invalid)?;
         cats_to_py(py, &vals)
-    }
-}
-
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct MultiLabelBin(MultiLabelBinarizer<CatVal>);
-
-impl MultiLabelBin {
-    fn encode<'py>(
-        &self,
-        py: Python<'py>,
-        rows: &[Vec<CatVal>],
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let indicators = py
-            .detach(|| self.0.transform_sparse(rows))
-            .map_err(invalid)?;
-        output(py, indicators, sparse)
-    }
-}
-
-#[pymethods]
-impl MultiLabelBin {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    /// `None` learns only the vocabulary. Otherwise reuse the same owned
-    /// labels for the indicator matrix without a second Python traversal.
-    #[staticmethod]
-    fn fit<'py>(
-        py: Python<'py>,
-        rows: &Bound<'_, PyAny>,
-        sparse: Option<bool>,
-    ) -> PyResult<(Self, Option<Bound<'py, PyAny>>)> {
-        let rows = extract_rows(rows)?;
-        let model = Self(
-            py.detach(|| MultiLabelBinarizer::fit(&rows))
-                .map_err(invalid)?,
-        );
-        let z = sparse.map(|s| model.encode(py, &rows, s)).transpose()?;
-        Ok((model, z))
-    }
-
-    fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        cats_to_py(py, self.0.classes())
-    }
-
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        rows: &Bound<'_, PyAny>,
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.encode(py, &extract_rows(rows)?, sparse)
-    }
-
-    fn inverse<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyList>> {
-        let rows = py
-            .detach(|| self.0.inverse_transform(x.view()))
-            .map_err(invalid)?;
-        let outer = PyList::empty(py);
-        for row in rows {
-            outer.append(cats_to_py(py, &row)?)?;
-        }
-        Ok(outer)
     }
 }
 

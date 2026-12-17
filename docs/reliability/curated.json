@@ -3670,6 +3670,41 @@
     },
     {
       "module": "preprocessing",
+      "name": "MultiLabelBinarizer",
+      "source": [
+        "src/preprocessing/multilabel.rs",
+        "bindings/src/encoders/multilabel.rs",
+        "python/sklearn_rust/preprocessing.py"
+      ],
+      "tests": [
+        "tests/encoding.rs",
+        "tests/test_multilabel.py",
+        "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/multilabel.rs"
+      ],
+      "theorems": [
+        {
+          "name": "multilabel_reencode",
+          "path": "proofs/Baselines.lean",
+          "scope": "For exact label membership, routing a row through an old vocabulary before encoding it in a new order preserves every possible row exactly when the old vocabulary contains every new label."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference preprocessing_reference",
+          "date": "2026-12-17",
+          "options": "Declare 131,073 permuted integer labels starting at 2^53 without reading training rows. After reload, compare every label, CSR offset, sorted column and stored indicator, including duplicate and empty inputs. Compare a separate 4,097-row inverse probe exactly.",
+          "report": "docs/reliability/runs/multilabel-d226b46.txt",
+          "samples": 32769,
+          "scope": "declared",
+          "status": "passed",
+          "test": "declared_multilabel_columns_survive_restart_and_independent_sparse_probes",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
       "name": "Normalizer",
       "source": ["src/preprocessing.rs", "bindings/src/transforms.rs", "python/sklearn_rust/preprocessing.py"],
       "tests": ["tests/row_transforms.rs", "tests/test_row_transforms.py", "benchmarks/tests/preprocessing_reference.rs"],

@@ -63,7 +63,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
   in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
-  class order. `OrdinalEncoder` remembers which columns saw a missing
+  [class order](#can-a-new-column-recover-a-missing-label).
+  `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
@@ -622,6 +623,54 @@ Run `cargo test --locked --features serde --test neighbor_state` to
 try duplicate rows and malformed records.
 `cargo xtask reference neighbor_restart_reference` compares restored 3- and 33-feature searches
 with scikit-learn's brute-force results.
+
+## Can a new column recover a missing label?
+
+Two weather stations share reports. The first saves only **wind** and
+**rain**. The second adds **snow**. Can the second station tell whether
+it snowed yesterday from the first station's saved indicators?
+
+| Original report | Saved `[wind, rain]` | Re-encoded `[rain, snow, wind]` | Direct from the report |
+|---|---|---|---|
+| rain, rain, wind | `[1, 1]` | `[1, 0, 1]` | `[1, 0, 1]` |
+| snow, wind | `[1, 0]` | `[0, 0, 1]` | `[0, 1, 1]` |
+| wind | `[1, 0]` | `[0, 0, 1]` | `[0, 0, 1]` |
+
+The last two saved rows are identical. The extra zero means **no
+record of snow**. To recover a one, you need the original observation.
+
+```rust
+use sklearn_rust::preprocessing::MultiLabelBinarizer;
+
+fn main() -> Result<(), &'static str> {
+    let old = MultiLabelBinarizer::from_classes(vec!["wind", "rain"])?;
+    let new = MultiLabelBinarizer::from_classes(vec!["rain", "snow", "wind"])?;
+    let report = [["snow", "wind"]];
+    let saved = old.transform_sparse(&report)?;
+    let recovered = old.inverse_transform(&saved)?;
+    assert_eq!(new.transform(&recovered)?.row(0).to_vec(), [0., 0., 1.]);
+    assert_eq!(new.transform(&report)?.row(0).to_vec(), [0., 1., 1.]);
+    Ok(())
+}
+```
+
+**Try it.** Declare `"snow"` in the first vocabulary too, even if it
+never snowed during training. Which assertion changes? Reordering or
+dropping columns is safe if you decode with the old names first. Adding
+an unknown name can lose information. The [Lean proof](../proofs/Baselines.lean)
+`multilabel_reencode` gives the exact condition for *every* report.
+
+In Python, `MultiLabelBinarizer(classes=["wind", "rain"], sparse_output=True)`
+leaves a generator untouched during `fit`. `transform` reads it once
+and warns once about ignored labels. A repeated label sets one bit.
+The Rust model saves class names in output order and rebuilds a sorted
+lookup index on reload. A sorted vocabulary still uses the v0.10 record.
+
+The [reference check](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.MultiLabelBinarizer)
+starts at ID `2⁵³`. Casting the next ID to a double would merge two
+columns. After a restart we check all 131,073 names, the sparse positions
+and values for 32,769 reports, then 4,097 independently generated inverse
+rows. Run `cargo xtask reference preprocessing_reference` to reproduce it.
 
 ## What does an empty indicator block mean?
 

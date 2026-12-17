@@ -50,9 +50,12 @@ const REFERENCES: &[(&str, &[&str])] = &[
         "preprocessing_reference",
         &[
             "src/preprocessing.rs",
+            "src/preprocessing/labels.rs",
+            "src/preprocessing/multilabel.rs",
             "src/preprocessing/scaling.rs",
             "src/preprocessing/scaling/",
             "benchmarks/examples/robust/input.rs",
+            "tests/encoding.rs",
             "tests/robust_scaling.rs",
             "tests/row_transforms.rs",
         ],
@@ -80,6 +83,7 @@ fn checks(path: &str) -> &'static [&'static str] {
         "CHANGELOG.md" | "README.md" | "CONTRIBUTING.md" => &["playbook"],
         _ if single_file(path, "python/sklearn_rust/", ".py", false)
             || single_file(path, "tests/test_", ".py", false)
+            || single_file(path, "bindings/src/encoders/", ".rs", false)
             || single_file(path, "bindings/src/svm/", ".rs", false)
             || single_file(path, "bindings/src/", ".rs", false) =>
         {

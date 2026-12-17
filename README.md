@@ -1169,7 +1169,9 @@ the first feature. [Periodic and sparse checks →](tests/splines.rs)
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
 one column for binary targets, while `MultiLabelBinarizer` treats each
-row as a set. For input features, use `OrdinalEncoder` for integer codes
+row as a set. [Choose the column order](docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
+with `from_classes` in Rust or `classes=` in Python, even before the
+first row arrives. For input features, use `OrdinalEncoder` for integer codes
 or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.

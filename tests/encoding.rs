@@ -71,7 +71,7 @@ fn wide_sparse_label_inverse_needs_only_the_stored_columns() -> Result<()> {
 }
 
 #[test]
-fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
+fn only_the_standalone_encoder_learns_an_empty_vocabulary() -> Result<()> {
     let enc = LabelEncoder::<usize>::fit(&[])?;
     assert!(enc.classes().is_empty());
     assert!(enc.inverse_transform(&enc.transform(&[])?)?.is_empty());
@@ -79,6 +79,85 @@ fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
     assert!(enc.inverse_transform(&array![0]).is_err());
     assert!(LabelBinarizer::<usize>::fit(&[]).is_err());
     assert!(MultiLabelBinarizer::<usize>::fit(&[vec![]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn declared_columns_follow_every_permutation_not_sorted_rank() -> Result<()> {
+    let rows: Vec<_> = (0..125).map(|i| [i % 5, i / 5 % 5, i / 25]).collect();
+    let mut orders = std::collections::BTreeSet::new();
+    for mut code in 0..24 {
+        let mut classes = vec![0, 1, 2, 3];
+        for end in (1..4).rev() {
+            classes.swap(end, code % (end + 1));
+            code /= end + 1;
+        }
+        let model = MultiLabelBinarizer::from_classes(classes.clone())?;
+        let encoded = model.transform_sparse(&rows)?;
+        let decoded = model.inverse_transform(&encoded)?;
+        let dense = encoded.to_dense();
+        for (i, row) in rows.iter().enumerate() {
+            let expected: Vec<_> = classes
+                .iter()
+                .copied()
+                .filter(|c| row.contains(c))
+                .collect();
+            assert_eq!(decoded[i], expected);
+            for (j, c) in classes.iter().enumerate() {
+                assert_eq!(dense[[i, j]], f64::from(row.contains(c)));
+            }
+        }
+        orders.insert(classes);
+    }
+    assert_eq!(orders.len(), 24);
+    Ok(())
+}
+
+#[test]
+fn declared_vocabulary_reuses_one_row_and_reports_only_misses() -> Result<()> {
+    let high = (1_u64 << 53) + 1;
+    let fixed = MultiLabelBinarizer::from_classes(vec![high, u64::MAX, high - 1])?;
+    let mut columns = vec![99];
+    let mut unknown = vec![];
+    for (row, expected) in [
+        (&[high - 1, 3, high, high][..], &[0, 2][..]),
+        (&[], &[]),
+        (&[9, u64::MAX], &[1]),
+    ] {
+        fixed.active_columns(row, &mut columns, |&v| unknown.push(v))?;
+        assert_eq!(columns, expected);
+    }
+    assert_eq!(unknown, [3, 9]);
+    assert!(MultiLabelBinarizer::from_classes(vec![7, 3, 7]).is_err());
+    assert!(MultiLabelBinarizer::from_classes(vec![-0., 0.]).is_err());
+    assert!(MultiLabelBinarizer::from_classes(vec![f64::NAN]).is_err());
+    let empty = MultiLabelBinarizer::<i32>::from_classes(vec![])?;
+    let z = empty.transform(&[[1], [2]])?;
+    assert_eq!(z.dim(), (2, 0));
+    assert_eq!(empty.inverse_transform(&z)?, [Vec::<i32>::new(), vec![]]);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn declared_checkpoints_rebuild_the_lookup_and_keep_sorted_records_strict() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+    type Labels = MultiLabelBinarizer<i32>;
+    let learned = Labels::fit(&[[1, 7, 3]])?;
+    assert_eq!(to_value(learned).unwrap(), json!([1, 3, 7]));
+    let fixed = Labels::from_classes(vec![7, 1, 3])?;
+    let state = to_value(&fixed).unwrap();
+    assert_eq!(state, json!({"classes": [7, 1, 3]}));
+    let restored = from_value::<Labels>(state).unwrap();
+    assert_eq!(restored.transform(&[[3, 7]])?, array![[1., 0., 1.]]);
+    for bad in [
+        json!([7, 1, 3]),
+        json!([[7, 1, 3]]),
+        json!({"classes": [7, 1, 7]}),
+        json!({"classes": [7, 1, 3], "by_label": [0, 1, 2]}),
+    ] {
+        assert!(from_value::<Labels>(bad).is_err());
+    }
     Ok(())
 }
 
