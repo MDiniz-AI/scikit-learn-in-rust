@@ -102,10 +102,12 @@ Making the same addition available for inlining [won 130 of 132 CSR fit pairs](d
 at three storage densities. Check the slower macOS dense control and the
 separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
 
-Run `python3 benchmarks/studies/check_dbscan.py` to reconstruct
+Run `cargo xtask dbscan-summary` to reconstruct
 [three encodings of one signed radius graph](docs/research/dbscan.md).
-Check all 576 core rows and the paired costs. A single value at the
-radius can prevent the sparse filter from discarding any extra pairs.
+Check all 576 core rows before comparing the paired costs. The original
+filter won 10/10 one-hot CSR fits but only 4/10 on the boundary layout.
+What changed when one stored zero per row became a one?
+Pass matching report paths to replay further runs offline.
 
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four

@@ -4,7 +4,11 @@ use super::{median, median_in_place};
 use anyhow::{Result, ensure};
 
 // Check the explicit launch log, not the order of keys in a JSON object.
-pub(super) fn check_orders(orders: &[[String; 3]], names: [&str; 3], balanced: bool) -> Result<()> {
+pub(super) fn check_orders<const N: usize>(
+    orders: &[[String; N]],
+    names: [&str; N],
+    balanced: bool,
+) -> Result<()> {
     for order in orders {
         ensure!(
             names.iter().all(|name| order.iter().any(|s| s == name)),
