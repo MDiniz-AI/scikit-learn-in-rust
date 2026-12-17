@@ -113,7 +113,7 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2'
 uv run --no-project pytest -q tests
 uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
@@ -141,6 +141,24 @@ the line if it becomes empty. The protocol test compares the sorted lines
 with both rebuilt packages against the pinned reference. A matching name
 doesn't establish which values work: add a comparison showing the effect
 on fitted output.
+
+### Replay the encoder suite
+
+With the wheel and test dependencies installed above, run the same
+scikit-learn 1.10.0 tests in two fresh processes:
+
+```sh
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite -- --upstream
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite
+```
+
+Check the printed import paths and compare the two SHA-256 values
+(test source and ordered case names) across runs. The [Rust runner](benchmarks/examples/encoder_suite.rs)
+selects the two encoder classes before pytest parameterization and
+restores the original imports before running the cases. It requires
+267 passes, including the pandas examples. Pandas is optional for wheel
+users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
+boundaries the upstream suite misses, including checkpoint reloads.
 
 ### How CI chooses checks
 

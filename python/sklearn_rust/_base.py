@@ -218,7 +218,7 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
         supplied = [f"x{i}" for i in range(width)]
     names = np.asarray(supplied, dtype=object)
     if names.shape != (width,):
-        raise ValueError("Expected one name per input feature")
+        raise ValueError(f"input_features should have length {width}, got shape {names.shape}")
     return names
 
 
@@ -338,7 +338,10 @@ def _fresh_estimator(estimator: Any) -> Any:
     if hasattr(estimator, "__sklearn_clone__"):
         return estimator.__sklearn_clone__()
     if isinstance(estimator, _Estimator):
-        return type(estimator)(**_fresh_estimator(estimator.get_params(deep=False)))
+        fresh = type(estimator)(**_fresh_estimator(estimator.get_params(deep=False)))
+        if hasattr(estimator, "_sklearn_output_config"):
+            fresh._sklearn_output_config = copy.deepcopy(estimator._sklearn_output_config)
+        return fresh
     return copy.deepcopy(estimator)
 
 
@@ -373,6 +376,7 @@ def _wrapped_is_fitted(estimator: Any) -> bool:
 
 
 class _Estimator:
+    _sklearn_output_config: dict[str, str]
     _estimator_type: str | None = None
     _requires_y: bool | None = None
     _requires_fit: bool = True
