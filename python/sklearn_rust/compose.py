@@ -1,5 +1,7 @@
 """Meta-estimators for column-wise transformations and target transformations."""
 import numbers
+from typing import Any, TypeVar
+
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
@@ -7,7 +9,11 @@ from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator
                     _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
                     _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
-from ._column_inverse import _ColumnInverse
+from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as PartialColumns,
+                              _ColumnInverse)
+
+
+_ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
 
 
 def _stack_columns(blocks, rows, sparse, passthrough):
@@ -92,7 +98,8 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         if remaining:
             yield "remainder", remainder, remaining
 
-    def fit(self, X, y=None):
+    # Column branches do not accept arbitrary fit keywords from the generic estimator.
+    def fit(self: _ColumnT, X: Any, y: Any = None) -> _ColumnT:  # type: ignore[override]
         self.fit_transform(X, y)
         return self
 

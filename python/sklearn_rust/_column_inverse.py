@@ -1,7 +1,8 @@
 """Describe fitted column order and invert branches with known loss semantics."""
-from typing import NamedTuple
+from typing import Any, Literal, NamedTuple, overload
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._base import _not_fitted
 from .preprocessing import OneHotEncoder
@@ -15,8 +16,8 @@ class ColumnLineage(NamedTuple):
 
 
 class PartialColumns(NamedTuple):
-    values: np.ndarray
-    missing: np.ndarray
+    values: NDArray[np.object_]
+    missing: NDArray[np.bool_]
     reasons: dict[int, str]
 
 
@@ -64,6 +65,10 @@ def _undefined_scales(step):
 
 
 class _ColumnInverse:
+    lineage_: tuple[ColumnLineage, ...]
+    transformers_: list[tuple[str, Any, list[int]]]
+    n_features_in_: int
+
     @staticmethod
     def _column_lineage(fitted, blocks):
         # Use actual training output widths. Recalling transform on this data
@@ -78,7 +83,16 @@ class _ColumnInverse:
             start = end
         return tuple(layout)
 
-    def inverse_transform(self, X, *, partial=False):
+    @overload
+    def inverse_transform(self, X: Any, *, partial: Literal[False] = False) -> NDArray[np.object_]: ...
+
+    @overload
+    def inverse_transform(self, X: Any, *, partial: Literal[True]) -> PartialColumns: ...
+
+    @overload
+    def inverse_transform(self, X: Any, *, partial: bool) -> NDArray[np.object_] | PartialColumns: ...
+
+    def inverse_transform(self, X: Any, *, partial: bool = False) -> NDArray[np.object_] | PartialColumns:
         """Restore original input order, raising on information loss by default.
 
         ``partial=True`` returns ``PartialColumns(values, missing, reasons)``.
@@ -90,8 +104,7 @@ class _ColumnInverse:
             if hasattr(self, "transformers_"):
                 raise ValueError("Refit ColumnTransformer to record fitted output slices")
             raise _not_fitted()
-        sparse = hasattr(X, "tocsr")
-        values = X.tocsr() if sparse else np.asarray(X)
+        values = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
         width = self.lineage_[-1].output.stop if self.lineage_ else 0
         if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
@@ -114,7 +127,7 @@ class _ColumnInverse:
                     reasons.setdefault(col, f"{branch.name!r} has no verified inverse")
                 continue
             block = values[:, branch.output]
-            if sparse and (kind != "onehot" or not block.shape[1]):
+            if hasattr(block, "toarray") and (kind != "onehot" or not block.shape[1]):
                 # Native CSR needs positive width. A zero-width branch
                 # still encodes a baseline, but needs no indicator storage.
                 block = block.toarray()
