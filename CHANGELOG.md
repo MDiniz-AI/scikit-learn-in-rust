@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and predict on dense or compressed rows. Refit to use compensated class
   means in both layouts. Near a boundary, labels can differ from the CSR
   reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
+- Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
+  The row-major fit still cost 16–39 µs more by paired median on macOS,
+  but none of the four comparisons established a slowdown beyond the controls.
 
 ## 0.8.0 — 2026-12-17
 

@@ -1,10 +1,68 @@
 //! The six-layout study has two fixed launch logs. Compare all the way
 //! back to those logs: even a consistent change in both builds is a
 //! different experiment. Rebuilds may change the executables and host.
-use super::{check_rate, digest, ratios, side};
+use super::{Study, check, check_rate, digest, ratios, side};
+use crate::profile_summary::measurement;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use std::{collections::BTreeMap, fs};
+use std::{collections::BTreeMap, fmt::Write, fs};
+
+// Hash each concatenated A/B, A/A, B/B triplet. The two allocations
+// produced the same worker digests but different raw observations.
+const ARCHIVES: [(u8, u64, &str); 4] = [
+    (
+        1,
+        460,
+        "e6734136abb1224f6626d0c61cdbc2d5e5bf2055f36aa37ff0a55ef193b6eca7",
+    ),
+    (
+        1,
+        457,
+        "42145df6affd2301b005ee4d80687553fb36725d1223b56579decfaf83a61302",
+    ),
+    (
+        2,
+        460,
+        "c09f9e589ef7b4834288635ccd91294dccbcde768d47c1905508102f8b498155",
+    ),
+    (
+        2,
+        457,
+        "2dec77236c197e3a775cf06e3b1c5642f4f466f8e9fd0c255d06d05d0c86d085",
+    ),
+];
+
+fn triplet(runner: u8, seed: u64) -> Result<[Vec<u8>; 3]> {
+    let root = crate::root()?.join("docs/profiles");
+    let read =
+        |slot: &str| fs::read(root.join(format!("impute-control-{runner}-{slot}-{seed}.json")));
+    Ok([read("ab")?, read("aa")?, read("bb")?])
+}
+
+pub(super) fn archive() -> Result<()> {
+    let mut out = String::new();
+    let mut losses = 0;
+    for (runner, seed, hash) in ARCHIVES {
+        let files = triplet(runner, seed)?;
+        ensure!(
+            digest(&files.concat()) == hash,
+            "changed runner {runner}, seed {seed} archive"
+        );
+        let checked = check::read(Study::Impute, &files)?;
+        losses += usize::from(checked.row_loss.context("missing row-major fit")?);
+        writeln!(out, "## macOS runner {runner}\n\n{}", checked.text)?;
+    }
+    let n = ARCHIVES.len();
+    let verdict = if losses == n {
+        "reproduced"
+    } else {
+        "not reproduced"
+    };
+    println!(
+        "{out}Row-major fit slowdown: **{verdict}** ({losses}/{n} comparisons cleared both controls; all {n} required)."
+    );
+    Ok(())
+}
 
 fn original(seed: u64) -> Result<Value> {
     let hash = match seed {
@@ -79,6 +137,13 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
                 i + 1
             );
             check_rate(phase, 32768)?;
+            // The decision compares unrounded endpoints. Do not let a
+            // rounded copy of a median decide which side of one it is on.
+            let [time, start, _, _] = measurement(phase)?;
+            ensure!(
+                start > 0. && phase["median_ms"].as_f64() == Some(time),
+                "expected a measured RSS baseline and exact {name} median"
+            );
         }
     }
     ensure!(
@@ -93,18 +158,16 @@ pub(super) fn schedule(report: &Value) -> Result<()> {
 
 // Assess one runner and seed at a time. A loss must clear the full
 // control spread, even when all three rounded endpoints look identical.
-pub(super) fn assessment(times: &[Vec<f64>; 3]) -> String {
+pub(super) fn assessment(times: &[Vec<f64>; 3]) -> (bool, String) {
     let [ab, aa, bb] = times.each_ref().map(|pairs| ratios::interval(pairs));
-    let result = if ab.1 < 1. && ab.1 < aa.0 && ab.1 < bb.0 {
-        "yes"
-    } else {
-        "no"
-    };
-    format!(
+    let loss = ab.1 < 1. && ab.1 < aa.0 && ab.1 < bb.0;
+    let result = if loss { "yes" } else { "no" };
+    let explanation = format!(
         "\nRow-major fit: A/B upper {:.6}, A/A and B/B lower {:.6} and {:.6}. \
          Below 1 and both controls on this schedule: **{result}**.\n",
         ab.1, aa.0, bb.0
-    )
+    );
+    (loss, explanation)
 }
 
 #[cfg(test)]
@@ -133,10 +196,47 @@ mod tests {
 
     #[test]
     fn a_loss_must_clear_both_controls_without_rounding() {
-        let check = |ab, aa, bb| assessment(&[vec![ab; 10], vec![aa; 10], vec![bb; 10]]);
-        assert!(check(0.99999999, 1., 1.).contains("**yes**"));
-        assert!(check(1., 1.01, 1.01).contains("**no**"));
-        assert!(check(0.99, 0.99, 1.).contains("**no**"));
-        assert!(check(0.99, 1., 0.98).contains("**no**"));
+        let check = |ab, aa, bb| assessment(&[vec![ab; 10], vec![aa; 10], vec![bb; 10]]).0;
+        assert!(check(0.99999999, 1., 1.));
+        assert!(!check(1., 1.01, 1.01));
+        assert!(!check(0.99, 0.99, 1.));
+        assert!(!check(0.99, 1., 0.98));
+    }
+
+    #[test]
+    fn matching_binaries_and_schedules_can_still_be_different_allocations() -> Result<()> {
+        let mut files = triplet(1, 460)?;
+        let checked = check::read(Study::Impute, &files)?;
+        assert_eq!(checked.row_loss, Some(false));
+        assert!(
+            checked
+                .text
+                .contains("Rows | fit | 5/10 | 0.9954 | 1.0562 | 1.0678")
+        );
+        let [_, other_aa, _] = triplet(2, 460)?;
+        files[1] = other_aa;
+        let err = check::read(Study::Impute, &files).unwrap_err();
+        assert!(err.to_string().contains("exact A/B report"));
+        Ok(())
+    }
+
+    #[test]
+    fn controls_reject_rounded_medians_and_damaged_evidence() -> Result<()> {
+        let [_, _, bb] = triplet(2, 457)?;
+        let report: Value = serde_json::from_slice(&bb)?;
+        let path = "/runs/0/result/fit/median_ms";
+        let median = report.pointer(path).unwrap().as_f64().unwrap();
+        for (path, change) in [
+            (path, json!(median.next_up())),
+            ("/runs/1/result/transform/extra_mib", json!(100.)),
+            ("/runs/2/result/statistics_sha256", json!("0".repeat(64))),
+            ("/runs/3/result/fit/trials_ms/0", json!(-1.)),
+            ("/runs/4/result/transform/rows_per_second", json!(1.)),
+        ] {
+            let mut bad = report.clone();
+            *bad.pointer_mut(path).unwrap() = change;
+            assert!(schedule(&bad).is_err(), "{path}");
+        }
+        Ok(())
     }
 }

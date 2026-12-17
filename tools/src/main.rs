@@ -50,7 +50,8 @@ Usage: cargo xtask <command>
   weight-repeat PAIRS WORKER OUT    Repeat a matched weight schedule with one frozen executable
   weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
   impute-repeat PAIRS WORKER OUT    Repeat six imputation layouts with one frozen executable
-  impute-repeat --check PAIRS AA BB Compare fit and transform against both controls
+  impute-repeat --check             Check both archived runners, both schedules and the decision
+  impute-repeat --check PAIRS AA BB Compare a fresh schedule against both controls
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up

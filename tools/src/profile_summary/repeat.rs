@@ -38,14 +38,15 @@ impl Study {
 
     pub fn run(self, args: &[&str]) -> Result<()> {
         match args {
+            ["--check"] if self == Self::Impute => impute::archive(),
             ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
             [input, worker, output] if *input != "--check" => replay(self, input, worker, output),
             _ => {
-                let name = match self {
-                    Self::Weights => "weight-repeat",
-                    Self::Impute => "impute-repeat",
+                let (name, check) = match self {
+                    Self::Weights => ("weight-repeat", "PAIRS AA BB"),
+                    Self::Impute => ("impute-repeat", "[PAIRS AA BB]"),
                 };
-                anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check PAIRS AA BB")
+                anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")
             }
         }
     }

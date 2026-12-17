@@ -7,17 +7,24 @@ use serde_json::Value;
 use std::{collections::BTreeMap, fmt::Write, fs};
 
 pub(super) fn show(study: Study, pairs: &str, aa: &str, bb: &str) -> Result<()> {
-    let bytes = fs::read(pairs)?;
-    let source = serde_json::from_slice(&bytes)?;
-    let controls = [
-        serde_json::from_slice(&fs::read(aa)?)?,
-        serde_json::from_slice(&fs::read(bb)?)?,
-    ];
-    print!("{}", compare(study, &source, &digest(&bytes), &controls)?);
+    let files = [fs::read(pairs)?, fs::read(aa)?, fs::read(bb)?];
+    print!("{}", read(study, &files)?.text);
     Ok(())
 }
 
-fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> Result<String> {
+#[derive(Debug)]
+pub(super) struct Comparison {
+    pub text: String,
+    pub row_loss: Option<bool>,
+}
+
+pub(super) fn read(study: Study, [ab, aa, bb]: &[Vec<u8>; 3]) -> Result<Comparison> {
+    let source = serde_json::from_slice(ab)?;
+    let controls = [serde_json::from_slice(aa)?, serde_json::from_slice(bb)?];
+    compare(study, &source, &digest(ab), &controls)
+}
+
+fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> Result<Comparison> {
     let workers = worker_hashes(source)?;
     study.schedule(source)?;
     let rows = source["runs"].as_array().context("missing runs")?;
@@ -84,10 +91,10 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         source["order_seed"],
         rows.len()
     );
-    let mut control = String::new();
+    let mut assessment = None;
     for ((case, setting), times) in cases {
         if (case, setting) == ("Rows", "fit") {
-            control = impute::assessment(&times);
+            assessment = Some(impute::assessment(&times));
         }
         let wins = times[0].iter().filter(|&&r| r > 1.).count();
         let rounds = times[0].len();
@@ -97,8 +104,14 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
             "| {case} | {setting} | {wins}/{rounds} | {ab:.4} | {aa:.4} | {bb:.4} |"
         )?;
     }
-    out.push_str(&control);
-    Ok(out)
+    let row_loss = assessment.map(|(loss, explanation)| {
+        out.push_str(&explanation);
+        loss
+    });
+    Ok(Comparison {
+        text: out,
+        row_loss,
+    })
 }
 
 #[test]
@@ -118,6 +131,7 @@ fn a_valid_control_from_another_allocation_or_case_order_is_not_a_match() -> Res
     ];
     assert!(
         compare(Study::Weights, &source, &hash, &controls)?
+            .text
             .contains("Update | Mixed | 5/10 | 1.0003")
     );
     let rows = controls[0]["runs"].as_array_mut().unwrap();
