@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt::Write, fs};
 
 mod fixture;
+mod grid;
 #[cfg(test)]
 mod tests;
 
@@ -85,11 +86,12 @@ struct Comparisons {
 impl Case {
     fn verify(&self, expected: &fixture::Fixture, order: &[String; 5]) -> Result<()> {
         ensure!(
-            self.source == expected.source && self.nnz == expected.nnz,
+            self.source == expected.batch.source
+                && self.nnz == [expected.train_nnz, expected.batch.nnz],
             "different documents or labels"
         );
         ensure!(
-            self.decisions == expected.decisions,
+            self.decisions == expected.batch.decisions,
             "wrong classes or predictions"
         );
         ensure!(
@@ -133,28 +135,28 @@ fn first_cheaper(fit: [u64; 2], predict: [u64; 2]) -> Option<u64> {
     }
 }
 
-fn projections(fit: &Table, predict: &Table) -> Result<String> {
+fn switches(fit: &Table, predict: &Table, rust: usize, reference: usize) -> String {
+    let [rf, sf] = [rust, reference].map(|i| fit.wall_ns(i));
+    let [rp, sp] = [rust, reference].map(|i| predict.wall_ns(i));
+    (0..10)
+        .map(|i| {
+            first_cheaper([rf[i], sf[i]], [rp[i], sp[i]])
+                .map_or_else(|| "never".to_owned(), |n| n.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn projections(fit: &Table, predict: &Table) -> String {
     let (dense, csr) = (fit.growth(1), fit.growth(2));
     let mut saved: [f64; 10] = std::array::from_fn(|i| dense[i] - csr[i]);
     let (lo, hi) = ratios::interval(&saved);
     let wins = saved.iter().filter(|&&d| d > 0.).count();
-    let mut cells = format!(
-        "{:.3} [{lo:.3}, {hi:.3}] | {wins}/10 |",
-        median_in_place(&mut saved)
-    );
-    let [rf, sf] = [2, 4].map(|i| fit.wall_ns(i));
-    let [rp, sp] = [2, 4].map(|i| predict.wall_ns(i));
-    for i in 0..10 {
-        let switch = first_cheaper([rf[i], sf[i]], [rp[i], sp[i]]);
-        if i != 0 {
-            cells.push(',');
-        }
-        match switch {
-            Some(n) => write!(cells, " {n}")?,
-            None => cells.push_str(" never"),
-        }
-    }
-    Ok(cells)
+    format!(
+        "{:.3} [{lo:.3}, {hi:.3}] | {wins}/10 | {}",
+        median_in_place(&mut saved),
+        switches(fit, predict, 2, 4)
+    )
 }
 
 impl Report {
@@ -237,7 +239,7 @@ impl Report {
                         .with_context(|| format!("checking {name}"))?;
                 }
             }
-            writeln!(switches, "| {width} | {} |", projections(&fit, &predict)?)?;
+            writeln!(switches, "| {width} | {} |", projections(&fit, &predict))?;
         }
         Ok(format!(
             "{} · {} · {} · 1 thread\n\n\
@@ -282,6 +284,9 @@ fn parse_archive(bytes: &[u8]) -> Result<Report> {
 
 pub fn show(paths: &[&str]) -> Result<()> {
     let archive = parse_archive(&fs::read(ARCHIVE)?)?;
+    if let ["--grid", paths @ ..] = paths {
+        return grid::show(&archive, paths);
+    }
     if paths.is_empty() {
         print!("{}", archive.summary(&archive)?);
     }

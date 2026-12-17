@@ -1,15 +1,26 @@
 //! Five-engine binding studies use five rotations, their reverses and a separate RSS pass.
 //! Keep the actual process order when comparing a new run with its archive.
-use super::{ratios, sha256};
-use anyhow::{Result, ensure};
+use super::{fingerprint::hex, ratios, sha256};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer, de};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, path::Path};
 
 mod timing;
 pub(super) use timing::{Comparison, Table, Worker};
 
 pub(super) type Orders = [[String; 5]; 10];
+
+pub(super) fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>> {
+    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    ensure!(
+        hex(Sha256::new().chain_update(&bytes)) == digest,
+        "changed archive: {}",
+        path.display()
+    );
+    Ok(bytes)
+}
 
 // The runner writes object members in execution order. Reading via
 // serde_json::Value would sort the keys and silently fold duplicates.
@@ -37,7 +48,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Recorded<T> {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Pool {
     internal_api: String,
     num_threads: usize,

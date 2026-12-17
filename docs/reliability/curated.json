@@ -3236,9 +3236,14 @@
     {
       "module": "neighbors",
       "name": "NearestCentroid",
-      "source": ["src/neighbors.rs", "bindings/src/neighbors.rs", "python/sklearn_rust/neighbors.py"],
+      "source": ["src/neighbors.rs", "src/neighbors/centroid.rs", "bindings/src/neighbors.rs", "python/sklearn_rust/neighbors.py"],
       "tests": ["tests/neighbors.rs", "tests/neighbor_state.rs", "tests/test_sparse_centroid.py"],
       "theorems": [
+        {
+          "name": "centroid_replacements",
+          "path": "proofs/Neighbors.lean",
+          "scope": "With an integer square budget of 2⁵³, replacing each stored column's old square by its new square never underflows or exceeds the budget and gives the direct sum. Conversion and rounded square roots are tested separately."
+        },
         {
           "name": "centroid_step",
           "path": "proofs/Streaming.lean",

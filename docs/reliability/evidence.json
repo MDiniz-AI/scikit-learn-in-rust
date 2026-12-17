@@ -14977,6 +14977,7 @@
       "imported": true,
       "source": [
         "src/neighbors.rs",
+        "src/neighbors/centroid.rs",
         "bindings/src/neighbors.rs",
         "python/sklearn_rust/neighbors.py"
       ],
@@ -14986,6 +14987,11 @@
         "tests/test_sparse_centroid.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "centroid_replacements",
+          "scope": "With an integer square budget of 2⁵³, replacing each stored column's old square by its new square never underflows or exceeds the budget and gives the direct sum. Conversion and rounded square roots are tested separately."
+        },
         {
           "path": "proofs/Streaming.lean",
           "name": "centroid_step",
