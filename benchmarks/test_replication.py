@@ -2,6 +2,8 @@
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from hashlib import sha256
+from io import BytesIO
 import json
 import math
 import pickle
@@ -46,7 +48,12 @@ class ReplicationTests(unittest.TestCase):
         saved = json.loads((path / filename).read_bytes())
         args = SimpleNamespace(captures=[path], calendar=path / "calendar.json",
                                check_sgd=True, evaluation=False)
-        replayed = evaluate(args, None)
+        log = BytesIO()
+        replayed = evaluate(args, log)
+        count = sum(s["sgd_reference"]["answered"] for f in saved["feeds"].values()
+                    for s in f["horizons"].values())
+        self.assertEqual(log.getvalue().count(b"\n"), count)
+        self.assertEqual(replayed["pair_log"], dict(answered=count, sha256=sha256(log.getvalue()).hexdigest()))
         for key in ("mode", "protocol_sha256", "transition_rule", "captures", "calendar", "reference_version"):
             self.assertEqual(replayed[key], saved[key])
         self.assertEqual(replayed["mode"], "pilot")
