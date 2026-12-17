@@ -222,6 +222,40 @@ subclass through `restrict` and uses a custom `dict_type` for each
 decoded row. Because `set_params` can change `sparse` after fitting,
 check for a NumPy array before calling sparse-only methods.
 
+### Can a counter go up without the matrix changing?
+
+Two readings differ by one. At `2**53`, the next larger `float64`
+is two units away. The reading in between rounds down to the even
+significand. Converting the result back to an integer cannot recover
+the tick. Choose the integer type **before** encoding:
+
+```python
+import numpy as np
+from sklearn_rust import DictVectorizer
+
+rows = [{"meter": 2**53}, {"meter": 2**53 + 1}]
+meter = DictVectorizer().fit(rows)
+assert meter.transform(rows).data.tolist() == [2**53, 2**53]
+meter.set_params(dtype=np.uint64)
+x = meter.transform(rows)
+assert x.data.tolist() == [2**53, 2**53 + 1]
+assert int(meter.inverse_transform(x)[1]["meter"]) == 2**53 + 1
+```
+
+Why can you reuse the fit? A numeric dictionary learns **names**.
+It never needs to round training readings. A query skips unknown keys
+before converting their numbers. Pass actual integers: if the source
+already rounded a reading, changing the dtype cannot undo it.
+
+There is a different limit when two contributions share a key.
+`{"tag=x": 255, "tag": "x"}` adds one to 255. With `np.uint8`
+the stored sum is **0**; with `np.uint16` it is **256**. Python
+converts each contribution first. An individual Python integer of
+256 is out of range for `np.uint8` and raises `OverflowError` on
+NumPy 2. A rejected `fit_transform` keeps the last good dictionary.
+Compare the [dense and CSR tests](../tests/test_dict_vectorizer.py)
+with the [unsigned sum proof](../proofs/Baselines.lean).
+
 ### What does a repeated word weigh?
 
 Train on `["goal goal rose", "goal"]`. Both documents contain `goal`,

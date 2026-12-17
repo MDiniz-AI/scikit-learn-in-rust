@@ -133,19 +133,31 @@ class _DictionaryCSR(_SparseRows, Protocol):
 _Encoded = NDArray[np.generic] | _DictionaryCSR
 
 
-def _expanded_record(row, separator, *, fit_only=False, legacy=False):
+def _expanded_record(row, separator, *, fit_only=False, legacy=False, integer=None, known=None):
     """Map categorical values to numeric indicators; repeated tags count."""
     result = {}
+
+    def add(name, value):
+        if fit_only:
+            result[name] = 0.
+        elif known is None or name in known:
+            if integer is None:
+                number = np.nan if value is None else float(value)
+                result[name] = result[name] + number if name in result else number
+            else:
+                # Apply NumPy's scalar conversion to *each* contribution.
+                # A numeric key can collide with an expanded tag. Sum in
+                # the requested dtype, then hand Rust an exact Python int.
+                number = integer(value)
+                if name in result:
+                    number = np.add(result[name], number, dtype=integer)
+                result[name] = int(number)
+
     for key, value in row.items():
         if isinstance(value, (Number, np.bool_)) or value is None:
             name = str(key) if legacy else key
-            if name is None:
-                continue
-            if fit_only:
-                result[name] = 0.
-                continue
-            number = np.nan if value is None else float(value)
-            result[name] = result[name] + number if name in result else number
+            if name is not None:
+                add(name, value)
             continue
         if isinstance(value, Mapping) and fit_only:
             raise TypeError(f"Unsupported value type {type(value)} for {key}: {value}.\n"
@@ -157,8 +169,7 @@ def _expanded_record(row, separator, *, fit_only=False, legacy=False):
             if not isinstance(item, str):
                 raise TypeError(f"Unsupported type {type(item)} in iterable value. "
                                 "Only iterables of string are supported.")
-            name = f"{key}{separator}{item}"
-            result[name] = result.get(name, 0.) + 1.
+            add(f"{key}{separator}{item}", 1)
     return result
 
 
@@ -193,7 +204,15 @@ class DictVectorizer(_Estimator):
 
     def _encode(self, X, method, *args, fitting=False):
         rows = [X] if isinstance(X, Mapping) else X
-        if type(rows) in (list, tuple) and (self.sort if fitting else self._tokens is None):
+        fit_only = fitting and not args
+        dtype = None if fit_only else np.dtype(self.dtype)
+        integer = dtype.type if dtype is not None and dtype.kind in "iu" else None
+        if integer is not None:
+            args = (*args, dtype.kind)
+        # Rust accepts full-width Python integers directly. Narrow types
+        # need NumPy's scalar bounds checks before any repeated tags add.
+        direct = integer is None or dtype.itemsize == 8
+        if direct and type(rows) in (list, tuple) and (self.sort if fitting else self._tokens is None):
             try:
                 # Ordinary string-key numeric dictionaries go straight to Rust.
                 return method(rows, *args), None, None
@@ -201,15 +220,16 @@ class DictVectorizer(_Estimator):
                 pass
         # Finish each mapping and its nested iterables before advancing a
         # generator that may reuse the same record or tag list.
-        fit_only = fitting and not args
         expanded = (_expanded_record(row, self.separator, fit_only=fit_only,
-                                     legacy=not fitting and self._legacy_keys) for row in rows)
+                                     legacy=not fitting and self._legacy_keys, integer=integer,
+                                     known=None if fitting else self.vocabulary_) for row in rows)
         if not fitting:
             if self._tokens is not None:
                 encoded = self._intern(expanded, self._tokens)
             else:
                 # An unknown integer 1 must not hit a training key "1".
-                encoded = [{k: v for k, v in row.items() if isinstance(k, str)} for row in expanded]
+                encoded = [{str.__str__(k): v for k, v in row.items() if isinstance(k, str)}
+                           for row in expanded]
             return method(encoded, *args), None, None
 
         # A fit without output only needs the distinct keys. With output,
@@ -219,16 +239,17 @@ class DictVectorizer(_Estimator):
         if self.sort:
             names.sort()
         tokens = None
-        if not all(isinstance(k, str) for k in names):
+        if not all(type(k) is str for k in names):
             # Only Python knows key equality. Intern all keys, including
             # strings resembling IDs. Pad IDs to keep lexical order numeric.
             digits = len(str(len(names) - 1))
             tokens = {key: str(i).zfill(digits) for i, key in enumerate(names)}
+        model = _native.DictVec.from_names(names if tokens is None else list(tokens.values()))
         if fit_only:
-            records = [dict.fromkeys(names if tokens is None else tokens.values(), 0.)]
-        elif tokens is not None:
+            return model, names, tokens
+        if tokens is not None:
             records = self._intern(records, tokens)
-        return method(records, *args), names, tokens
+        return (model, model.transform(records, *args)), names, tokens
 
     @staticmethod
     def _intern(records, tokens):

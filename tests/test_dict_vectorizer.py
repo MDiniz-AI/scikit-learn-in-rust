@@ -15,6 +15,90 @@ def dense(x):
     return x.toarray() if sp.issparse(x) else x
 
 
+def same_readings(actual, expected):
+    assert actual.dtype == expected.dtype and actual.shape == expected.shape
+    if sp.issparse(expected):
+        assert actual.has_canonical_format
+        assert_array_equal(actual.indptr, expected.indptr)
+        assert_array_equal(actual.indices, expected.indices)
+        assert_array_equal(actual.data, expected.data)
+    else:
+        assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+@pytest.mark.parametrize("sparse", [True, False])
+def test_adjacent_integer_readings_survive_both_lookup_paths(dtype, sparse, restore):
+    lo, hi = np.iinfo(dtype).min, np.iinfo(dtype).max
+    rows = [{"z": hi, "b": 2**53 + 1, "a": 2**53, "low": lo}, {}, {"b": 0}]
+    model, reference = [cls(dtype=dtype, sparse=sparse) for cls in (rust.DictVectorizer, ref)]
+    same_readings(model.fit_transform(rows), reference.fit_transform(rows))
+    # Fewer rows than keys: search the sorted vocabulary. With a larger
+    # batch the borrowed index must find exactly the same columns.
+    for query in [rows[:1], tuple(rows * 3)]:
+        same_readings(model.transform(query), reference.transform(query))
+    model.fit(rows).restrict([3, 1, 0], indices=True)
+    reference.restrict([3, 1, 0], indices=True)
+    queries = [{"a": dtype(hi), "z": 2**53, "b": 2**53 + 1, "low": 10**400}, {}]
+    saved = restore(model)
+    for query in [queries, iter(queries)]:
+        same_readings(saved.transform(query), reference.transform(queries))
+    row, empty = saved.inverse_transform(saved.transform(queries))
+    assert int(row["a"]) == hi and int(row["b"]) - int(row["z"]) == 1
+    assert isinstance(row["b"], dtype) and empty == {}
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64, np.int8, np.uint8])
+@pytest.mark.parametrize("sparse", [True, False])
+def test_integer_tag_collisions_round_before_summing_and_wrap_only_at_the_output(dtype, sparse):
+    limit = np.iinfo(dtype)
+    wide = 2**53 + 1 if limit.bits == 64 else 9
+    # The reference stores repeated tags separately. Compare against the
+    # canonical sum, including an explicit zero when unsigned counts wrap.
+    rows = [{1: wide, "1": limit.max, "tag=x": limit.max, "tag": ["x"]},
+            {"tag": ["x", "x"], "tag=x": -1.75 if limit.min < 0 else 1.75}, {}]
+    model, reference = [cls(dtype=dtype, sparse=sparse, sort=False) for cls in (rust.DictVectorizer, ref)]
+    expected = reference.fit_transform(rows)
+    if sparse:
+        expected.sum_duplicates()
+    actual = model.fit_transform(iter(rows))
+    same_readings(actual, expected)
+    same_readings(model.transform(rows), expected)
+    assert model.feature_names_ == [1, "1", "tag=x"]
+    assert int(dense(actual)[0, 2]) == limit.min
+    model.restrict([2, 0], indices=True)
+    assert_array_equal(dense(model.transform({1: wide, "1": 10**400, "tag": "x"})),
+                       np.array([[1, wide]], dtype=dtype))
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64, np.int8, np.uint8])
+def test_fit_does_not_cast_and_failed_integer_refits_keep_the_old_dictionary(dtype):
+    model = rust.DictVectorizer(dtype=dtype).fit([{"keep": 10**400}])
+    assert model.transform({"drop": 10**400}).nnz == 0
+    for bad in [np.iinfo(dtype).max + 1, np.iinfo(dtype).min - 1]:
+        with pytest.raises(OverflowError):
+            model.fit_transform([{"new": 1}, {"new": bad}])
+        with pytest.raises(OverflowError):
+            model.transform({"keep": bad})
+        assert model.feature_names_ == ["keep"]
+        assert_array_equal(model.transform({"keep": 7}).data, [7])
+
+
+def test_fit_never_converts_custom_numbers_or_consumes_a_tag_twice():
+    calls = []
+
+    class Reading(int):
+        def __float__(self):
+            calls.append(self)
+            return 2.5
+
+    model = rust.DictVectorizer().fit([{"a": Reading(1)}, {"b": iter(["x", "x"])}])
+    assert model.feature_names_ == ["a", "b=x"] and calls == []
+    result = model.transform([{"a": Reading(3)}, {"b": iter(["x", "x"])}])
+    assert_array_equal(result.toarray(), [[2.5, 0.], [0., 2.]])
+    assert calls == [3]
+
+
 @pytest.mark.parametrize("sparse", [True, False])
 def test_display_names_can_collide_before_and_after_selection(sparse, restore):
     rows = [{1: 2, "1": 3, "0": -1, (2, 3): 7}, {1: 0, "1": 4}, {}]
