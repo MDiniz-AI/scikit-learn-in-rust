@@ -16,6 +16,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+- Inspect [fitted column slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lineage.md)
+  in Rust and Python. Restore original column order or request a mask of
+  unrecoverable values. Rust `Rows::fit_resample` keeps validation rows
+  out of training selections.
 - Replay matched benchmarks offline with `cargo xtask curve-summary`.
   See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
   and use `--rss` to compare memory by phase.
