@@ -31,6 +31,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
   each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+- [Learn the tube width](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#how-wide-is-a-learned-tube)
+  with Python `NuSVR` in the default build. Fit weighted dense, sparse or
+  dense precomputed rows, inspect `epsilon_` and reload the fitted model.
+  The previous `full` solver required a positive limit for linear and
+  polynomial fits. Both builds now use the same Rust solver.
 - Fit and reload weighted Python `SVR` on dense or sparse rows in the
   default build. The previous `full` solver could predict zero on a
   straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
