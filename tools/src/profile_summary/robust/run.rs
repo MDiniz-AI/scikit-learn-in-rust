@@ -44,10 +44,20 @@ const PACKED: Study = Study {
         "fca8e4d8a2000c4526520469cc53f39a13b62070",
     ],
     changes: b"src/preprocessing/scaling/robust.rs\n",
-    recordings: &[(
-        "robust-packed-m5",
-        "941ecaae8d596b9d6a2c342a5caf9c15dd9aee5d65361a1b55317db877629969",
-    )],
+    recordings: &[
+        (
+            "robust-packed-linux",
+            "65af919f541f1a7d4614feae09e0d6325726bd7b8cb692fbd332a2a90f624139",
+        ),
+        (
+            "robust-packed-macos",
+            "fbefe455a7b51e415a6d312e119484cdb7b3f962f06857d59f12391253da7b39",
+        ),
+        (
+            "robust-packed-m5",
+            "941ecaae8d596b9d6a2c342a5caf9c15dd9aee5d65361a1b55317db877629969",
+        ),
+    ],
 };
 
 impl Study {

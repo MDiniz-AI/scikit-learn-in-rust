@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn retain_the_ordered_and_tied_losses_alongside_the_shuffled_wins() -> Result<()> {
         let pilots = archive()?;
-        assert_eq!(pilots.matches(" fresh workers · ").count(), 15);
+        assert_eq!(pilots.matches(" fresh workers · ").count(), 19);
         assert!(pilots.contains("12/12 | 3.6270 [3.6051, 3.6311]"));
         assert!(pilots.contains("3/12 | 0.9972 [0.9966, 0.9977]"));
         assert!(pilots.contains("2/10 | 0.9287 [0.8809, 0.9964]"));
@@ -178,6 +178,11 @@ mod tests {
         assert!(pilots.contains("0/10 | 0.8407 [0.8290, 0.8885]"));
         assert!(pilots.contains("2/10 | 0.9709 [0.9419, 0.9890]"));
         assert!(pilots.contains("11/12 | 1.2883 [1.2867, 1.2962]"));
+        assert!(pilots.contains("10/10 | 1.5683 [1.5576, 1.6043]"));
+        assert!(pilots.contains("12/12 | 1.7179 [1.7086, 1.7328]"));
+        assert!(pilots.contains("4/10 | 0.9429 [0.9411, 0.9950]"));
+        assert!(pilots.contains("7/12 | 1.0851 [0.8726, 1.1816] | 1.1583 | 0.6767"));
+        assert!(pilots.contains("11/12 | 1.1445 [1.0759, 1.1920]"));
         Ok(())
     }
 

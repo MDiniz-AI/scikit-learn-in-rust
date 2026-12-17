@@ -411,14 +411,19 @@ cargo xtask reference preprocessing_reference
 cargo xtask profile-robust target/robust
 ```
 
-The first command replays this study and its follow-up offline. The last needs the two
-commits, cached crates and a new output directory. It isolates both builds,
+The first command replays this study and its follow-up offline. The last
+needs the two commits, cached crates and a new output directory. It isolates both builds,
 checks the worker hashes and launches **132 fresh processes**, one Rayon
 thread each, with seven timed calls per phase after a memory pass.
 `cargo xtask profile-summary target/robust/robust-167.json`
 checks one recording and shows the order splits and all three RSS measures.
 
 ### Can one pass keep two roundings?
+
+**Yes.** The packed loop won all 132 query pairs on Linux and 115/132
+on the virtual M1. [Both hosts](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50057796656)
+matched every fitted statistic and every forward and inverse result.
+One M1 comparison was sensitive to which build ran first.
 
 Fit `RobustScaler` on −6, −3 and 0. Its median is −3 and its divisor
 is 3. A new 4 scores `7 / 3`. Computing `7 × (1 / 3)` instead rounds
@@ -431,7 +436,39 @@ The new loop reads a packed row once and writes the result of the
 **two separate operations**. Single columns, strided views and queries
 with one operation disabled keep their original paths. Compare the two
 passes (`e2f907ec`) with one (`fca8e4d8`) on the same 4,097 × 17 query
-batches as [the fit study](#does-a-median-need-a-full-sort).
+batches as [the fit study](#does-a-median-need-a-full-sort). Ratios
+above 1 favor the packed loop. The seeds change launch order only.
+
+**Linux EPYC.** The median paired savings were 37.9–42.1 µs forward
+and 30.8–31.3 µs inverse. On the first shuffled batch the medians
+fell from 108.6 to 68.9 µs forward, and from 74.2 to 43.0 µs inverse.
+This run used a different CPU from the earlier Linux fit study.
+
+| Linux · operation | Training | [Seed 167](docs/profiles/robust-packed-linux-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-packed-linux-731.json) · ratio [range] | Wins |
+|---|---|---:|---:|---:|
+| Forward | Shuffled | 1.5683 [1.5576, 1.6043] | 1.5941 [1.5820, 1.6012] | 22/22 |
+| Forward | Repeated ticks and NaNs | 1.5991 [1.5814, 1.6126] | 1.5511 [1.5223, 1.6195] | 22/22 |
+| Forward | Ordered | 1.6174 [1.6072, 1.6397] | 1.5636 [1.5577, 1.5736] | 22/22 |
+| Inverse | Shuffled | 1.7242 [1.7197, 1.7259] | 1.7179 [1.7086, 1.7328] | 22/22 |
+| Inverse | Repeated ticks and NaNs | 1.7219 [1.7179, 1.7321] | 1.7208 [1.7170, 1.7266] | 22/22 |
+| Inverse | Ordered | 1.7293 [1.7248, 1.7332] | 1.7213 [1.7146, 1.7308] | 22/22 |
+
+**Virtual M1.** Eleven of twelve ranges clear 1. For the ordered
+forward pass on seed 731, the ratio was 1.1583 when the original
+ran first and 0.6767 when the packed loop ran first. The combined
+range crosses 1. Treat that comparison as inconclusive.
+
+| macOS · operation | Training | [Seed 167](docs/profiles/robust-packed-macos-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-packed-macos-731.json) · ratio [range] | Wins |
+|---|---|---:|---:|---:|
+| Forward | Shuffled | 1.2124 [1.1795, 1.2334] | 1.2560 [1.1585, 1.3091] | 21/22 |
+| Forward | Repeated ticks and NaNs | 1.1308 [1.0553, 1.2207] | 1.1896 [1.0841, 1.2286] | 20/22 |
+| Forward | Ordered | 1.1959 [1.1434, 1.2192] | 1.0851 [0.8726, 1.1816] | 17/22 |
+| Inverse | Shuffled | 1.1980 [1.1452, 1.4036] | 1.1661 [1.1038, 1.2360] | 18/22 |
+| Inverse | Repeated ticks and NaNs | 1.1470 [1.0970, 1.1967] | 1.1839 [1.1489, 1.2234] | 18/22 |
+| Inverse | Ordered | 1.1334 [1.1230, 1.1727] | 1.1445 [1.0759, 1.1920] | 21/22 |
+
+**Local M5 Pro.** The packed loop saved 5.7–6.3 µs per batch and
+won 63/66 forward and 65/66 independent inverse pairs.
 
 | M5 Pro · operation | Training | [Seed 167](docs/profiles/robust-packed-m5-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-packed-m5-731.json) · ratio [range] | Wins |
 |---|---|---:|---:|---:|
@@ -442,11 +479,18 @@ batches as [the fit study](#does-a-median-need-a-full-sort).
 | Inverse | Repeated ticks and NaNs | 1.3146 [1.2375, 1.3351] | 1.3005 [1.2786, 1.3262] | 22/22 |
 | Inverse | Ordered | 1.3040 [1.2924, 1.3143] | 1.3115 [1.3062, 1.3323] | 22/22 |
 
-The local median paired saving was 5.7–6.3 µs per batch. Query extra
-RSS stayed within 8 KiB of the original. Fit is a control: its source
-is identical, but shuffled fits cost an extra 0.1227 ms on the first
-schedule, `0.9709 [0.9419, 0.9890]`. The second range crosses 1.
-One fit can cost more than the time saved on several queries.
+**Fit control.** Even with identical fit source, the first M1 schedule
+lost 6/10 fits on repeated ticks: `0.9429 [0.9411, 0.9950]`, an extra
+0.6073 ms. That slowdown costs about as much as 132 forward batches
+save on the same inputs. On M5, shuffled fits cost an extra 0.1227 ms
+on the first schedule, `0.9709 [0.9419, 0.9890]`. Both second ranges
+cross 1. Conversely, the packed build won 22/22 repeated fits on
+Linux. This is why the performance claim is limited to queries.
+
+**Memory.** Paired extra query RSS was unchanged on Linux and within
+8 KiB on M5. On M1 it usually rose 16 KiB. For the first inverse on
+repeated ticks it fell 384 KiB, yet the peak **rose** 80 KiB. That
+phase started 440 KiB higher. These are separate paired medians.
 
 **Why keep the growing fit buffer?** A column of 65,538 values just
 exceeds a power of two. Can we avoid a final allocation by reserving
