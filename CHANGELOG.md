@@ -38,6 +38,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- `benchmarks/replication.py --pairs` now records the answer count and
+  SHA-256 in the summary, including warm-up. [Check answers and decisions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#can-the-clocks-match-when-the-scores-are-wrong)
+  with `benchmarks/check_replication.py` after regenerating older summaries.
 - `NearestCentroid` now reuses class norms for sparse batches when the
   squared distances can be computed exactly. [Compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md):
   the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
