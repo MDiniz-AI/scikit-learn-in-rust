@@ -210,6 +210,9 @@ In a [weighted pipeline search](../tests/test_one_class_svm.py), holding
 out **2** and **3** with labels `−1` and `+1` gives accuracies
 `[.5, 1, .5]` for `nu` in `[.75, .5, .125]` here. The upstream precomputed
 fit with the zero first scores `[.5, .5, .5]`, selecting `.75`.
+[Move the zero in the recorded grid](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1070f9623879bac74d2c30ef17e0e69954eac09ea6f67f484f1bdbd0b92838c3&zero=first&nu=0.5)
+or [reproduce the two lookups](reliability/README.md#can-an-unused-row-change-the-winning-ν).
+Both pipelines use scikit-learn's `GridSearchCV` with `scoring="accuracy"`.
 
 **What if every coefficient is at a bound?** Fit `kernel="linear"` to
 **3, 1, 2, 0** with unit weights and `nu=.5`. The capped rows score

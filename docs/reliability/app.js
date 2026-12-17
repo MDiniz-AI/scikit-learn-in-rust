@@ -105,7 +105,7 @@ async function showReport(panel, load, prefix = "") {
 // is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
 const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
-  "blank", "layout", "batch", "step", "tol", "route", "storage"];
+  "blank", "layout", "batch", "step", "tol", "route", "storage", "zero", "nu"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -287,6 +287,86 @@ function inspectReadings(model, item, fixture, outputs, pin) {
       "so only x0, x1 and x3 remain. A positive ridge margin selects 99; otherwise 7."),
     raw, share, " · ", link("benchmarks/sparse_readings.py", "Exact calculation", item.revision),
     text("pre", "python benchmarks/sparse_readings.py"));
+  return panel;
+}
+
+function inspectSupports(model, item, fixture, outputs, pin, report) {
+  const grid = item.case === "pipeline", capped = item.case === "ordinary";
+  const key = capped ? "layout" : "zero";
+  const problem = "one-class layout, row position or ν";
+  checkSettings(pin, grid ? [key, "nu"] : [key], problem);
+  const panel = text("div", "", "votes support-columns");
+  const controls = text("div", "", "vote-controls");
+  function select(title, name, choices, initial) {
+    const field = text("label", title), input = document.createElement("select");
+    for (const value of choices) input.add(new Option(value, value));
+    input.value = pin ? pin.get(name) : initial;
+    if (!input.value) throw Error(`The requested ${problem} is unavailable.`);
+    input.onchange = draw;
+    field.append(input);
+    controls.append(field);
+    return input;
+  }
+  const mode = capped ? select("Input", key, fixture.layouts, "CSR")
+    : select("Zero-weight row", key, Object.keys(fixture.orders), "first");
+  const nu = grid && select("Inspect ν", "nu", fixture.nu, "0.5");
+  const status = text("p", ""), result = text("div", ""), why = text("p", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "All recorded outputs at full precision"), outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this setting");
+  const other = grid && report.records.find(r => r.operation === item.operation &&
+    r.models.includes(model) && r.fixture_sha256 !== item.fixture_sha256);
+  const swap = text("a", fixture.kernel === "linear" ? "Use the precomputed matrix" : "Use the CSR rows");
+  const rows = new Map(outputs.map(row => [row[0], row.slice(1)]));
+  function draw() {
+    const row = name => [name, ...rows.get(`${mode.value} · ${name}`)];
+    const settings = {[key]: mode.value};
+    let selected;
+    if (grid) {
+      settings.nu = nu.value;
+      const candidate = name => row(`ν ${nu.value} · ${name}`);
+      const label = candidate("Label at 2"), winner = row("Selected ν");
+      status.textContent = `ν ${nu.value} at 2: Rust ${label[1]}, Python ${label[2]}. ` +
+        `Selected ν: Rust ${winner[1]}, Python ${winner[2]}.`;
+      selected = [candidate("Offset"), candidate("Decision at 2"), label, candidate("Label at 3"),
+        ...fixture.nu.map(v => row(`ν ${v} · Accuracy`)), winner, row("Best score"),
+        row("Refit · Offset"), row("Refit · Label at 2"), row("Refit · Label at 3")];
+      why.textContent = "Both pipelines use scikit-learn’s grid. Only the detector receives weights. " +
+        "The first best ν wins. The refit includes both test rows, so its labels do not measure validation accuracy.";
+    } else {
+      const x = capped ? 1.5 : 2;
+      const decision = row(`Decision at ${x}`), label = row(`Label at ${x}`);
+      status.textContent = `Decision at ${x}: Rust ${decision[1]}, Python ${decision[2]}. ` +
+        `Label: Rust ${label[1]}, Python ${label[2]}.`;
+      selected = ["Support 1", "Dual 1", "Support 2", "Dual 2", "Offset", `Score at ${x}`].map(row);
+      selected.push(decision, label);
+      if (capped) {
+        why.textContent = "The two capped supports score 1 and 0. The unused rows score 3 and 2. " +
+          "The midpoint of the feasible interval [1, 2] is 1.5. A zero decision counts as an outlier.";
+      } else {
+        const values = fixture.orders[mode.value].map(i => x * fixture.x[i][0]);
+        const sum = i => `${row("Dual 1")[i]} × ${values[row("Support 1")[i]]} + ` +
+          `${row("Dual 2")[i]} × ${values[row("Support 2")[i]]} − ${row("Offset")[i]} = ${decision[i]}`;
+        why.textContent = `Kernel row for 2: [${values.join(", ")}]. Read zero-based columns. ` +
+          `Rust: ${sum(1)}. Python: ${sum(2)}. Only a positive decision counts as an inlier.`;
+      }
+    }
+    result.replaceChildren(outputTable(selected, item.tolerance, String));
+    const href = fixture => `?${new URLSearchParams({model, revision:item.revision, fixture, ...settings})}`;
+    share.href = href(item.fixture_sha256);
+    if (other) swap.href = href(other.fixture_sha256);
+  }
+  draw();
+  panel.append(text("strong", grid ? "Can moving an unused row change the winning ν?"
+    : capped ? "Where is the boundary when both supports are capped?" : "Which columns set the score?"),
+    text("p", grid ? `${item.representation}. Hold out 2 and 3 with labels −1 and +1. ` +
+      "Inspect a four-row fit, then compare the six-row refits."
+      : capped ? "Fit 3, 1, 2, 0 with unit weights. Does 1.5 count as an inlier?"
+      : "Give 0, 4, 1, 2 weights 0, 1, 0.5, 1.5. Move the unused 0 to the end. What happens to the label at 2?"),
+    controls, status, result, why, raw, share);
+  if (other) panel.append(" · ", swap);
+  panel.append(" · ", link("benchmarks/support_columns.py", "Check the expansion", item.revision));
   return panel;
 }
 
@@ -746,7 +826,8 @@ async function inspectOperation(panel, model, item) {
   const search = item.case !== "invalid" && model === `model_selection.${fixture.search}` &&
     (fixture.storage || fixture.routes);
   const slopes = item.case !== "invalid" && model === "linear_model.RidgeClassifierCV" && fixture.layouts;
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !slopes && !item.forest_replay)
+  const supports = record.models.at(-1) === "svm.OneClassSVM" && (fixture.layouts || fixture.orders);
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !slopes && !supports && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -775,6 +856,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : supports ? inspectSupports(model, item, fixture, outputs, pin, report)
     : slopes ? inspectSlopes(model, item, fixture, outputs, pin, report)
     : search ? inspectSearch(model, item, fixture, outputs, pin)
     : margins ? inspectMargins(model, item, fixture, outputs, pin)
