@@ -17,6 +17,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
   sparse inputs to dense coordinates in a Python type checker.
   [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
+- Check Python types through `RidgeClassifier`, `LogisticRegression` and
+  their `CV` variants, from sparse rows to labels and margins.
+  [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
 
 ## 0.10.0 — 2026-12-17
 
