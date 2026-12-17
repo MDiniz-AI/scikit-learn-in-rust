@@ -39,6 +39,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   for the affected download. [Raw timing logs](https://github.com/dmoliveira/scikit-learn-in-rust/issues/534)
   now get one check across three screen widths. A wrong SHA-256 still
   fails immediately.
+- `xtask` tests that read the checkout now [detect stale test binaries](https://github.com/dmoliveira/scikit-learn-in-rust/issues/536)
+  when two worktrees share Cargo build directories.
 
 ## 0.11.0 — 2026-12-17
 

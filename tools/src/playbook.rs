@@ -1496,6 +1496,32 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
 }
 
 #[test]
+fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
+    // Run the actual test harness against an unrelated checkout. The
+    // launcher is not involved, and no Chrome installation is required.
+    let scratch = tempfile::tempdir()?;
+    let tools = scratch.path().join("tools");
+    fs::create_dir_all(tools.join("src"))?;
+    fs::write(scratch.path().join("Cargo.toml"), "[workspace]\n")?;
+    fs::write(tools.join("Cargo.toml"), "[package]\nname = 'xtask'\n")?;
+    let run = std::process::Command::new(std::env::current_exe()?)
+        .env("CARGO_MANIFEST_DIR", &tools)
+        .args([
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "playbook::stream_studies",
+        ])
+        .output()?;
+    let message = String::from_utf8_lossy(&run.stderr);
+    ensure!(
+        !run.status.success() && message.contains("CARGO_BUILD_BUILD_DIR"),
+        "expected a stale test binary diagnostic, got {message}"
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Chrome; uses the archived streams directly from docs"]
 fn stream_studies() -> Result<()> {
     let root = super::root()?.join("docs");

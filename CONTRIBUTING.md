@@ -83,9 +83,10 @@ cargo xtask proofs
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
 Run `cargo xtask` from inside the checkout you want to check. The launcher
-resolves paths there and compares its compiled source fingerprint with
-`tools/Cargo.toml` and the Rust and HTML files under `tools/src`. It stops
-before writing a report if Cargo reused a different command implementation.
+and tests that open the checkout compare their compiled source fingerprint
+with `tools/Cargo.toml` and the Rust and HTML files under `tools/src`.
+If Cargo reused a different implementation, they stop before opening the
+browser or writing a report. Older executables can lack this check.
 `cargo test --locked -p xtask` exercises both identical and changed sources.
 
 For [paired builds](BENCHMARKS.md#comparing-two-native-builds) and release
