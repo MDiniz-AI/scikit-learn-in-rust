@@ -46,6 +46,10 @@ dense fit updated a running mean for 24,576 observations. It filled the
 8,192 gaps in column 0 with `1.9999999999999742`. The sparse fits divided
 the sum once and filled them with `2`. The difference is below `1e-12`,
 but rounding either value before hashing would hide which calculation ran.
+The [corrected dense fit](../fitted-state.md#can-the-choice-of-storage-change-a-mean)
+fills with `2`. The checker selects the original calculation for the
+published `src/impute.rs` digest and expects exactly `2` from a changed
+dense source. A report cannot substitute one hash for the other.
 
 ## What did the process use?
 
@@ -106,3 +110,32 @@ pairs does it recompute the 54 worker medians and 12 range endpoints.
 The clocks and RSS samples are observations from the original host.
 The report also records its extension digest, compiler, load and thermal
 diagnostics.
+
+## Compare native fits across builds
+
+How much does the corrected mean cost? The
+[Rust example](../../benchmarks/examples/impute_mean.rs) times **fit**
+and **transform** separately. The storage study runs as dense values and
+as CSR with four stored entries per row. A second input has 32,768 rows,
+64 integer features and one gap in every 17 readings per feature.
+Compare that input in row-major and column-major order.
+
+Freeze the original worker at
+[`78d4fcb2`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/78d4fcb2698a44e7e7e6fcd867592d1ff2b31e89),
+then the selected build, using [separate Cargo directories](../../CONTRIBUTING.md#local-checks).
+Use the same absolute path for `--save-worker` and `--baseline` across
+checkouts. The [hosted workflow](../../.github/workflows/impute-mean.yml)
+also runs a second schedule with seed 457 and 12 rounds.
+
+```sh
+cargo run --release --locked -p sklearn-bench --example impute_mean -- --save-worker target/mean-before
+cargo run --release --locked -p sklearn-bench --example impute_mean -- --baseline target/mean-before --threads 1 --order-seed 460 --rounds 10 --repeats 7 --output target/mean.json
+cargo xtask profile-summary target/mean.json
+```
+
+Each worker checks its fitted means against integer totals, then checks
+every output cell and flag outside the measured calls. Input and runner
+hashes must agree across builds. Output hashes must repeat **within**
+each build: the old dense fills can differ by less than `1e-12` and still
+change the bytes. The native phases exclude Python and CSC conversion.
+Compare them within a run, separately from the `fit_transform` table above.

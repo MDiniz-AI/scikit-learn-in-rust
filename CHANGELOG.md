@@ -31,6 +31,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Dense `SimpleImputer` now uses the same compensated mean as CSR.
+  For `[1e15, 1, -1e15, NaN]` the fill is `1/3` instead of `0.3125`.
+  [See the comparison and limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-choice-of-storage-change-a-mean).
+  Refit to update a previously saved statistic.
 - [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
   now retry once with a fresh Chrome profile if the browser stays alive
   but never opens DevTools. An early exit or failed check still stops the run.

@@ -2,6 +2,7 @@
 //! explicit zeros still occupy a slot in each compressed representation.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
 
 pub(super) const ROWS: usize = 32_768;
 pub(super) const WIDTH: usize = 256;
@@ -66,7 +67,21 @@ fn rotating(i: usize) -> (usize, f64) {
 }
 
 impl Fixture {
-    pub fn new() -> Self {
+    pub fn for_source(archived: bool) -> &'static Self {
+        static ORIGINAL: LazyLock<Fixture> = LazyLock::new(|| {
+            // The archived dense fit updated a running mean for 8,192
+            // triples [1, 1, 4]. Preserve the rounding in its output bytes.
+            let mean = (0..3 * (ROWS / 4)).fold(0., |mean, i| {
+                let n = (i + 1) as f64;
+                mean * (i as f64 / n) + [1., 1., 4.][i % 3] / n
+            });
+            Fixture::new(mean)
+        });
+        static COMPENSATED: LazyLock<Fixture> = LazyLock::new(|| Fixture::new(2.));
+        if archived { &ORIGINAL } else { &COMPENSATED }
+    }
+
+    fn new(dense_mean: f64) -> Self {
         let rows = (0..ROWS).map(|i| {
             [
                 (0, [1., f64::NAN, 1., 4.][i % 4]),
@@ -76,14 +91,6 @@ impl Fixture {
             ]
         });
         let (bytes, source) = compressed(rows, false);
-        // The first column contains 8,192 observed triples [1, 1, 4].
-        // The archived dense estimator updated a running mean; the sparse
-        // estimator divided the compensated sum once. The answers are
-        // within the study's tolerance, but the byte strings differ.
-        let dense_mean = (0..3 * (ROWS / 4)).fold(0., |mean, i| {
-            let n = (i + 1) as f64;
-            mean * (i as f64 / n) + [1., 1., 4.][i % 3] / n
-        });
         Self {
             source,
             dense_mean,

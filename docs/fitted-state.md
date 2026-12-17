@@ -738,6 +738,28 @@ columns over five readings, including NaN. The
 uncentered scaler and ridge classifier together in a new process.
 See [what the buffers cost](research/impute-storage.md).
 
+### Can the choice of storage change a mean?
+
+Try `[1e15, 1, -1e15, NaN]`. The two large readings cancel, leaving
+**1 divided by three observations**. The previous dense fit updated the
+mean at each step and filled the gap with `0.3125`. A ridge classifier
+trained on `0.30 → 7` and `0.34 → 99` puts the boundary at `0.32`.
+That small error changes the prediction from **99 to 7**.
+
+Both dense and CSR fits now keep a running sum and a correction for
+rounding, then divide once. They return `1/3`, as does scikit-learn
+1.10.0 in this example. Increase the large readings to `±1e16` and the
+reference sum loses the unit, returning `0`. Rust still returns `1/3`.
+Compensation reduces rounding error; it cannot make every floating-point
+sum exact. Reloading preserves the stored mean. **Refit** to learn a new one.
+
+The [Rust test](../tests/sparse_imputation.rs) checks the decision after
+reload. The [Lean identity](../proofs/Streaming.lean) `imputed_mean_gap`
+explains why repeated gaps matter. For observed sum `s`, count `n > 0`
+and `g` gaps, a fill `f` moves the column mean by
+`g / (n + g) × (f − s / n)`. The proof clears denominators and uses
+exact arithmetic. Zeros count whether stored or implicit.
+
 ## Does an unused category matter?
 
 Train two `CategoricalNB` models on the same four rows. In the first
