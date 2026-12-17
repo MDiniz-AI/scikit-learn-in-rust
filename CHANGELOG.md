@@ -25,6 +25,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Use `cargo xtask weight-repeat` to [run both slots with one executable](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-launch-order-change-the-result).
   `cargo xtask profile-summary` now reports the first-to-second timing
   ratio alongside the build comparison for balanced, seeded runs.
+- Switch between [a stored zero and a missing reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero).
+  Compare the same three queries with and without missingness flags and
+  see which change flips the ridge prediction after reload.
 
 ### Fixed
 
