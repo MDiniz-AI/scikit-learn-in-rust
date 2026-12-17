@@ -28,6 +28,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Follow a held-out house with `cargo xtask forest-replay 1081`. Rust
   [checks both archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md#replay-the-trees)
   and explains the tied cuts and their effect on the prediction.
+- [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/permutation.md).
+  Moving one age column can cost nothing even when moving both raises
+  held-out log loss. Reproduce the controls on Adult and synthetic data.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
