@@ -144,20 +144,37 @@ The timings describe this implementation; the stopping rule uses RMSE.
 
 ## Reproduce
 
-From the root, with Python 3.12 in an active virtual environment:
+From the repository root, with Rust and `uv` installed, check the two
+published runs. Skip the download if you already have the verified ZIP.
 
 ```sh
 cargo xtask dataset fetch movielens
-python -m pip install -r benchmarks/requirements.txt maturin==1.16.0
-python benchmarks/studies/masked_nmf.py --output target/ratings.json
-maturin develop --release --locked
-RAYON_NUM_THREADS=1 python benchmarks/studies/check_masked_nmf.py target/ratings.json
+cargo xtask masked-nmf
 ```
 
-Use a new output path. To check the published run directly, replace
-`target/ratings.json` in the last command with
-`docs/research/masked-14e62d71.json`. The checker also verifies the
-historical archive. It selects users and titles with separate passes over
+Look for the five-start comparison after the two replay summaries:
+
+```text
+MovieLens · 1501 held-out ratings from 144 users
+Mean RMSE over five starts (stars): zero-filled 2.64483 · masked 0.87649 · bias 0.85804
+Decision: stop. Masking beat both controls in 0/5 starts; 4 required.
+```
+
+To run the original dense experiment and then check your own report,
+choose a new output path:
+
+```sh
+cargo xtask masked-nmf --output target/ratings.json
+cargo xtask masked-nmf --check target/ratings.json
+```
+
+The Rust command verifies the ZIP and prepares the pinned Python 3.12
+environment. The dense experiment uses scikit-learn for the bias model.
+Each check loads this checkout's Rust extension in a temporary package
+and also verifies the historical archive. Rust counts a win only when
+the masked error is strictly below both controls **on the same start**.
+
+The checker selects users and titles with separate passes over
 the CSV, fits the [native bias model](../../benchmarks/src/native.rs),
 uses sparse products over observed pairs and computes the zero-filled
 objective via Gram matrices. The sampler, archive and numeric-buffer

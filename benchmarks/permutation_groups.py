@@ -139,7 +139,8 @@ def main():
         parser.error("choose a new output path")
     if (sklearn.__version__, np.__version__, scipy.__version__) != ("1.10.0", "2.3.5", "1.18.1"):
         parser.error("install benchmarks/requirements.txt")
-    subprocess.run(["target/release/sklearn-bench", "dataset", "verify", "adult"],
+    verifier = os.environ.get("SKLEARN_BENCH", "target/release/sklearn-bench")
+    subprocess.run([verifier, "dataset", "verify", "adult"],
                    check=True, stdout=subprocess.DEVNULL, timeout=30)
     files = {name: hashlib.sha256((DATA / name).read_bytes()).hexdigest()
              for name in ("adult.data", "adult.test")}

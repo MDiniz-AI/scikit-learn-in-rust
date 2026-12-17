@@ -1527,7 +1527,12 @@ describe a historical US census sample, not current or individual prospects.
 both](docs/research/permutation.md) on the same held-out rows. Compare
 two feature budgets in native histogram boosting. The exercise includes
 a two-row calculation, five development folds and twelve independent
-synthetic controls.
+synthetic controls. With Adult cached, check the held-out losses and
+paired changes against the published numbers:
+
+```sh
+cargo xtask permutation --check docs/research/permutation-8cb80a12.json
+```
 
 #### Bike Sharing: can a calendar predict a future year?
 
@@ -2015,7 +2020,9 @@ training matrix, never a dense user-by-movie table.
 
 **Is an unrated movie a zero?** [Try a two-by-two example](docs/research/masked.md)
 and replay masked versus zero-filled NMF on twelve generated matrices and
-a warm slice of MovieLens. The two-bias model wins on all five real starts.
+a warm slice of MovieLens. With the ratings cached, `cargo xtask masked-nmf`
+checks both archives and reports how often masking beats both controls.
+The two-bias model wins on all five real starts.
 
 #### MovieLens 25M: will the next like make the top ten?
 
