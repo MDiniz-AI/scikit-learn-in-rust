@@ -330,6 +330,65 @@ one machine and workload. Check the win counts too: if the first worker
 always takes twice as long, every block has ratios 2 and 0.5. Their
 midpoint is 1.25 even though **neither build wins more often**.
 
+### Does a median need a full sort?
+
+`RobustScaler` needs at most six ranks per feature: two for the median
+and two neighbors for each percentile. Does selecting each rank separately
+beat sorting once? On the local M5 it depended on the readings:
+
+| Training column | Full sort, ms | Separate selections, ms | Paired ratio [range] | Wins |
+|---|---:|---:|---:|---:|
+| Shuffled | 12.9797 | 7.4358 | 1.7227 [1.6610, 1.7375] | 10/10 |
+| Repeated ticks and NaNs | 3.8167 | 5.6887 | 0.6681 [0.6648, 0.7012] | 0/10 |
+| Ordered | 2.3264 | 7.2279 | 0.3233 [0.3120, 0.3297] | 0/10 |
+
+The [first attempt](docs/profiles/robust-separate-167.json) kept
+partitioning the same column. The [second](docs/profiles/robust-partition-167.json)
+reads ordered columns directly. On shuffled readings a selected median
+fixes a boundary: a search for a higher rank can skip the lower half.
+Keep each selected position fixed and repeat on the remaining slice.
+This won 28/30 fits, but the two query controls exposed an extra copy.
+Letting the first arithmetic operation create its output won
+[all 72 query pairs](docs/profiles/robust-copy-731.json) against that
+intermediate build. Median paired savings ranged from 6.8 to 7.6 µs per batch.
+
+**Full sort vs shared ranks.** The final comparison returns to the
+original sort (`a982d77f` → `7a7c13b2`). These are native Rust times.
+Each worker fits 65,538 × 17 readings. Forward and inverse each get
+4,097 × 17 fresh inputs; the inverse never sees a forward result. Across
+three patterns, both builds agree on all 102 fitted statistics and
+417,894 query cells. The [scikit-learn check](docs/reliability/runs/robust-6b57fda.txt)
+uses the same inputs and also checks adjusted percentiles and
+[sparse zeros](docs/scaling.md#can-one-missing-zero-change-a-score) after reload.
+
+| Fit, M5 Pro | [Seed 167](docs/profiles/robust-m5-167.json) · ratio [range] | [Seed 731](docs/profiles/robust-m5-731.json) · ratio [range] | Wins |
+|---|---:|---:|---:|
+| Shuffled | 2.7437 [2.6851, 2.7967] | 2.8310 [2.6895, 2.9353] | 22/22 |
+| Repeated ticks and NaNs | 1.1150 [1.0566, 1.1562] | 1.1342 [1.0960, 1.2030] | 18/22 |
+| Ordered | 1.2084 [1.1459, 1.2668] | 1.2071 [1.1252, 1.3740] | 21/22 |
+
+**Costs.** On shuffled training data the forward transform still lost
+15/22 pairs to the original, with paired increases of 1.9 and 0.6 µs.
+The ordered inverse lost ground on the second schedule, `0.9742
+[0.9654, 0.9782]`. Extra fit RSS rose from 0.547 to 0.656 MiB on all
+six rows. [Follow-up #516](https://github.com/dmoliveira/scikit-learn-in-rust/issues/516)
+tracks the fit buffer and query passes.
+
+```sh
+cargo xtask profile-robust --check
+cargo xtask reference preprocessing_reference
+cargo xtask profile-robust target/robust
+```
+
+The first command replays the archive offline. The last needs the two
+commits, cached crates and a new output directory. It isolates both builds,
+checks the worker hashes and launches **132 fresh processes**, one Rayon
+thread each, with seven timed calls per phase after a memory pass.
+The seeds change **launch order**, not the data. Above 1 favors shared
+ranks. Ranges use the [reversed blocks](#comparing-two-native-builds)
+above. `cargo xtask profile-summary target/robust/robust-167.json`
+checks one recording and shows the order splits and all three RSS measures.
+
 ### Does clipping save a pass?
 
 Yes, but saving a pass can still cost time. Fit `MinMaxScaler` on 10 and
