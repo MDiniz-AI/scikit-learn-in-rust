@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   retry one temporary HTTP failure. If playback is still unavailable,
   the saved figure stays visible. Use **Retry** to load just that chart
   and return to the linked frame.
+- `cargo xtask live` checks linked forecast files as bytes. A temporary
+  HTTP error now names the file and status and gets one retry unless
+  the server asks the client to wait.
 
 ## 0.13.0 — 2026-12-17
 

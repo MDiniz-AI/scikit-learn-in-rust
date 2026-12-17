@@ -405,6 +405,10 @@ It compares the manifest the page actually loaded at each screen width
 with the checkout, then checks every pair, control and download link.
 To count the requests across all three layouts on loopback, run
 `cargo test --locked -p xtask --bin xtask playbook::stream_studies -- --ignored --exact --nocapture`.
+The browser clicks one forecast download per format and hashes the other
+linked files before decoding any text. To check a temporary error, a
+misdirected link and a byte mismatch on loopback, run
+`cargo test --locked -p xtask --bin xtask playbook::stream_download_recovery -- --ignored --exact`.
 
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome
