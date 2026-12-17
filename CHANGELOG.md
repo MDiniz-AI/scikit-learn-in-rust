@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md).
+  Compare subgroup coverage and the cost of delayed answers with a
+  rolling window, then replay the endpoints and scores with Rust.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing
