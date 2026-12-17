@@ -112,6 +112,19 @@ def test_dbscan_duplicate_coordinates_and_failed_sparse_refits(monkeypatch):
     assert_array_equal(model.components_.data, before.data)
 
 
+def test_dbscan_common_column_cannot_make_an_isolated_row_core():
+    # Squaring the shared coordinate gives 2**72, where even adding 5**2
+    # rounds away. The reference sparse norm/dot-product path loses the gap.
+    for common in [0., 2.**36]:
+        x = sparse.csr_matrix([[common, v] for v in [0., 1., 2., 5.]])
+        ref = DBSCAN(eps=1, min_samples=2).fit(x)
+        assert_array_equal(ref.labels_, [0, 0, 0, 0 if common else -1])
+        for data in (x, x.toarray()):
+            result = rust.DBSCAN(eps=1, min_samples=2).fit(data)
+            assert_array_equal(result.labels_, [0, 0, 0, -1])
+            assert_array_equal(result.core_sample_indices_, [0, 1, 2])
+
+
 @pytest.mark.parametrize("flags", [False, True])
 def test_dbscan_missingness_flag_changes_a_weighted_border_after_imputation(flags):
     x = sparse.csc_matrix([[0., 0., 0.], [0., 0., np.nan], [3., 4., 0.],
