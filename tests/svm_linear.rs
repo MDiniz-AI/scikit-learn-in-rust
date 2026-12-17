@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    array,
+    Matrix, array,
     csr::Features,
     svm::{ClassWeight, LinearOptions, LinearSVC, LinearSVR},
 };
@@ -70,6 +70,31 @@ fn sparse_one_vs_rest_and_honest_budget() {
             .iter()
             .any(|s| !s.converged && s.n_iter == 1 && s.violation > model.options.tol)
     );
+}
+
+#[test]
+fn linear_svc_cancellation_does_not_turn_a_positive_margin_into_a_tie() {
+    // Two disjoint training rows give slopes -1/256 and +1/256 on
+    // alternating columns. Only the last feature survives cancellation.
+    let x = Matrix::from_shape_fn((2, 512), |(i, j)| f64::from(i == j % 2));
+    let classifier = LinearSVC {
+        squared: false,
+        options: LinearOptions {
+            fit_intercept: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let fit = classifier.fit(&x, &array![3, 9]).unwrap();
+    let mut query = Matrix::zeros((2, 512));
+    query[[0, 0]] = -2_f64.powi(63);
+    query[[0, 256]] = 2_f64.powi(63);
+    query[[0, 511]] = 256.;
+    let sparse = Features::from(&query).to_csr().unwrap();
+    for rows in [Features::from(&query), Features::from(&sparse)] {
+        assert_eq!(fit.decision_function(rows).unwrap(), array![[1.], [0.]]);
+        assert_eq!(fit.predict(rows).unwrap(), array![9, 3]);
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use super::{ClassWeight, SolverStatus, classification, regression, stopping};
 use crate::{Labels, Matrix, Result, Vector, argmax, check, csr::Features, mt19937::Mt19937};
+use ndarray::{ArrayView1, Axis, parallel::prelude::*};
 
 /// Minimize half the squared weight norm plus C times the sum of losses.
 /// The optional bias is the weight of a synthetic, regularized feature.
@@ -76,7 +77,7 @@ pub struct LinearSVRFit {
     pub status: SolverStatus,
 }
 
-fn score(x: Features<'_>, i: usize, coef: &Vector, bias: f64) -> f64 {
+fn score(x: Features<'_>, i: usize, coef: ArrayView1<'_, f64>, bias: f64) -> f64 {
     let mut value = bias;
     x.visit(i, |j, v| value += coef[j] * v);
     value
@@ -148,7 +149,7 @@ impl LinearOptions {
             rng.shuffle(&mut order);
             for &i in &order {
                 let q = &coords[i];
-                let residual = y[i] - score(x, i, &coef, intercept) + dual[i] * q.norm;
+                let residual = y[i] - score(x, i, coef.view(), intercept) + dual[i] * q.norm;
                 let curvature = q.norm + q.diagonal;
                 // For an empty row and no bias the loss is constant in
                 // the primal; the dual subproblem can be purely linear.
@@ -182,7 +183,7 @@ impl LinearOptions {
             let mut violation = 0.0_f64;
             for &i in &order {
                 let q = &coords[i];
-                let g = score(x, i, &coef, intercept) - y[i] + q.diagonal * dual[i];
+                let g = score(x, i, coef.view(), intercept) - y[i] + q.diagonal * dual[i];
                 if !g.is_finite() {
                     return Err("nonfinite linear SVM gradient");
                 }
@@ -281,17 +282,33 @@ impl LinearSVC {
 
 impl LinearSVCFit {
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        Self::decision_primal(x, &self.coef, &self.intercept)
+    }
+
+    /// Evaluate just the fitted hyperplanes. Accumulate from the bias in
+    /// solver order: blocking a dense product can turn a small margin into a tie.
+    pub fn decision_primal<'a>(
+        x: impl Into<Features<'a>>,
+        coef: &Matrix,
+        intercept: &Vector,
+    ) -> Result<Matrix> {
         let x = x.into();
         x.validate(|_| true)?;
-        if x.shape().1 != self.coef.ncols() {
-            return Err("feature count mismatch");
+        if x.shape().1 != coef.ncols() || coef.nrows() != intercept.len() {
+            return Err("feature or response count mismatch");
         }
-        let mut scores = match x {
-            Features::Dense(a) => a.dot(&self.coef.t()),
-            Features::Sparse(a) => a.dot_transposed(&self.coef),
-        };
-        scores += &self.intercept;
-        check(&scores, self.coef.nrows())?;
+        let mut scores = Matrix::zeros((x.shape().0, coef.nrows()));
+        scores
+            .axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(128)
+            .enumerate()
+            .for_each(|(i, mut row)| {
+                for (j, margin) in row.iter_mut().enumerate() {
+                    *margin = score(x, i, coef.row(j), intercept[j]);
+                }
+            });
+        check(&scores, coef.nrows())?;
         Ok(scores)
     }
 
@@ -355,7 +372,7 @@ impl LinearSVRFit {
         if x.shape().1 != coef.len() {
             return Err("feature count mismatch");
         }
-        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, coef, intercept));
+        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, coef.view(), intercept));
         if out.iter().any(|v| !v.is_finite()) {
             return Err("nonfinite prediction");
         }
