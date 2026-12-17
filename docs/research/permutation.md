@@ -120,18 +120,22 @@ generation, hashing and bootstrap. Times are descriptive, not a speed ratio.
 
 Use [UCI Adult](https://doi.org/10.24432/C5XW20) by Barry Becker and Ronny
 Kohavi (CC BY 4.0), a historical census sample. From the repository root,
-with an active Python 3.12 environment:
+with Rust and `uv` installed:
 
 ```sh
 cargo xtask dataset fetch adult
-cargo xtask reference histogram_reference
-python -m pip install -r benchmarks/requirements.txt maturin==1.16.0
-maturin develop --release --locked
-python benchmarks/permutation_groups.py --output target/groups.json
-RAYON_NUM_THREADS=1 python benchmarks/check_permutation_groups.py target/groups.json docs/research/permutation-8cb80a12.json
+cargo xtask permutation --output target/groups.json
+cargo xtask permutation --check docs/research/permutation-8cb80a12.json target/groups.json
 ```
 
-The runner at `8cb80a12` requires a new output path. `base_sha256` and
+To check just the archived results, skip the middle command and omit
+`target/groups.json` from the last one. Only `dataset fetch` downloads
+Adult. Both study commands verify the cache, prepare the pinned Python
+3.12 environment and load a temporary release build of this checkout's
+Rust classifier. Cargo can place its build products outside the checkout.
+For the separate estimator comparisons, run `cargo xtask reference histogram_reference`.
+
+Use a new output path. `base_sha256` and
 `sha256` hash the unaugmented and augmented train matrix, labels, query
 matrix and answers in order (row-major little-endian `f64`).
 `orders_sha256` hashes the seven permutations as little-endian `u32`.
@@ -139,6 +143,7 @@ The checker reads the two pinned files, constructs the folds, indicators
 and scales directly, then refits the same Rust model. It evaluates
 `logaddexp(0, ±margin)` instead of calling `log_loss` on probabilities.
 It checks both archives: 49 baseline losses, 1,372 changes and 46 interval
-endpoints within `1e-13` absolute tolerance. The model and the specified
+endpoints within `1e-13` absolute tolerance. Including a new run adds
+31 losses, 868 changes and 30 endpoints. The model and the specified
 random generators are shared. The hashes are exact and can expose
 platform-dependent input rounding.

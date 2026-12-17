@@ -7,60 +7,79 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-17
+
+Which rows shaped a prediction, and which rows judged it? Try changing
+[one sensor reading from 5 to 12](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/ridge-cv.html#result-ridge-cv-14).
+The fitted prediction moves from 4.92 to 6.94. Leave that row out and
+the prediction stays at 4.89. This release lets you trace rows through
+pipelines, check a chart against an independent calculation and replay
+the measurements behind a performance claim.
+
+**Upgrading:** For a fixed number of bootstrap draws, pass an integer
+`max_samples`. A fraction now uses the signed weight total **after**
+global class balancing. Reversing all signs preserves the probabilities
+but can reduce a fractional draw count to one. If your application
+requires nonnegative weights, check them before fitting.
+
 ### Added
 
-- Explore [fit and prediction costs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md)
-  across image and linear workloads. Change batch size or reuse one fit
-  for more predictions. Repeat the comparisons on matched input bytes
-  with balanced process order and independent checks of the answers.
-- Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/masked.md)
-  in a masked NMF experiment. Recheck the held-out losses with sparse
-  products and the native MovieLens bias model.
-- Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
-  against the full training catalogue. Compare top-ten hits, coverage and
-  query time for users with and without a previous like. Use `--check` to
-  [compare recorded pairs offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md#check-the-pairs-offline)
-  or `--replay` to recompute the rankings from the cached ratings.
+#### Training and evaluation
+
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
-  `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
-- Inspect [fitted column slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lineage.md)
+  `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/contracts.md#which-rows-count-toward-the-score).
+  Rust also exposes `accuracy_score_with_sample_weight`.
+- Inspect [fitted column slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/lineage.md)
   in Rust and Python. Restore original column order or request a mask of
   unrecoverable values. Rust `Rows::fit_resample` keeps validation rows
   out of training selections.
-- Replay matched benchmarks offline with `cargo xtask curve-summary`.
-  See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
-  and use `--rss` to compare memory by phase.
-  Compare [two Linux and macOS runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md)
-  and trace why a forest can agree on every training leaf yet change 22 test predictions.
-- Follow a held-out house with `cargo xtask forest-replay 1081`. Rust
-  [checks both archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md#replay-the-trees)
-  and explains the tied cuts and their effect on the prediction.
-- [Turn a cloud of points 45°](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md)
-  and count the false alarms. Compare axis and oblique tree cuts on the
-  same data, then trace seven paths that changed near a cutoff.
-- [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/permutation.md).
-  Moving one age column can cost nothing even when moving both raises
-  held-out log loss. Reproduce the controls on Adult and synthetic data.
-- Measure binary `expected_calibration_error` in Rust using uniform or
-  equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
-  to see why two bad forecasts can score zero.
-- Follow **Reproduce this result** from any of the 15 notebook charts to
-  a checked table. Compare [288 settings with Python](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/anchors.md)
-  and explore the limits of three Lean statements in Rust.
-- Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
+- Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/panel.md)
   after a label delay. Trace each forecast to its fold and row, check
   group balance and score one-vs-rest `ClassificationStats::specificity`.
 - Rust `RandomForest` and `ExtraTrees` classifiers and regressors expose
   `fit_with_sampling` for fractional bootstrap sizes. It returns the fitted
-  model and the [number of draws per tree](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-negative-weights-draw-a-tree).
+  model and the [number of draws per tree](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#can-negative-weights-draw-a-tree).
+- Measure binary `expected_calibration_error` in Rust using uniform or
+  equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
+  to see why two bad forecasts can score zero.
+
+#### Experiments you can replay
+
+- Follow **Reproduce this result** from any of the 15 notebook charts to
+  a checked table. Run `cargo xtask notebooks`, then `cargo xtask notebook-check`
+  to compare [288 settings with Python](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/anchors.md).
+  Three examples also show where a Lean proof stops and a Rust test begins.
+- Explore [fit and prediction costs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/performance.md)
+  across image and linear workloads. Use `cargo xtask curve-summary` offline
+  to see [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit).
+  Add `--rss` to compare memory by phase.
+- Follow a held-out house with `cargo xtask forest-replay 1081`.
+  [Two archived forests](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/curves-e3e5f13/README.md#replay-the-trees)
+  agree on every training leaf yet differ on 22 test predictions. Rust
+  traces the difference to tied cuts.
+- [Turn a cloud of points 45°](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/rotations.md)
+  and count the false alarms. Compare axis and oblique tree cuts on the
+  same data, then trace seven paths that changed near a cutoff.
+- [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/permutation.md).
+  Moving one age column can cost nothing even when moving both raises
+  held-out log loss. Run `cargo xtask permutation` on cached Adult data
+  and synthetic controls. Use `--check` to refit and verify a report.
+- Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/ranking.md)
+  against the full training catalogue. Compare top-ten hits, coverage and
+  query time for users with and without a previous like. Use `--check` to
+  [compare recorded pairs offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/ranking.md#check-the-pairs-offline)
+  or `--replay` to recompute the rankings from the cached ratings.
+- Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/masked.md)
+  with `cargo xtask masked-nmf`. Ignoring gaps helped on 1,501 held-out
+  ratings, but a simpler user-and-movie bias model won all five fits.
 
 ### Changed
 
 - Weighted power-zero Tweedie deviance skips divisions for zero weights
-  on packed vectors. [Two-host measurements and edge cases](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-masked-row-still-overflow)
-  show where it helps. Excluded rows still require finite values.
-- `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
+  on packed vectors. It won [81 of 88 matched timing pairs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#can-a-masked-row-still-overflow)
+  across Linux and macOS. Excluded rows still require finite values.
+- `SGDRegressor` uses a [faster ordered pass](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
   for packed dense rows with squared loss, a constant learning rate,
   no averaging and optional L2 decay. Zero-weight rows still advance
   the learning clock ([#421](https://github.com/dmoliveira/scikit-learn-in-rust/issues/421)).
@@ -75,18 +94,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   preserve distinct integer labels beyond `2**53`, including comparisons
   between signed and unsigned arrays.
 - Binary isotonic fits with unit weights pool event counts before taking
-  the mean. This keeps an [exact 25% forecast on the bin boundary](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/calibration.md#when-does-the-last-digit-change-the-score).
+  the mean. This keeps an [exact 25% forecast on the bin boundary](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/research/calibration.md#when-does-the-last-digit-change-the-score).
 - `Lasso` and `ElasticNet`, including joint fits and cross-validation,
-  now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
+  now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#what-if-every-weight-changes-sign).
   Reversing every weight leaves predictions unchanged. Python treats a
   finite scalar as unweighted. A vector of zeros or mixed signs still
   raises an error ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
-- Python `HuberRegressor` accepts a [positive scalar weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-a-uniform-weight-change-a-huber-fit)
+- Python `HuberRegressor` accepts a [positive scalar weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#does-a-uniform-weight-change-a-huber-fit)
   like a constant vector. If a convergence warning stops a refit, the
   previous scale, outlier flags and diagnostics stay with the fitted
   model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
 - `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor` now accept
-  [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#when-does-a-perfect-fit-maximize-the-loss)
+  [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.7.0/docs/sample-weights.md#when-does-a-perfect-fit-maximize-the-loss)
   for training and D². Python `fit` and `score` also accept a finite
   nonzero scalar ([#420](https://github.com/dmoliveira/scikit-learn-in-rust/issues/420)).
 - Python regression trees, forests and gradient boosting accept scalar
@@ -95,9 +114,22 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   balancing and can give just one draw. Use an integer to fix the count
   ([#427](https://github.com/dmoliveira/scikit-learn-in-rust/issues/427),
   [#430](https://github.com/dmoliveira/scikit-learn-in-rust/issues/430)).
-- Forest sampling rescales extreme weight totals to avoid overflow while
-  accumulating probabilities and preserve small draw intervals
+- Forest sampling rescales extreme weight totals to avoid overflow and
+  preserve small draw intervals when accumulating probabilities
   ([#432](https://github.com/dmoliveira/scikit-learn-in-rust/issues/432)).
+
+### Known limits
+
+Direct trees and boosting require nonnegative effective weights. Rust
+and scikit-learn use different random streams for some tree samplers.
+The deviance benchmark also found a [slower Linux SGD control](https://github.com/dmoliveira/scikit-learn-in-rust/issues/439)
+with repeating weights. Its cause is still under investigation.
+
+Thanks to @wevonosky for the weight and parameter reports in
+[#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted code,
+worked examples and independent numerical checks.
 
 ## 0.6.0 — 2026-12-17
 

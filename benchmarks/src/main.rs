@@ -18,6 +18,7 @@ mod profile_scaling;
 mod quality;
 mod real;
 mod report;
+mod research;
 mod streams;
 
 // Publishing is deliberately limited to the original suite. Newly added
@@ -271,6 +272,15 @@ fn main() -> Result<()> {
     }
     if env::args().nth(1).as_deref() == Some("movie-ranking") {
         return real::movielens::ranking::run();
+    }
+    if env::args().nth(1).as_deref() == Some("permutation") {
+        return research::permutation();
+    }
+    if env::args().nth(1).as_deref() == Some("masked-nmf") {
+        return research::masked_nmf();
+    }
+    if env::args().nth(1).as_deref() == Some("notebook-check") {
+        return research::notebooks();
     }
     if env::args().nth(1).as_deref() == Some("__worker") {
         let job = serde_json::from_reader(io::stdin())?;
