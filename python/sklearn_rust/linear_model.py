@@ -266,6 +266,11 @@ class RidgeCV(_RidgeGrid, _Linear):
         self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
         self.store_cv_results, self.alpha_per_target = store_cv_results, alpha_per_target
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.target_tags.multi_output = True
+        return tags
+
     def fit(self, X, y, sample_weight=None, *, groups=None):
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
@@ -281,6 +286,9 @@ class RidgeCV(_RidgeGrid, _Linear):
         model, results = _native.ridge_cv(x, targets, single, grid, self.alpha_per_target, w)
         self._results(results, single)
         return self._linear(model, x)
+
+    def predict(self, X):
+        return self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
 
 
 def _linear_labels(y):

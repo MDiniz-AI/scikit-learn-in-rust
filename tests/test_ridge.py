@@ -11,6 +11,7 @@ from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -201,6 +202,30 @@ def test_ridge_cv_scalar_weight_scales_the_penalty_for_each_response(cv):
         assert_array_equal(scalar.predict(x), vector.predict(x))
         assert scalar.alpha_ == 4 * expected.alpha_
         assert_allclose(scalar.predict(x), expected.predict(x), rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("outputs", [1, 2])
+def test_ridge_cv_checks_queries_for_vector_and_matrix_targets(outputs, restore):
+    x, y, w = data(48, 6)
+    if outputs == 1:
+        y = y[:, 0]
+    model = rust.RidgeCV(cv=3)
+    tags = get_tags(rust.Pipeline([("ridge", model)])).target_tags
+    assert tags.single_output and tags.multi_output
+    expected = ref.RidgeCV(cv=3).fit(x, y, sample_weight=w).predict(x)
+    saved = restore(model.fit(x, y, sample_weight=w))
+    bad = x.copy()
+    bad[0, 1] = np.inf
+    for rows in (np.asarray, sparse.csr_array):
+        with pytest.raises(ValueError, match="5 features, but RidgeCV is expecting 6"):
+            saved.predict(rows(x[:, :-1]))
+        with pytest.raises(ValueError, match="Complex"):
+            saved.predict(rows(x + 1j))
+        with pytest.raises(ValueError, match="NaN|inf|finite"):
+            saved.predict(rows(bad))
+        assert_allclose(saved.predict(rows(x)), expected, rtol=0, atol=1e-10)
+    with pytest.raises(ValueError, match="Reshape"):
+        saved.predict(x[0])
 
 
 @pytest.mark.parametrize("dims", [(301, 9), (15, 60)])
