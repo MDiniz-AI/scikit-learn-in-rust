@@ -32,6 +32,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
   instead of warning and fitting with only the real part. Use a boolean for
   `fit_intercept` and a positive `intercept_scaling` even when it is off.
+- `cargo xtask live` [retries a temporary Pages error once](https://github.com/dmoliveira/scikit-learn-in-rust/issues/528)
+  for the affected download. A wrong SHA-256 still fails immediately.
 
 ## 0.11.0 — 2026-12-17
 
