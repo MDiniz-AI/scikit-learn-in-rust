@@ -2980,31 +2980,10 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "optimized/windows.jsonl",
         "unpaced/windows.jsonl",
     ];
+    let archive = super::root()?.join(files).join("streams");
     for path in downloads {
-        // Check one actual browser download per format. Chrome throttles
-        // bursts of downloads from a frame, so fetch the other links in place.
-        let link = format!("document.querySelector('a[download][href=\"{path}\"]')");
-        let bytes = if matches!(
-            path,
-            "horizon.json" | "series/traffic.csv" | "capture/events.jsonl"
-        ) {
-            browser
-                .download(&format!("{link}.click()"))
-                .with_context(|| format!("downloading {path}"))?
-        } else {
-            let text = browser.eval(&format!(
-                "const r=await fetch({link}.href,{{cache:'no-store'}});
-                 if(!r.ok)throw Error(r.url);return r.text()"
-            ))?;
-            text.as_str()
-                .context("expected a text download")?
-                .as_bytes()
-                .to_vec()
-        };
-        ensure!(
-            bytes == fs::read(format!("{files}/streams/{path}"))?,
-            "wrong stream download: {path}"
-        );
+        let expected = fs::read(archive.join(path)).with_context(|| format!("reading {path}"))?;
+        check_stream_download(browser, path, &expected)?;
     }
     let link = browser.eval(
         "el('pilot-horizon').value='5';
@@ -3054,6 +3033,76 @@ fn press(browser: &mut Browser, key: &str, code: u8) -> Result<()> {
             json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
         )?;
     }
+    Ok(())
+}
+
+fn check_stream_download(browser: &mut Browser, path: &str, expected: &[u8]) -> Result<()> {
+    let selector = json!(format!(r#"a[download][href="{path}"]"#));
+    let link = format!("document.querySelector({selector})");
+    // Chrome throttles bursts of clicks. Exercise a real download per
+    // format, then hash the other linked bytes inside the browser.
+    if matches!(
+        path,
+        "horizon.json" | "series/traffic.csv" | "capture/events.jsonl"
+    ) {
+        let bytes = browser
+            .download(&format!("{link}.click()"))
+            .with_context(|| format!("downloading {path}"))?;
+        ensure!(bytes == expected, "wrong stream download: {path}");
+        return Ok(());
+    }
+    let href = browser.eval(&format!(
+        "const link={link};
+         if (link?.href===new URL({},location.href).href) return link.href;",
+        json!(path)
+    ))?;
+    let url = href
+        .as_str()
+        .with_context(|| format!("missing or misdirected stream download: {path}"))?;
+    check_published_digest(browser, url, &sha256(expected))
+}
+
+#[test]
+#[ignore = "requires Chrome; exercises linked downloads on loopback"]
+fn stream_download_recovery() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = "pilot/events.jsonl";
+    let bytes = b"\xff\n";
+    fs::create_dir(dir.path().join("pilot"))?;
+    fs::write(dir.path().join(path), bytes)?;
+    fs::write(
+        dir.path().join("index.html"),
+        format!(r#"<a download href="{path}">Events</a>"#),
+    )?;
+    let url = site::preview(dir.path().canonicalize()?, 0)?;
+    let mut browser = Browser::launch()?;
+    browser.open(&url)?;
+    browser.eval(
+        "const original=window.fetch;
+         window.reads=[];
+         window.fetch=(url,options)=>{
+            if (url!==document.querySelector('a').href || options.cache!=='no-store')
+                throw Error('unexpected download');
+            if (reads.push(url)===1) return Promise.resolve(new Response('',{status:503}));
+            return original(url,options);
+         }",
+    )?;
+    check_stream_download(&mut browser, path, bytes)?;
+    ensure!(browser.eval("return reads.length")? == 2);
+    // These would be indistinguishable after Response.text() decoding.
+    let err = check_stream_download(&mut browser, path, b"\xfe\n").unwrap_err();
+    ensure!(err.to_string().contains("SHA-256") && err.to_string().contains(path));
+    for change in [
+        "document.head.insertAdjacentHTML('beforeend','<base href=\"/elsewhere/\">')",
+        "document.querySelector('base').remove(); document.querySelector('a').remove()",
+    ] {
+        browser.eval(change)?;
+        let err = check_stream_download(&mut browser, path, bytes).unwrap_err();
+        ensure!(
+            err.to_string().contains("missing or misdirected") && err.to_string().contains(path)
+        );
+    }
+    ensure!(browser.eval("return reads.length")? == 3);
     Ok(())
 }
 
