@@ -10,6 +10,8 @@ use std::{
 };
 
 pub(crate) mod curves;
+pub(crate) mod dbscan;
+mod fingerprint;
 pub(crate) mod impute;
 mod loads;
 mod ratios;

@@ -278,6 +278,14 @@ If Chrome stays alive for 25 seconds without publishing its DevTools
 endpoint, the command closes it and tries once with a fresh profile.
 An early exit or failed lesson is reported immediately.
 Use `cargo xtask live` to compare the published site with the checkout.
+It checks downloaded bytes by SHA-256 and reports HTTP failures separately.
+Both preview and live checks open every operation in the evidence viewer,
+including the separate tree replays. To check just the viewer in Chrome
+from `docs/` without building the site, run this at the repository root:
+
+```sh
+cargo test --locked -p xtask --bin xtask playbook::evidence_viewer -- --ignored --exact --nocapture
+```
 
 `cargo xtask figures` exports all default PNGs and WebP previews into
 `target/figures`. Pass model IDs to render a subset. `cargo xtask cover`
