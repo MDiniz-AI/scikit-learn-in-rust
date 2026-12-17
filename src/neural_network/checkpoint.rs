@@ -1,14 +1,10 @@
 //! Check the complete continuation state before exposing a fitted network.
 use super::{Layer, MlpClassifierFit, MlpRegressorFit, Network};
-use crate::finite_matrix;
 use serde::{Deserialize, Deserializer, de::Error};
 
 impl Layer {
     pub(super) fn valid_shape_and_values(&self, shape: (usize, usize)) -> bool {
-        self.weights.dim() == shape
-            && self.biases.len() == shape.1
-            && finite_matrix(self.weights.view())
-            && self.biases.iter().all(|b| b.is_finite())
+        self.weights.dim() == shape && self.biases.len() == shape.1 && self.is_finite()
     }
 }
 

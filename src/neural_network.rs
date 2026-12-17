@@ -108,6 +108,12 @@ pub struct Layer {
     pub biases: Vector,
 }
 
+impl Layer {
+    fn is_finite(&self) -> bool {
+        finite_matrix(self.weights.view()) && crate::array_all(self.biases.view(), f64::is_finite)
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Targets<'a> {
     Regression(&'a Vector),

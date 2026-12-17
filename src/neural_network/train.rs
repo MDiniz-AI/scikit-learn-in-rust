@@ -149,9 +149,7 @@ impl Network {
                     return Err("non-finite MLP loss during training");
                 }
                 self.optimizer.step(&mut self.layers, &gradients);
-                if self.layers.iter().any(|l| {
-                    !finite_matrix(l.weights.view()) || l.biases.iter().any(|v| !v.is_finite())
-                }) {
+                if !self.layers.iter().all(super::Layer::is_finite) {
                     return Err("non-finite MLP parameters during training");
                 }
             }
@@ -190,7 +188,7 @@ impl Network {
             // is not a resumable shuffle permutation.
             self.order = Vec::new();
         }
-        Ok(())
+        self.optimizer.check_update()
     }
 }
 

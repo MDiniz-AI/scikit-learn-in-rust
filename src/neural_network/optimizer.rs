@@ -112,6 +112,15 @@ pub(super) struct Optimizer {
 }
 
 impl Optimizer {
+    // A squared gradient can overflow while Adam's weight stays finite.
+    // Check once per training call, before publishing the new state.
+    pub(super) fn check_update(&self) -> Result<()> {
+        if !self.rate.is_finite() || !self.first.iter().chain(&self.second).all(Layer::is_finite) {
+            return Err("non-finite MLP optimizer state");
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "serde")]
     pub(super) fn valid_snapshot(&self, network: &super::Network) -> bool {
         // Refit resets the optimizer clock but not the sample counter. A
