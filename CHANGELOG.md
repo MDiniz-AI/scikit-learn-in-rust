@@ -14,8 +14,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   for more predictions. Repeat the comparisons on matched input bytes
   with balanced process order and independent checks of the answers.
 - Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/masked.md)
-  in a masked NMF experiment. Recheck the held-out losses with sparse
-  products and the native MovieLens bias model.
+  in a masked NMF experiment. `cargo xtask masked-nmf` rechecks the
+  held-out losses with sparse products and the Rust MovieLens bias model.
 - Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
   against the full training catalogue. Compare top-ten hits, coverage and
   query time for users with and without a previous like. Use `--check` to
@@ -41,12 +41,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   same data, then trace seven paths that changed near a cutoff.
 - [Test histogram boosting on duplicated predictors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/permutation.md).
   Moving one age column can cost nothing even when moving both raises
-  held-out log loss. Reproduce the controls on Adult and synthetic data.
+  held-out log loss. Run `cargo xtask permutation` on cached Adult data
+  and synthetic controls. Use `--check` to refit and verify a report.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
 - Follow **Reproduce this result** from any of the 15 notebook charts to
-  a checked table. Compare [288 settings with Python](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/anchors.md)
+  a checked table. Use `cargo xtask notebook-check` to compare
+  [288 settings with Python](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/anchors.md)
   and explore the limits of three Lean statements in Rust.
 - Use Rust `model_selection::panel` to [predict for returning or unseen groups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/panel.md)
   after a label delay. Trace each forecast to its fold and row, check
