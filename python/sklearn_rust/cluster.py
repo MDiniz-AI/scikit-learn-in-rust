@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _Estimator, _features, _integer, _seed, _unpack, _weight_vector
+from ._base import _array, _csr_rows, _Estimator, _features, _integer, _seed, _unpack, _weight_vector
 from .manifold import _spectral
 
 
@@ -141,7 +141,7 @@ class DBSCAN(_Estimator):
     def fit(self, X, y=None, sample_weight=None):
         x = self._checked_matrix(X)
         if hasattr(x, "tocsr"):
-            x = x.tocsr()
+            x = _csr_rows(x)
         elif x.dtype.kind == "O":
             x = _array(x)
         elif x.dtype.kind not in "biuf":
@@ -150,7 +150,7 @@ class DBSCAN(_Estimator):
         minimum = _integer(self.min_samples, "min_samples", 1)
         labels, core, count = _native.dbscan(_features(x), self.eps, minimum, weights)
         core = core.view(np.intp)
-        # Gather once in the original dtype and CSR family. With no core rows
+        # Gather from the rows used for clustering. With no core rows
         # scikit-learn returns an empty dense float64 matrix even for CSR.
         components = x[core] if core.size else np.empty((0, x.shape[1]))
         self.labels_, self.components_, self.n_clusters_ = labels, components, count

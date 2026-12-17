@@ -112,6 +112,42 @@ def test_dbscan_duplicate_coordinates_and_failed_sparse_refits(monkeypatch):
     assert_array_equal(model.components_.data, before.data)
 
 
+@pytest.mark.parametrize("family", ["matrix", "array"])
+@pytest.mark.parametrize("dtype,readings,total", [
+    (np.int8, [100, 100], 200), (bool, [True, True], 2),
+    (np.float32, [1e8, 1, -1e8], 1),
+])
+def test_dbscan_clusters_and_returns_the_same_duplicate_readings(family, dtype, readings, total):
+    values = np.array(readings, dtype=dtype)
+    n = len(values)
+    # A narrow reduction would turn 200 into -56, 2 into True, or 1 into 0.
+    # Compare with a reference that has already summed the coordinates exactly.
+    ref = DBSCAN(eps=abs(total) / 2, min_samples=1).fit([[total], [0]])
+    for name, args in [
+        ("coo", (values, ([0] * n, [0] * n))),
+        ("csr", (values, [0] * n, [0, n, n])),
+        ("csc", (values, [0] * n, [0, n])),
+    ]:
+        rows = getattr(sparse, f"{name}_{family}")(args, shape=(2, 1))
+        model = rust.DBSCAN(eps=ref.eps, min_samples=1).fit(rows)
+        assert_array_equal(model.labels_, ref.labels_)
+        assert_array_equal(model.core_sample_indices_, ref.core_sample_indices_)
+        assert_array_equal(model.components_.toarray(), ref.components_)
+        assert type(model.components_) is getattr(sparse, f"csr_{family}")
+        assert model.components_.dtype == np.float64
+        assert_array_equal(rows.data, readings)
+        assert rows.nnz == n
+
+
+def test_dbscan_keeps_unique_unsorted_integer_components_exact():
+    value = 2**53 + 1
+    x = sparse.csr_array(([value, 7], [1, 0], [0, 2]), shape=(1, 2))
+    fit = rust.DBSCAN(min_samples=1).fit(x)
+    assert fit.components_.dtype == x.dtype
+    assert fit.components_[0, 1] == value
+    assert_array_equal(x.indices, [1, 0])
+
+
 def test_dbscan_common_column_cannot_make_an_isolated_row_core():
     # Squaring the shared coordinate gives 2**72, where even adding 5**2
     # rounds away. The reference sparse norm/dot-product path loses the gap.
