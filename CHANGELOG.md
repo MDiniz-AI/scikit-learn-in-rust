@@ -52,6 +52,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - New Python `CountVectorizer` instances return `int64` counts. Pass
   `dtype="float64"` to keep floating-point counts. Older pickles keep
   their floating-point default. Use `sparse_output=True` for SciPy CSR.
+- Dense `CountVectorizer` and `TfidfVectorizer` queries on Python lists
+  and tuples can now write straight into the result in blocks of 256
+  notes. This avoids a second dense array for default integer counts.
+  [Trace the first count after 256 empty rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md#where-does-the-first-word-after-a-blank-block-go).
 - `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
   A zero input still adds no entry. Python hashes bytes directly, treats
   string values as `name=value`, and requires string or byte names for
