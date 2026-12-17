@@ -890,17 +890,56 @@ class LabelBinarizer(_Transformer):
 
 
 class MultiLabelBinarizer(_Transformer):
-    """Transform between iterable of iterables and a multilabel format."""
-    _params = ("sparse_output",)
+    """Encode each set of labels in learned or explicitly declared column order.
 
-    def __init__(self, *, sparse_output=False):
+    With ``classes`` set, ``fit`` leaves the input iterable untouched.
+    Unknown labels are ignored with one warning per transform.
+    """
+    classes = None  # wrappers saved before the classes option
+
+    def __init__(self, *, classes=None, sparse_output=False):
+        self.classes = classes
         self.sparse_output = sparse_output
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.target_tags.two_d_labels = True
+        return tags
+
+    @staticmethod
+    def _named_items(val):
+        # A pair such as ("station", 7) is a label, not a pipeline step.
+        return None
+
+    @staticmethod
+    def _transform(model, y, sparse):
+        output, unknown = model.transform(y, sparse)
+        if unknown:
+            warnings.warn(f"unknown class(es) {sorted(unknown, key=str)} will be ignored",
+                          stacklevel=3)
+        return _unpack(output)
+
     def _fit(self, y, sparse):
-        model, output = _native.MultiLabelBin.fit(y, sparse)
-        z = _unpack(output)
+        if not isinstance(self.sparse_output, (bool, np.bool_)):
+            raise ValueError("sparse_output must be a boolean")
+        if self.classes is None:
+            model, output = _native.MultiLabelBin.fit(y, sparse)
+            z = _unpack(output)
+        else:
+            if (isinstance(self.classes, (str, bytes, Mapping, Set))
+                    or not hasattr(self.classes, "__len__")):
+                raise ValueError("classes must be an ordered sequence or None")
+            model = _native.MultiLabelBin.from_classes(self.classes)
+            z = None if sparse is None else self._transform(model, y, sparse)
+        # Construct a vector explicitly: a list of equal-length tuples must
+        # not become a matrix, nor may a mixed vocabulary round large IDs.
         values = model.classes()
-        self.classes_ = np.asarray(values, dtype=_category_dtype(None, [values]))
+        limits = np.iinfo(np.intp)
+        integers = all(isinstance(v, int) and limits.min <= v <= limits.max for v in values)
+        classes = np.empty(len(values), dtype=int if integers else object)
+        classes[:] = values
+        self.classes_ = classes
         self._model = model
         return z
 
@@ -909,13 +948,17 @@ class MultiLabelBinarizer(_Transformer):
         return self
 
     def transform(self, y):
-        return _unpack(self._fitted().transform(y, bool(self.sparse_output)))
+        return self._transform(self._fitted(), y, bool(self.sparse_output))
 
     def fit_transform(self, y):
         return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, yt):
-        return [tuple(r) for r in self._fitted().inverse(_features(yt))]
+        model = self._fitted()
+        if hasattr(yt, "tocsr") and yt.ndim == 2 and 0 in yt.shape and not yt.nnz:
+            # The native CSR type requires two nonempty dimensions.
+            yt = np.empty(yt.shape)
+        return [tuple(r) for r in model.inverse(_features(yt))]
 
 
 def _ordinal_table(X, *, numeric=True):
