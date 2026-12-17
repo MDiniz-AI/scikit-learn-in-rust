@@ -151,14 +151,19 @@ attach the weights to different words.
 
 In the [seven-document check](../../tests/test_text_restart.py), `blue 東京`
 has nonzero columns 0 and 6; `green café` has 1 and 2. A blank document and
-one with no known words leave the last two rows empty. The resulting CSR
-offsets are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
+one with no known words leave rows three and four empty. The CSR offsets
+for these four queries are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
 because a singular vector can flip sign. **After reload** we require exact
 coordinates, even in a fresh Python process. Copying the pipeline preserves
 shared references within the copy, while refitting the original vocabulary
 cannot change the copy. Counts followed by a separate IDF transform give
 the same rows. For dictionary records, the test also checks a signed stored
 zero and a non-alphabetic column order.
+
+The projection check adds `red red red blue` as a fifth query. It repeats
+the fresh-process comparison with `vector__binary=True`, so `red` and
+`blue` each count once before weighting. [Try switching this parameter
+after fitting a classifier](../fitted-state.md#can-counting-a-word-once-change-the-winner).
 
 ## Which scikit-learn checks still fail?
 
