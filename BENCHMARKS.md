@@ -98,8 +98,9 @@ then checks paired timings and sampled process memory. Look for the
 reversal: the three Boolean flags take **more** space compressed.
 Pass one or more study JSON files to check additional runs offline.
 The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](docs/research/impute-storage.md#compare-native-fits-across-builds).
-Check fit and transform separately on the original data and two layouts
-of a second dense matrix.
+Making the same addition available for inlining [won 130 of 132 CSR fit pairs](docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings)
+at three storage densities. Check the slower macOS dense control and the
+separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
 
 Run `python3 benchmarks/studies/check_dbscan.py` to reconstruct
 [three encodings of one signed radius graph](docs/research/dbscan.md).

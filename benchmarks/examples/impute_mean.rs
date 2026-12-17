@@ -17,7 +17,7 @@ mod paired;
 const ROWS: usize = 32_768;
 
 #[derive(Parser)]
-#[command(about = "Check mean fills on the storage study and two layouts of ordinary dense data.")]
+#[command(about = "Check mean fills on three CSR densities and their dense controls.")]
 struct Args {
     #[command(flatten)]
     pairs: paired::Options,
@@ -27,8 +27,22 @@ struct Args {
 enum Layout {
     StudyDense,
     StudyCsr,
+    SpreadCsr,
+    FullCsr,
     Rows,
     Columns,
+}
+
+impl Layout {
+    // The same logical input must give the same statistics and every
+    // output value, independent of strides, storage, round and build.
+    fn input(self) -> Self {
+        match self {
+            Self::StudyDense | Self::StudyCsr => Self::StudyDense,
+            Self::FullCsr | Self::Rows | Self::Columns => Self::Rows,
+            Self::SpreadCsr => Self::SpreadCsr,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -78,10 +92,36 @@ fn reading(i: usize, j: usize) -> f64 {
     }
 }
 
+// Rotate the first column each row to visit the entire width. With a
+// stride of one even the zeros are explicit: a storage stress control.
+fn regular_csr(width: usize, stride: usize) -> Result<CsrMatrix<true>> {
+    let per_row = width / stride;
+    let mut columns = Vec::with_capacity(ROWS * per_row);
+    let mut values = Vec::with_capacity(ROWS * per_row);
+    for i in 0..ROWS {
+        for j in (i % stride..width).step_by(stride) {
+            columns.push(j);
+            values.push(reading(i, j));
+        }
+    }
+    CsrMatrix::with_missing(
+        (ROWS, width),
+        (0..=ROWS).map(|i| per_row * i).collect(),
+        columns,
+        values,
+    )
+    .map_err(Error::msg)
+}
+
 fn worker(Job { layout, repeats }: Job) -> Result<Trial> {
     let rule = SimpleImputer::new(Strategy::Mean);
-    let (fit, model, transform, x, out) = if layout == Layout::StudyCsr {
-        let x = study()?;
+    let sparse = match layout {
+        Layout::StudyCsr => Some(study()?),
+        Layout::SpreadCsr => Some(regular_csr(256, 8)?),
+        Layout::FullCsr => Some(regular_csr(64, 1)?),
+        Layout::StudyDense | Layout::Rows | Layout::Columns => None,
+    };
+    let (fit, model, transform, x, out) = if let Some(x) = sparse {
         let (fit, model) = measure(ROWS, repeats, || {
             rule.fit_sparse_with_options(&x, true).map_err(Error::msg)
         })?;
@@ -95,7 +135,8 @@ fn worker(Job { layout, repeats }: Job) -> Result<Trial> {
             Layout::Columns => {
                 Matrix::from_shape_fn((64, ROWS), |(j, i)| reading(i, j)).reversed_axes()
             }
-            _ => study()?.to_dense(),
+            Layout::StudyDense => study()?.to_dense(),
+            _ => unreachable!("CSR layouts are handled above"),
         };
         let (fit, model) = measure(ROWS, repeats, || {
             rule.fit_with_options(&x, true).map_err(Error::msg)
@@ -125,7 +166,7 @@ fn worker(Job { layout, repeats }: Job) -> Result<Trial> {
         } else {
             retained.push(j);
             let error = (stats[j] - total as f64 / n as f64).abs();
-            ensure!(error <= 1e-12, "column {j}: mean error {error}");
+            ensure!(error == 0., "column {j}: mean error {error}");
             max_abs_error = max_abs_error.max(error);
         }
     }
@@ -165,6 +206,8 @@ fn main() -> Result<()> {
     let jobs = [
         Layout::StudyDense,
         Layout::StudyCsr,
+        Layout::SpreadCsr,
+        Layout::FullCsr,
         Layout::Rows,
         Layout::Columns,
     ]
@@ -184,19 +227,17 @@ fn main() -> Result<()> {
                     == &trial.runner_sources_sha256,
                 "different benchmark sources"
             );
-            let study = matches!(job.layout, Layout::StudyDense | Layout::StudyCsr);
             let first = inputs
-                .entry(study)
+                .entry(job.layout.input())
                 .or_insert_with(|| trial.input_sha256.clone());
             ensure!(*first == trial.input_sha256, "logical input changed");
-            let key = (build.to_owned(), job.layout);
             let hashes = (&trial.statistics_sha256, &trial.output_sha256);
             let expected = results
-                .entry(key)
+                .entry(job.layout.input())
                 .or_insert_with(|| (hashes.0.clone(), hashes.1.clone()));
             ensure!(
                 (&expected.0, &expected.1) == hashes,
-                "non-repeatable answers"
+                "different mean statistics or projected cells"
             );
             println!(
                 "{build} round {round} {:?}: fit {:.3} ms, transform {:.3} ms, max error {:.3e}",
