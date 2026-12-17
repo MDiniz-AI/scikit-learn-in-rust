@@ -72,8 +72,8 @@ from .neighbors import (
 from .neural_network import BernoulliRBM, MLPClassifier, MLPRegressor
 from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
-    FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
-    MaxAbsScaler, MinMaxScaler, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
+    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
+    MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
     SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
@@ -141,44 +141,6 @@ __all__ = [
     "MultiOutputClassifier", "MultiOutputRegressor", "ClassifierChain", "RegressorChain",
     "RFE", "RFECV", "SelectFromModel", "SequentialFeatureSelector",
 ]
-
-
-class _Stateless(_OneToOne):
-    def fit(self, X, y=None):
-        x = _array(X)
-        if x.ndim != 2 or not x.size or not np.isfinite(x).all():
-            raise ValueError("Expected a nonempty finite feature matrix")
-        return self._store(True, x)
-
-    def transform(self, X):
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != getattr(self, "n_features_in_", x.shape[1]):
-            raise ValueError("Expected a matrix with matching feature count")
-        return _native.row_transform(x, *self._settings())
-
-
-class Binarizer(_Stateless):
-    """Return one for values strictly greater than the threshold."""
-    _params = ("threshold",)
-
-    def __init__(self, *, threshold=0.0):
-        self.threshold = threshold
-
-    def _settings(self):
-        return "binary", self.threshold
-
-
-class Normalizer(_Stateless):
-    """Normalize each row independently; leave zero rows unchanged."""
-    _params = ("norm",)
-
-    def __init__(self, norm="l2"):
-        self.norm = norm
-
-    def _settings(self):
-        if self.norm not in ("l1", "l2", "max"):
-            raise ValueError("norm must be 'l1', 'l2' or 'max'")
-        return self.norm, 0.0
 
 
 class StandardScaler(_OneToOne):
