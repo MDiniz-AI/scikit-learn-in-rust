@@ -14,8 +14,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   for more predictions. Repeat the comparisons on matched input bytes
   with balanced process order and independent checks of the answers.
 - Compare [missing ratings with observed zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/masked.md)
-  in a masked NMF experiment. Recheck the held-out losses with sparse
-  products and the native MovieLens bias model.
+  in a masked NMF experiment. `cargo xtask masked-nmf` rechecks the
+  held-out losses with sparse products and the Rust MovieLens bias model.
 - Run `cargo xtask movie-ranking` to [rank future MovieLens likes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ranking.md)
   against the full training catalogue. Compare top-ten hits, coverage and
   query time for users with and without a previous like. Use `--check` to

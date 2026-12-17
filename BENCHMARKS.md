@@ -2012,7 +2012,9 @@ training matrix, never a dense user-by-movie table.
 
 **Is an unrated movie a zero?** [Try a two-by-two example](docs/research/masked.md)
 and replay masked versus zero-filled NMF on twelve generated matrices and
-a warm slice of MovieLens. The two-bias model wins on all five real starts.
+a warm slice of MovieLens. With the ratings cached, `cargo xtask masked-nmf`
+checks both archives and reports how often masking beats both controls.
+The two-bias model wins on all five real starts.
 
 #### MovieLens 25M: will the next like make the top ten?
 

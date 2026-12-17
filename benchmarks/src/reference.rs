@@ -361,41 +361,44 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
 
 // Run only the repository's reference calculations. Their argument parsers
 // see the same options as a standalone invocation, never a shell command.
-fn research(py: Python<'_>, mode: &str) -> Result<()> {
+fn research() -> Result<()> {
     let mut args = env::args().skip(2);
-    let sys = py.import("sys")?;
-    let script = match mode {
-        "__notebook_check" => "benchmarks/notebook_anchors.py",
-        "__permutation" | "__check_permutation" => {
-            let root = args.next().context("missing temporary binding")?;
-            sys.getattr("path")?.call_method1("insert", (0, &root))?;
-            let loaded: std::path::PathBuf = py
-                .import("sklearn_rust._native")?
-                .getattr("__file__")?
-                .extract()?;
-            ensure!(loaded.starts_with(&root), "unexpected native binding");
-            if mode == "__permutation" {
-                "benchmarks/permutation_groups.py"
-            } else {
-                "benchmarks/check_permutation_groups.py"
-            }
-        }
+    let (script, native) = match args.next().as_deref() {
+        Some("notebook-check") => ("benchmarks/notebook_anchors.py", false),
+        Some("permutation") => ("benchmarks/permutation_groups.py", true),
+        Some("check-permutation") => ("benchmarks/check_permutation_groups.py", true),
+        Some("masked-nmf") => ("benchmarks/studies/masked_nmf.py", false),
+        Some("check-masked-nmf") => ("benchmarks/studies/check_masked_nmf.py", true),
         _ => anyhow::bail!("unknown reference calculation"),
     };
-    let argv: Vec<_> = std::iter::once(script.to_owned()).chain(args).collect();
-    sys.setattr("argv", argv)?;
-    py.import("runpy")?
-        .call_method1("run_path", (script, py.None(), "__main__"))?;
-    sys.getattr("stdout")?.call_method0("flush")?;
-    Ok(())
+    let run = |py: Python<'_>, args: std::iter::Skip<env::Args>| -> Result<()> {
+        let sys = py.import("sys")?;
+        if script.starts_with("benchmarks/studies/") {
+            sys.getattr("path")?
+                .call_method1("insert", (0, "benchmarks/studies"))?;
+        }
+        let argv: Vec<_> = std::iter::once(script.to_owned()).chain(args).collect();
+        sys.setattr("argv", argv)?;
+        py.import("runpy")?
+            .call_method1("run_path", (script, py.None(), "__main__"))?;
+        sys.getattr("stdout")?.call_method0("flush")?;
+        Ok(())
+    };
+    if native {
+        let extension = args.next().context("missing study extension")?;
+        let digest = args.next().context("missing extension digest")?;
+        sklearn_bench::binding::with_extension(extension.as_ref(), &digest, |py, _, _| {
+            run(py, args)
+        })
+    } else {
+        Python::initialize();
+        Python::attach(|py| run(py, args))
+    }
 }
 
 fn main() -> Result<()> {
-    if let Some(mode @ ("__notebook_check" | "__permutation" | "__check_permutation")) =
-        env::args().nth(1).as_deref()
-    {
-        Python::initialize();
-        return Python::attach(|py| research(py, mode));
+    if env::args().nth(1).as_deref() == Some("__research") {
+        return research();
     }
     if env::args().nth(1).as_deref() == Some("__hdbscan") {
         let job = serde_json::from_reader(io::stdin())?;

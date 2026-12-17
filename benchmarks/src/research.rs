@@ -3,18 +3,23 @@
 use crate::{limit_threads, prepare, reference_env, run};
 use anyhow::{Result, ensure};
 use clap::Parser;
-use sklearn_bench::{cache, interpreter};
+use sha2::{Digest, Sha256};
+use sklearn_bench::{builds::hex, cache, interpreter};
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
 
-fn worker() -> Result<Command> {
+mod masked;
+pub use masked::masked_nmf;
+
+fn worker(mode: &str) -> Result<Command> {
     let mut cmd = Command::new(prepare(false)?);
     reference_env(&mut cmd)?;
     limit_threads(&mut cmd, 1);
-    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1")
+        .args(["__research", mode]);
     Ok(cmd)
 }
 
@@ -43,8 +48,7 @@ pub fn notebooks() -> Result<()> {
             "unknown or unstaged notebook: {id}"
         );
     }
-    let mut cmd = worker()?;
-    cmd.arg("__notebook_check");
+    let mut cmd = worker("notebook-check")?;
     if let Some(id) = args.book {
         cmd.args(["--book", &id]);
     } else if args.record {
@@ -67,43 +71,46 @@ struct Permutation {
     check: Vec<PathBuf>,
 }
 
+fn new_report(path: &Path) -> Result<()> {
+    ensure!(
+        !path.try_exists()?,
+        "choose a new report file: {}",
+        path.display()
+    );
+    Ok(())
+}
+
 pub fn permutation() -> Result<()> {
     let args = Permutation::parse_from(env::args().skip(1));
     if let Some(path) = &args.output {
-        ensure!(
-            !path.try_exists()?,
-            "choose a new report file: {}",
-            path.display()
-        );
+        new_report(path)?;
     }
     for path in &args.check {
         ensure!(path.is_file(), "missing study: {}", path.display());
     }
     cache::ADULT.verify()?;
-    let mut cmd = worker()?;
-    let package = tempfile::tempdir()?;
-    build_binding(package.path())?;
-    if args.check.is_empty() {
-        // The experiment verifies the cached files again just before loading them.
-        cmd.env("SKLEARN_BENCH", env::current_exe()?)
-            .arg("__permutation");
-    } else {
-        cmd.arg("__check_permutation");
+    if !args.check.is_empty() {
+        return run(native_worker("check-permutation")?.args(args.check));
     }
-    cmd.arg(package.path().canonicalize()?);
+    let mut cmd = native_worker("permutation")?;
+    // The experiment verifies the cached files again just before loading them.
+    cmd.env("SKLEARN_BENCH", env::current_exe()?);
     if let Some(path) = args.output {
         cmd.arg("--output").arg(path);
     }
-    run(cmd.args(args.check))
+    run(&mut cmd)
 }
 
-fn build_binding(root: &Path) -> Result<()> {
+fn native_worker(mode: &str) -> Result<Command> {
+    let mut cmd = worker(mode)?;
+    // This library is loaded only by our embedded interpreter. Link it to
+    // that same Python instead of switching PyO3 into wheel-building mode:
+    // toggling that flag invalidates the other worker on every invocation.
     let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cargo
         .env("PYO3_PYTHON", env::current_dir()?.join(interpreter()))
-        .env("PYO3_BUILD_EXTENSION_MODULE", "1")
         .args([
-            "rustc",
+            "build",
             "--quiet",
             "--release",
             "--locked",
@@ -111,29 +118,15 @@ fn build_binding(root: &Path) -> Result<()> {
             "sklearn-rust-python",
             "--lib",
         ]);
-    #[cfg(target_os = "macos")]
-    cargo.args(["--", "-C", "link-arg=-Wl,-undefined,dynamic_lookup"]);
     run(&mut cargo)?;
 
-    let package = root.join("sklearn_rust");
-    fs::create_dir(&package)?;
-    for entry in fs::read_dir("python/sklearn_rust")? {
-        let file = entry?;
-        if file.path().extension().is_some_and(|s| s == "py") {
-            fs::copy(file.path(), package.join(file.file_name()))?;
-        }
-    }
     // Both release artifacts use the active Cargo target directory.
     let lib = env::current_exe()?.with_file_name(format!(
         "{}_native{}",
         env::consts::DLL_PREFIX,
         env::consts::DLL_SUFFIX
     ));
-    let name = if cfg!(windows) {
-        "_native.pyd"
-    } else {
-        "_native.so"
-    };
-    fs::copy(lib, package.join(name))?;
-    Ok(())
+    let digest = hex(Sha256::new().chain_update(fs::read(&lib)?));
+    cmd.arg(lib).arg(digest);
+    Ok(cmd)
 }

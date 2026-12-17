@@ -276,6 +276,9 @@ fn main() -> Result<()> {
     if env::args().nth(1).as_deref() == Some("permutation") {
         return research::permutation();
     }
+    if env::args().nth(1).as_deref() == Some("masked-nmf") {
+        return research::masked_nmf();
+    }
     if env::args().nth(1).as_deref() == Some("notebook-check") {
         return research::notebooks();
     }

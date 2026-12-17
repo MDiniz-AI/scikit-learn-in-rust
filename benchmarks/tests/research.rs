@@ -21,32 +21,29 @@ fn a_study_cannot_replace_a_report_or_fit_with_a_damaged_cache() {
     let root = temp.path();
     let report = root.join("study.json");
     fs::write(&report, "saved").unwrap();
-    reject(
-        root,
-        &["permutation", "--output", "study.json"],
-        "choose a new report",
-    );
-    let adult = root.join("target/datasets/adult");
-    fs::create_dir_all(&adult).unwrap();
-    fs::write(adult.join("adult.data"), "truncated").unwrap();
-    for flag in ["--check", "--output"] {
-        let name = if flag == "--check" {
-            "study.json"
-        } else {
-            "new.json"
-        };
+    for (study, dataset, file) in [
+        ("permutation", "adult", "adult.data"),
+        ("masked-nmf", "movielens", "ml-25m.zip"),
+    ] {
         reject(
             root,
-            &["permutation", flag, name],
-            "cargo xtask dataset fetch adult",
+            &[study, "--output", "study.json"],
+            "choose a new report",
         );
+        let cache = root.join("target/datasets").join(dataset);
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join(file), "truncated").unwrap();
+        for (flag, name) in [("--check", "study.json"), ("--output", "new.json")] {
+            reject(
+                root,
+                &[study, flag, name],
+                &format!("cargo xtask dataset fetch {dataset}"),
+            );
+        }
+        assert_eq!(fs::read_to_string(cache.join(file)).unwrap(), "truncated");
     }
     assert_eq!(fs::read_to_string(report).unwrap(), "saved");
     assert!(!root.join("new.json").exists());
-    assert_eq!(
-        fs::read_to_string(adult.join("adult.data")).unwrap(),
-        "truncated"
-    );
 }
 
 #[test]

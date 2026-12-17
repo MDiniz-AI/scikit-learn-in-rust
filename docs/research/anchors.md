@@ -66,8 +66,9 @@ cargo test --locked --test proof_contracts
 
 Use `uv` for the pinned CPython 3.12 reference and Chrome for the
 reader test. `notebook-check` prints the calculations for a named chart
-or a count for each chart when run without a name. The Rust runner executes the cells, checks
-their saved output and matches each summary, SVG title and table value to
+or a count for each chart when run without a name. The Rust runner
+executes the cells, checks their saved output and matches each summary,
+SVG title and table value to
 the [reference archive](notebook-anchors.json). The archive records the
 calculation at [`01f75936`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/01f75936df115161a29f478ae7c5911601d65dca);
 use the checkout containing the table to check it. Its hash checks cover
@@ -82,8 +83,9 @@ with RidgeCV's stored squared error within `1e−10`. The numbers cover
 the displayed summaries, not every pixel or intermediate model state.
 
 To refresh intentionally, run `cargo xtask notebooks --write`, review and
-commit the fixture and calculation first. Run `cargo xtask notebook-check
---record` and check the diff. Re-run both checks without write flags.
+commit the fixture and calculation first. Run
+`cargo xtask notebook-check --record` and check the diff. Re-run both
+checks without write flags.
 When reporting a clean-checkout attempt include the git revision, OS, Rust,
 Python and browser versions, which command failed and the first differing
 frame. A generated table alone is not evidence of an independent rerun.
