@@ -204,7 +204,7 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
-            let probe=format!("const id={};",json!(id)) + "
+            let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
                 card.scrollIntoView({block:'center'});await frame();
                 const end=performance.now()+5000;
@@ -213,8 +213,11 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                 const control=card.querySelector('.play'), input=card.querySelector('input');
                 const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
                 const link=card.querySelector('[data-result]');
-                if(link.getAttribute('href')!==`notebooks/${id}.html#result-${id}-${initial}`)
-                    throw Error('wrong poster link '+id);
+                // Resizing the same document preserves the last scrubbed setting.
+                const expected=firstLayout ? initial : frames.length-1;
+                if(input.valueAsNumber!==expected ||
+                    link.href!==new URL(`notebooks/${id}.html#result-${id}-${expected}`,document.baseURI).href)
+                    throw Error(`wrong link for ${id} at ${innerWidth}px: ${link.href}`);
                 control.click();
                 if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
                 for (let i=0;i<frames.length;i++) {

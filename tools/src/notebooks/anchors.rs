@@ -69,15 +69,29 @@ pub(super) fn load() -> Result<Archive> {
     Ok(archive)
 }
 
-// A caption can contain extra numbers ("sensor 5"). Require each cell to
-// appear in order, at display precision, including any negative sign.
-fn matches_cells(summary: &str, values: &[String]) -> bool {
-    let mut tokens = summary
+// Some captions also mention the input, e.g. "Sensor 5 read 5.0".
+// Check the specific numbers for each column: a label or cutoff elsewhere
+// in the same sentence must not pass for a result.
+fn matches_cells(id: &str, summary: &str, values: &[String]) -> bool {
+    let positions: &[usize] = match id {
+        "ridge-cv" | "rain-rule" => &[1, 2, 3],
+        "variance-layout" => &[0, 2, 3],
+        "kmeans" => &[1, 2],
+        "sigmoid-step" => &[0, 1, 3],
+        "blank-note" => &[0, 3, 6],
+        "signed-votes" => &[2, 5, 8],
+        "fourth-row" => &[0, 6, 7],
+        _ => &[0, 1, 2, 3],
+    };
+    let tokens: Vec<_> = summary
         .split(|c: char| !c.is_ascii_digit() && !matches!(c, '-' | '+' | '.'))
-        .map(|token| token.trim_end_matches('.'));
-    values
-        .iter()
-        .all(|v| v.parse::<f64>().is_ok_and(f64::is_finite) && tokens.any(|t| t == v))
+        .map(|token| token.trim_end_matches('.'))
+        .filter(|token| token.bytes().any(|c| c.is_ascii_digit()))
+        .collect();
+    values.len() <= positions.len()
+        && values.iter().zip(positions).all(|(v, &index)| {
+            v.parse::<f64>().is_ok_and(f64::is_finite) && tokens.get(index) == Some(&v.as_str())
+        })
 }
 
 pub(super) fn table(archive: &Archive, id: &str, frames: &[(&str, &str)]) -> Result<String> {
@@ -207,7 +221,7 @@ python benchmarks/notebook_anchors.py --book {id}</code></pre>
             summary == row.summary
                 && svg.contains(&format!("<title>{summary}</title>"))
                 && row.values.len() == headings.len()
-                && matches_cells(summary, &row.values),
+                && matches_cells(id, summary, &row.values),
             "stale {id} result at frame {i}; check the Python anchors"
         );
         let (setting, outputs) = row.values.split_first().context("missing chart setting")?;
@@ -228,15 +242,27 @@ python benchmarks/notebook_anchors.py --book {id}</code></pre>
 fn reject_truncated_reordered_or_unsigned_table_values() {
     let caption = "Sensor 5 read 10.2. Predictions: +1.00 and -0.20.";
     for cells in [
+        ["5", "+1.00", "-0.20"],
         ["0.2", "+1.00", "-0.20"],
         ["10.2", "-0.20", "+1.00"],
         ["10.2", "+1.00", "0.20"],
         ["10.2", "+1.0", "-0.20"],
     ] {
-        assert!(!matches_cells(caption, &cells.map(String::from)));
+        assert!(!matches_cells(
+            "ridge-cv",
+            caption,
+            &cells.map(String::from)
+        ));
     }
     assert!(matches_cells(
+        "ridge-cv",
         caption,
         &["10.2", "+1.00", "-0.20"].map(String::from)
+    ));
+    let tied = "Zero-weight row at 1.00. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9.";
+    assert!(!matches_cells(
+        "fourth-row",
+        tied,
+        &["1.00", "2", "9"].map(String::from)
     ));
 }
