@@ -50,6 +50,18 @@ theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
     ite_eq_right (Int.ne_of_gt reading), ite_eq_right (Int.ne_of_gt positive)]
   exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
 
+-- In the layout study the training grid uses even ticks, the held-out
+-- grid odd ones. Changing the origin or positive unit preserves separation.
+-- A constant column has training tick zero and uses a unit divisor.
+theorem extrema_disjoint_ticks (origin unit a b : Int) (positive : 0 < unit) :
+    origin + unit * (2*a) ≠ origin + unit * (2*b - 1023) := by
+  by_cases h : 2*a < 2*b - 1023
+  · have := Int.mul_lt_mul_of_pos_left h positive
+    omega
+  · have rev : 2*b - 1023 < 2*a := by omega
+    have := Int.mul_lt_mul_of_pos_left rev positive
+    omega
+
 -- Clear the positive training span b-a. Two different readings at or
 -- above b have distinct scaled values, but clipping maps both to hi.
 -- No inverse, even with access to the fitted model, can recover both.

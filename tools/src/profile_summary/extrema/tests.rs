@@ -1,0 +1,74 @@
+use super::*;
+
+fn fixture() -> Result<Value> {
+    let path = crate::root()?.join("docs/profiles/extrema-m5-497.json");
+    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+}
+
+#[test]
+fn replay_keeps_the_slowdown_and_the_uncertain_fit() -> Result<()> {
+    let results = run::recorded("m5", run::M5)?;
+    assert!(results.contains("7/10 | 1.0024 [0.9999, 1.0121]"));
+    assert!(results.contains("0/10 | 0.7290 [0.7207, 0.7752] | 0.7291 | 0.7290"));
+    assert!(results.contains("0/12 | 0.7386 [0.7082, 0.7544]"));
+    assert!(results.contains("12/12 | 10.4922 [10.2106, 11.1049]"));
+    assert!(results.contains("47.625 → 47.594 (-0.031) | 16.547 → 16.547 (+0.000)"));
+    Ok(())
+}
+
+#[test]
+fn equal_answers_cannot_excuse_unmatched_inverse_strides_or_shared_wrong_inputs() -> Result<()> {
+    let mut report = fixture()?;
+    let inverse = report["runs"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["job"]["operation"] == "Inverse" && r["job"]["layout"] == "Columns")
+        .unwrap();
+    inverse["result"]["input_strides"] = json!([WIDTH, 1]);
+    assert!(summarize(&report).is_err());
+    let mut report = fixture()?;
+    // Feeding the clipped output to both inverses is consistent between
+    // workers but no longer tests extrapolation, even with matching hashes.
+    for row in report["runs"].as_array_mut().unwrap() {
+        if row["job"]["operation"] == "Inverse" {
+            row["result"]["input_sha256"] = json!(grid::GRID.clipped);
+        }
+    }
+    assert!(summarize(&report).is_err());
+    Ok(())
+}
+
+#[test]
+fn balanced_reordering_and_relabelled_builds_do_not_replay_the_seed() -> Result<()> {
+    let mut report = fixture()?;
+    report["runs"].as_array_mut().unwrap()[..4].rotate_left(2);
+    assert!(
+        summarize(&report)
+            .unwrap_err()
+            .to_string()
+            .contains("launch schedule")
+    );
+    let mut report = fixture()?;
+    report["runs"][0]["result"]["scaler_sha256"] =
+        report["runs"][1]["result"]["scaler_sha256"].clone();
+    assert!(summarize(&report).is_err());
+    Ok(())
+}
+
+#[test]
+fn catch_broken_clocks_and_memory_even_in_the_last_pair() -> Result<()> {
+    let original = fixture()?;
+    for field in [
+        "median_ms",
+        "rows_per_second",
+        "baseline_mib",
+        "peak_mib",
+        "extra_mib",
+    ] {
+        let mut changed = original.clone();
+        changed["runs"][159]["result"]["operation"][field] = json!(999_999.);
+        assert!(summarize(&changed).is_err(), "{field}");
+    }
+    Ok(())
+}

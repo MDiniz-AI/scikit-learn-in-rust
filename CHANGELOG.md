@@ -20,6 +20,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Choose a `feature_range` for `MinMaxScaler`. Both it and `MaxAbsScaler`
   support `clip` and Python `copy=False`. [Try two readings beyond the training maximum](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-inverse-recover-a-clipped-reading)
   to see why the inverse can recover only one endpoint after clipping.
+- Run `cargo xtask profile-extrema --check` to replay the
+  [MinMaxScaler layout experiment](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-clipping-save-a-pass).
+  It checks training, extrapolation, clipping and inverse transforms
+  separately. Pass a new directory instead to measure both revisions locally.
 
 ### Fixed
 
