@@ -146,17 +146,7 @@ impl RobustOptions {
                         values.push(v);
                     }
                 }
-                let zeros = count - values.len();
-                let negative = if zeros == 0 {
-                    0
-                } else {
-                    values.iter().filter(|&&v| v < 0.).count()
-                };
-                let mut sample = Sample {
-                    values: &mut values,
-                    negative,
-                    zeros,
-                };
+                let mut sample = Sample::new(&mut values, count);
                 if self.with_centering {
                     center[j] = sample.median();
                 }
@@ -181,9 +171,35 @@ struct Sample<'a> {
     values: &'a mut [f64],
     negative: usize,
     zeros: usize,
+    ordered: bool,
+    // At most two ranks each for the median and both percentiles.
+    pivots: [usize; 6],
+    used: usize,
 }
 
-impl Sample<'_> {
+impl<'a> Sample<'a> {
+    fn new(values: &'a mut [f64], count: usize) -> Self {
+        let zeros = count - values.len();
+        let negative = if zeros == 0 {
+            0
+        } else {
+            values.iter().filter(|&&v| v < 0.).count()
+        };
+        let mut ordered = values.is_sorted_by(|a, b| a.total_cmp(b).is_le());
+        if !ordered && values.is_sorted_by(|a, b| a.total_cmp(b).is_ge()) {
+            values.reverse();
+            ordered = true;
+        }
+        Self {
+            values,
+            negative,
+            zeros,
+            ordered,
+            pivots: [0; 6],
+            used: 0,
+        }
+    }
+
     // Select only ranks touched by the requested percentiles. In the
     // virtual zero run even a billion equal observations cost one branch.
     fn at(&mut self, rank: usize) -> f64 {
@@ -194,7 +210,23 @@ impl Sample<'_> {
         } else {
             rank - self.zeros
         };
-        *self.values.select_nth_unstable_by(index, f64::total_cmp).1
+        if self.ordered {
+            return self.values[index];
+        }
+        // A selected reading is already at its final rank. Searching only
+        // between the nearest fixed ranks preserves every previous partition.
+        let (mut start, mut end) = (0, self.values.len());
+        for &pivot in &self.pivots[..self.used] {
+            match index.cmp(&pivot) {
+                std::cmp::Ordering::Equal => return self.values[pivot],
+                std::cmp::Ordering::Less => end = end.min(pivot),
+                std::cmp::Ordering::Greater => start = start.max(pivot + 1),
+            }
+        }
+        self.values[start..end].select_nth_unstable_by(index - start, f64::total_cmp);
+        self.pivots[self.used] = index;
+        self.used += 1;
+        self.values[index]
     }
 
     fn median(&mut self) -> f64 {

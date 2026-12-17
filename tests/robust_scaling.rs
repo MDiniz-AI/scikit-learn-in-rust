@@ -5,6 +5,41 @@ use sklearn_rust::{
 };
 
 #[test]
+fn both_quantiles_can_land_on_the_same_side_of_the_median() -> Result<()> {
+    // A permutation of 0..258, followed by the same multiset in reverse
+    // order. The value at every fractional rank is the rank itself.
+    for n in [257, 258] {
+        let readings = Matrix::from_shape_fn((n, 3), |(i, j)| match j {
+            0 => (i * 41 % n) as f64,
+            1 => (n - 1 - i) as f64,
+            _ => i as f64,
+        });
+        for (lo, hi) in [
+            (0., 12.5),
+            (50., 50.),
+            (25., 75.),
+            (62.5, 87.5),
+            (87.5, 100.),
+        ] {
+            let fit = RobustOptions {
+                quantile_range: (lo, hi),
+                ..Default::default()
+            }
+            .fit(&readings)?;
+            let last = (n - 1) as f64;
+            let divisor = if lo == hi {
+                1.
+            } else {
+                last * (hi - lo) / 100.
+            };
+            assert!(fit.center().iter().all(|&v| v == last / 2.));
+            assert!(fit.scale().iter().all(|&v| v == divisor));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn every_sparse_rank_matches_a_sorted_dense_column() -> Result<()> {
     // Omitted zero, stored zero, negative, positive, and missing. Include
     // repeats, the all-missing column and both edges of a zero run.
