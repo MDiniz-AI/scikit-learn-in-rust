@@ -49,6 +49,62 @@ opposite signs. The mean across those two possibilities is still 2.
 identity for any two integer-valued rows with two features. It says
 nothing about the accuracy of any one fixed hash.
 
+## Does a cancelled word still count as present?
+
+Caption the two photos `cat dog` and `""`. A search for **any** animal
+should find just the first photo. What happens if you test whether its
+signed count is nonzero?
+
+```rust
+use sklearn_rust::feature_extraction::{HashingOptions, HashingVectorizer};
+
+fn main() -> sklearn_rust::Result<()> {
+    let captions = ["cat dog", "", "dog dog"];
+    let hash = HashingVectorizer(1);
+    for (binary, expected) in [(false, [0., -2.]), (true, [1., 1.])] {
+        let options = HashingOptions { binary, norm: None, ..Default::default() };
+        let x = hash.transform_sparse_with(captions, options)?;
+        let (offsets, _, values) = x.into_parts();
+        assert_eq!(offsets, [0, 1, 1, 2]);
+        assert_eq!(values, expected);
+    }
+    Ok(())
+}
+```
+
+The middle row starts and ends at position 1: there is no entry to fill.
+The first row has an entry, so binary mode replaces its **stored zero**
+with one. The last row also gets one, even though the word occurred twice.
+For a column receiving `p` positive and `n` negative hits, the two tests
+are `p + n > 0` and `p − n ≠ 0`. [Lean proves](../proofs/Baselines.lean)
+they disagree exactly when `p = n > 0`.
+
+**Try it:** use width 10 and `norm: Some(sklearn_rust::preprocessing::Norm::L1)`.
+In binary mode the two hit columns of `cat dog` now share one unit of
+mass. `dog dog` puts its whole unit in one column. Normalization comes
+last, so a binary transform can contain fractions.
+
+### Inspect the windows before hashing
+
+| Analyzer | Input | Length | Emitted windows |
+|---|---|---|---|
+| `word`, skip `and` | `Red and blue` | 2 | `"red blue"` |
+| `char` | `A猫!` | 2 | `"a猫"`, `"猫!"` |
+| `char_wb` | `A猫!` | 2 | `" a"`, `"a猫"`, `"猫!"`, `"! "` |
+| `char_wb` | `猫` | 4 to 6 | `" 猫 "` once |
+
+Use `HashingOptions::analyze` in Rust or `build_analyzer()` in Python
+to inspect one document. Default [Unicode word boundaries](../README.md#check-word-boundaries-before-training)
+match our fitted vectorizers. A callable analyzer receives decoded input
+and takes over all preprocessing and window selection.
+
+For a stream, pass an iterator to `transform_sparse_with` or reuse a
+buffer with `stream`, `push` and `finish`. The Rust path keeps the output
+and scratch space for the current document. Python uses that path for
+the built-in windows with float64 output. Custom token streams and other
+dtypes use `FeatureHasher`, which also buffers the contributions until
+they can be cast and combined.
+
 ## Where does rounding happen?
 
 Python defaults to numeric mappings and CSR output. With `input_type="pair"`
@@ -74,6 +130,14 @@ The [test](../benchmarks/tests/hashing_reference.rs) compares all row
 boundaries, columns and value bits, including raw non-UTF-8 bytes,
 empty rows, repeated names and exact cancellations.
 
+The [text comparison](reliability/runs/documents-b531ef6.txt) checks
+six more configurations on 65,539 documents. At width one, signed
+counts store 7,005 zeros among 55,455 entries. Binary mode stores
+the same coordinates with no zeros. The [float32 test](../tests/test_hashing_vectorizer.py)
+uses 4,097 repetitions: the square 16,785,409 rounds before it enters
+the double-precision sum for L2 normalization.
+
 [Replay the Python suites](../CONTRIBUTING.md#replay-the-encoder-suite) ·
 [Explore the evidence](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.FeatureHasher) ·
-[Compare transform time and memory](../BENCHMARKS.md#does-streaming-feature-names-help)
+[Compare dictionaries](../BENCHMARKS.md#does-streaming-feature-names-help) ·
+[Compare mixed and repeated words](../BENCHMARKS.md#what-if-every-word-repeats)
