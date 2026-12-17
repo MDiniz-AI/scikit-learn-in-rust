@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.
+- Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md).
+  Compare subgroup coverage and the cost of delayed answers with a
+  rolling window, then replay the endpoints and scores with Rust.
 
 ## 0.7.0 — 2026-12-17
 
