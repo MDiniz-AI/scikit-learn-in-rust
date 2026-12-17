@@ -91,6 +91,43 @@ fn reject_impossible_counts_but_keep_dense_negative_cutoffs() -> Test {
 }
 
 #[test]
+fn weighted_bernoulli_keeps_fractional_hits_across_an_unweighted_update() -> Test {
+    let x = array![[1.], [0.], [0.]];
+    let y = array![7, 7, 41];
+    let cfg = DiscreteOptions::from(BernoulliNB::default());
+    let mut fit = cfg.fit_with_prior_and_weights(
+        &x,
+        &y,
+        &[41, 7, 99],
+        Some(vec![2., 1., 1.]),
+        Some(&array![0.25, 0.75, 1.]),
+    )?;
+    fit.partial_fit(&x, &y)?;
+    let saved = to_value(&fit)?;
+    let mut restored: DiscreteModel = from_value(saved.clone())?;
+    assert_eq!(restored.feature_count()[[0, 0]], 1.25);
+    assert_eq!(restored.predict_proba(&x)?, fit.predict_proba(&x)?);
+    reject::<DiscreteModel>(
+        &saved,
+        &[
+            ("/weighted", json!(false)),
+            ("/class_count/data/0", json!(-1.)),
+            ("/class_count/data/0", json!(1.)),
+            ("/feature_count/data/2", json!(0.25)),
+        ],
+    );
+    restored.partial_fit_with_sample_weight(&x, &y, &array![0.5, 0.75, 1.])?;
+    assert_eq!(restored.class_count(), &array![4.25, 3., 0.]);
+    assert_eq!(restored.class_log_prior(), &array![2_f64.ln(), 0., 0.]);
+    assert!(
+        to_value(BernoulliNB::default().fit(&x, &y)?)?
+            .get("weighted")
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
 fn restart_with_required_hits_then_restore_smoothing() -> Test {
     let x = array![[1., 1., 0.], [0., 1., 0.], [0., 0., 0.]];
     let y = array![7, 7, 41];
