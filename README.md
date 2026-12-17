@@ -1174,10 +1174,12 @@ the first feature. [Periodic and sparse checks →](tests/splines.rs)
 one column for binary targets, while `MultiLabelBinarizer` treats each
 row as a set. [Choose the column order](docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
 with `from_classes` in Rust or `classes=` in Python, even before the
-first row arrives. For input features, use `OrdinalEncoder` for integer codes
-or `OneHotEncoder` for one indicator block per column. These Rust types
-accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
-include a sparse round trip with 10,000 categories.
+first row arrives.
+
+For input features, use `OrdinalEncoder` for integer codes or `OneHotEncoder`
+for one indicator block per column. Learn the order on training rows or
+declare it with `from_declared_categories` in Rust or `categories=` in
+Python. [Why do S and XL both decode as S?](docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
 
 In Python, `OneHotEncoder(drop="if_binary").fit([["tea"], ["coffee"]])`
 keeps just the tea indicator. Call `get_feature_names_out(["drink"])` for

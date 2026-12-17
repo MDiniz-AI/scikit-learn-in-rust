@@ -3731,10 +3731,67 @@
     },
     {
       "module": "preprocessing",
-      "name": "OrdinalEncoder",
-      "source": ["src/preprocessing/categorical.rs", "bindings/src/encoders.rs"],
-      "tests": ["tests/encoding.rs", "tests/test_ordinal.py", "benchmarks/tests/ordinal_reference.rs"],
+      "name": "OneHotEncoder",
+      "source": [
+        "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/checkpoint.rs",
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
+      ],
+      "tests": [
+        "tests/encoding.rs",
+        "tests/test_one_hot.py",
+        "tests/test_declared_categories.py",
+        "benchmarks/tests/ordinal_reference.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs"
+      ],
       "theorems": [
+        {
+          "name": "one_hot_zero_gap",
+          "path": "proofs/Baselines.lean",
+          "scope": "With ignored unknowns, dropping a first category or omitting it entirely gives the same decoder for each active bit, but different decoders for an all-zero block."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference ordinal_reference",
+          "date": "2026-12-17",
+          "options": "Declare a binary field, 131,073 permuted adjacent IDs ending at u64::MAX and a constant. Validate training rows and reload each drop policy (none, first, if_binary). Compare vocabulary order and every CSR offset, index and value for 32,769 held-out rows. Decode 4,097 independent sparse probes per policy, including empty blocks.",
+          "report": "docs/reliability/runs/categories-dfcad86.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference ordinal_reference",
+          "date": "2026-12-17",
+          "options": "Learn a constant, a binary field and adjacent unsigned IDs above the signed limit. After reload, compare all CSR offsets, indices and values on 4,097 new rows with ignored unknowns under each of three drop policies.",
+          "report": "docs/reliability/runs/categories-dfcad86.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "reloaded_one_hot_preserves_sparse_columns_above_signed_range",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "OrdinalEncoder",
+      "source": ["src/preprocessing/categorical.rs", "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"],
+      "tests": [
+        "tests/encoding.rs",
+        "tests/test_ordinal.py",
+        "tests/test_declared_categories.py",
+        "benchmarks/tests/ordinal_reference.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs"
+      ],
+      "theorems": [
+        {
+          "name": "declared_code_stability",
+          "path": "proofs/Baselines.lean",
+          "scope": "Every old ordinary index decodes to the same label under a new vocabulary exactly when the old vocabulary is a prefix of the new one. This is a statement about positions in a single field."
+        },
         {
           "name": "ordinal_roundtrip",
           "path": "proofs/Baselines.lean",
@@ -3742,6 +3799,16 @@
         }
       ],
       "checks": [
+        {
+          "command": "cargo xtask reference ordinal_reference",
+          "date": "2026-12-17",
+          "options": "Declare a binary field, 131,073 permuted adjacent IDs ending at u64::MAX and a constant. Validate the training table, then compare vocabulary order, 98,307 held-out codes (including unknowns set to −1) and 12,291 decoded values from independently chosen positions.",
+          "report": "docs/reliability/runs/categories-dfcad86.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "declared_ordinal_codes_and_independent_inverse_match",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
         {
           "command": "cargo xtask reference ordinal_reference",
           "date": "2026-12-16",
