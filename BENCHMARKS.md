@@ -92,10 +92,11 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
-For [sparse imputation](docs/research/impute-storage.md), compare the
-same 32,768 rows as dense values and compressed rows. The controls check
-every fill and flag, including an all-missing column, then compare output
-buffer sizes and sampled process memory.
+Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
+on the same 32,768 rows. Rust reconstructs the input and nine outputs,
+then checks paired timings and sampled process memory. Look for the
+reversal: the three Boolean flags take **more** space compressed.
+Pass one or more study JSON files to check additional runs offline.
 
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four

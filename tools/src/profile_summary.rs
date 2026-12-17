@@ -10,6 +10,7 @@ use std::{
 };
 
 pub(crate) mod curves;
+pub(crate) mod impute;
 mod loads;
 mod ratios;
 mod repeat;
