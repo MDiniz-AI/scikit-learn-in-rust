@@ -736,6 +736,34 @@ For the common-sign study use `--rounds 10 --order-seed 154` or
 cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json
 ```
 
+### Does launch order change the result?
+
+Suppose the first process always takes **2 ms** and the second **1 ms**.
+Run A before B, then B before A. Each wins once. The two A/B time ratios
+are 2 and ½, with median **1.25**. First / second stays at **2** in both
+rounds. A balanced schedule alone cannot rule out a launch effect.
+
+`cargo xtask profile-summary` reports both ratios when a seeded schedule
+reverses the two slots in every block. For the original Linux repeating
+SGD measurements above, first / second was 1.0006 and 0.9988. To check
+repeatability directly, keep the two frozen `sample_weight` executables
+and a nonzero, one-thread, seeded report from the same comparison:
+
+```sh
+cargo xtask weight-repeat target/ab-154.json target/original target/aa-154.json
+cargo xtask weight-repeat target/ab-154.json target/selected target/bb-154.json
+cargo xtask profile-summary target/ab-154.json target/aa-154.json target/bb-154.json
+```
+
+Each replay uses **one executable in both slots**, launching fresh
+processes in the recorded order for all six cases. It checks the worker
+hash before and after, verifies the model or metric digest against each
+original result and saves the source report hash. A/A and B/B measure
+variation in repeated runs. Only A/B compares different builds.
+The [Linux repeat](../.github/workflows/weight-controls.yml) makes two
+clean builds of each revision on separate runners. Compare pairs within
+each runner and keep the host results separate.
+
 ## Predicting after a zero fit
 
 With 65,536 training rows, 512 queries, four features and two targets,
