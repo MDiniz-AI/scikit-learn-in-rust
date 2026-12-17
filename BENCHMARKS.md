@@ -92,6 +92,13 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
+Run `python3 benchmarks/studies/check_centroid.py` to check
+[when a cheaper fit loses the race](docs/research/centroid.md).
+The same 4,096 six-term documents fit in far less memory as CSR. At
+2,048 columns the reference recovered its extra fit time by the second
+batch of 512 queries. Check the 32 empty-query ties and the slower
+dense fits before comparing the two layouts.
+
 Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
 on the same 32,768 rows. Rust reconstructs the input and nine outputs,
 then checks paired timings and sampled process memory. Look for the
