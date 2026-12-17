@@ -3,10 +3,10 @@
   "direct_count": 19,
   "pipeline_count": 10,
   "difference_count": 6,
-  "imported_count": 106,
-  "unknown_count": 101,
+  "imported_count": 107,
+  "unknown_count": 100,
   "untested_count": 0,
-  "passed_count": 106,
+  "passed_count": 107,
   "failed_count": 0,
   "estimators": [
     {
@@ -20817,18 +20817,55 @@
       "name": "RobustScaler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing/scaling.rs"
+        "src/preprocessing/scaling/robust.rs",
+        "src/preprocessing/scaling/checkpoint.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/robust_scaling.rs",
+        "tests/test_robust_scaling.py",
+        "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/robust.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "sparse_percentile_rank",
+          "scope": "Given ordered stored readings split at zero, inserting a run of zeros is equivalent to returning zero inside that run and shifting later ranks. This covers indexing, not floating-point interpolation."
+        }
+      ],
+      "checks": [
+        {
+          "test": "robust_percentiles_match_independent_readings_and_scores",
+          "revision": "6b57fda57db26b90a08e04e1371573e83b989b10",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 65538,
+          "options": "17 dense features, shuffled, repeated with NaNs, or ordered. After reload check medians exactly, then scales and two independent 4,097-row forward and inverse queries. Exact for default quartiles; tolerance 2e-14 × max(1, |reference|) for 12.5–87.5 percentiles with unit_variance=True.",
+          "command": "cargo xtask reference preprocessing_reference",
+          "report": "docs/reliability/runs/robust-6b57fda.txt"
+        },
+        {
+          "test": "robust_sparse_percentiles_count_implicit_zeros_after_restart",
+          "revision": "6b57fda57db26b90a08e04e1371573e83b989b10",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 16387,
+          "options": "257 CSR features including an empty column, stored zeros, NaNs and empty rows. Fit 0.5–99.5 percentiles without centering. After reload check every divisor, offset, index and stored output exactly on independent 4,097-row forward and inverse queries.",
+          "command": "cargo xtask reference preprocessing_reference",
+          "report": "docs/reliability/runs/robust-6b57fda.txt"
+        }
+      ],
       "benchmarks": []
     },
     {

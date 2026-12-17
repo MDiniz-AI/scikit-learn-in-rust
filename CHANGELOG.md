@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Choose `RobustScaler` percentiles, scale sparse columns without
+  centering, or reuse writable arrays with `copy=False`. [Why does one
+  missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-missing-zero-change-a-score)
 - Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
   its optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
   Training now rejects a non-finite optimizer update.
