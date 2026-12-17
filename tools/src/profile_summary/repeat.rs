@@ -57,6 +57,7 @@ impl Study {
         match args {
             ["--check"] if self == Self::Impute => impute::archive(),
             ["--check"] if self == Self::Query => query::archive(),
+            ["--check"] if self == Self::Dictionary => dictionary::archive(),
             ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
             [input, driver, lib, output] if self.wrapper().is_some() => {
                 replay(self, input, driver, Some(lib), output)
@@ -72,7 +73,7 @@ impl Study {
                         "usage: cargo xtask query-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
                     ),
                     Self::Dictionary => anyhow::bail!(
-                        "usage: cargo xtask dictionary-repeat PAIRS DRIVER LIB OUT | --check PAIRS AA BB"
+                        "usage: cargo xtask dictionary-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
                     ),
                 };
                 anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")

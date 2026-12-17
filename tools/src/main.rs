@@ -56,6 +56,7 @@ Usage: cargo xtask <command>
   query-repeat --check              Verify the mixed and all-absent query archives
   query-repeat --check PAIRS AA BB  Check both extension controls against the original run
   dictionary-repeat PAIRS DRIVER LIB OUT  Replay dictionary fits and queries on one wheel
+  dictionary-repeat --check               Verify archived dictionary fits and queries
   dictionary-repeat --check PAIRS AA BB   Compare both dictionary controls and the original
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline

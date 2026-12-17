@@ -3,7 +3,7 @@
 use super::{Study, check, digest, installed, ratios, sha256};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fmt::Write, fs};
+use std::{collections::BTreeMap, fmt::Write};
 
 #[cfg(test)]
 mod tests;
@@ -34,9 +34,7 @@ const ARCHIVES: &[(&str, &str, &str)] = &[
 ];
 
 fn triplet(revision: &str, fixture: &str) -> Result<[Vec<u8>; 3]> {
-    let root = crate::root()?.join("docs/profiles");
-    let read = |slot: &str| fs::read(root.join(format!("query-{revision}-{fixture}-{slot}.json")));
-    Ok([read("ab")?, read("aa")?, read("bb")?])
+    installed::triplet(&format!("query-{revision}-{fixture}"))
 }
 
 pub(super) fn archive() -> Result<()> {

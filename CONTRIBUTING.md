@@ -179,6 +179,17 @@ order. The only supplied fixture is seed 566 for the vocabulary shuffle.
 Run `cargo xtask reference dictionary_reference` for wide numeric
 records and [test the Python key identities](tests/test_dict_vectorizer.py)
 after selection and reload. Display names alone can hide a swapped column.
+For integer output, compare the stored dtype and values **before** any
+float conversion. Try [two adjacent counters](docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing),
+a tag that shares a numeric column, and an out-of-range unknown key.
+Check both the original CSR positions and the sum when tags repeat.
+
+For [dictionary timings](BENCHMARKS.md#does-a-numeric-dictionary-need-the-training-values),
+keep each wheel's `feature_extraction.py` beside its extension. Check
+the archived comparison with `cargo xtask dictionary-repeat --check`.
+For new timings use the same frozen driver for both wheels and both
+controls. Compare query starting RSS as well as its peak: memory left
+over from fitting can make the next call look unusually cheap.
 
 For `FeatureHasher`, pass `--feature-hasher` first. This mode runs the
 12 public cases without requiring pandas. It excludes the one test that

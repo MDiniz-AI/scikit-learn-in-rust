@@ -4,6 +4,13 @@ use super::{check_rate, ratios, sha256, side, worker_hashes};
 use crate::profile_summary::{measurement, median};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
+use std::fs;
+
+pub(super) fn triplet(stem: &str) -> Result<[Vec<u8>; 3]> {
+    let root = crate::root()?.join("docs/profiles");
+    let read = |slot: &str| fs::read(root.join(format!("{stem}-{slot}.json")));
+    Ok([read("ab")?, read("aa")?, read("bb")?])
+}
 
 pub(super) struct Wheels<'a> {
     builds: [&'a str; 2],

@@ -1,8 +1,28 @@
 //! The dictionary guard reuses the numeric fixtures of #202 and #566.
 //! Fit and query have different sample counts and separate RSS baselines.
-use super::{digest, installed, ratios};
+use super::{Study, check, digest, installed, ratios};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+
+#[cfg(test)]
+mod tests;
+
+// A/B, A/A, B/B, in that order, including the original trial bytes.
+const ARCHIVE: &str = "81f63a665f8c7a66be4d0cded00185cc53bb4980ad3fc856c23e791020c637a3";
+
+fn triplet() -> Result<[Vec<u8>; 3]> {
+    let files = installed::triplet("dictionary-98942542")?;
+    ensure!(
+        digest(&files.concat()) == ARCHIVE,
+        "changed dictionary archive"
+    );
+    Ok(files)
+}
+
+pub(super) fn archive() -> Result<()> {
+    print!("{}", check::read(Study::Dictionary, &triplet()?)?.text);
+    Ok(())
+}
 
 const TRAIN: u64 = 65_536;
 const QUERY: u64 = 16_385;
