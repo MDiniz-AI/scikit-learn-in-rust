@@ -557,6 +557,50 @@ def test_threshold_interpolates_different_probability_ranges():
     assert_allclose(actual.best_score_, expected.best_score_)
 
 
+class _ThresholdMargins:
+    def fit(self, x, y):
+        self.classes_ = np.unique(y)
+        return self
+
+    def decision_function(self, x):
+        return x[:, 0]
+
+
+@pytest.mark.parametrize("thresholds", [2, [0., 1.]])
+def test_threshold_retains_each_scalar_before_the_scorer_reuses_it(thresholds):
+    # The middle fold decides the winner, even between two large opposite scores.
+    large = np.finfo(float).max
+    values = iter([large, large, 0., 3., -large, -large])
+    scratch = np.empty(())
+
+    def score(actual, predicted):
+        scratch[()] = next(values)
+        return scratch
+
+    x = np.array([0., 1.] * 2)[:, None]
+    model = rust.TunedThresholdClassifierCV(
+        _ThresholdMargins(), cv=[([0, 1], [2, 3])] * 3, thresholds=thresholds,
+        scoring=score, store_cv_results=True,
+    ).fit(x, [0, 1] * 2)
+    assert next(values, None) is None
+    assert_array_equal(model.cv_results_["scores"], [0., 1.])
+    assert model.best_threshold_ == 1.
+    assert_array_equal(model.predict(x), [0, 1] * 2)
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf, [0., 1.]])
+def test_invalid_threshold_score_preserves_the_previous_winner(invalid):
+    x = np.array([0., 1.] * 2)[:, None]
+    model = rust.TunedThresholdClassifierCV(
+        _ThresholdMargins(), cv=2, thresholds=2, scoring="accuracy",
+    ).fit(x, [0, 1] * 2)
+    previous = model.estimator_
+    with pytest.raises(ValueError, match="finite.*score"):
+        model.set_params(scoring=lambda y, p: invalid).fit(x, [0, 1] * 2)
+    assert model.estimator_ is previous
+    assert_array_equal(model.predict(x), [0, 1] * 2)
+
+
 @pytest.mark.parametrize("base,method", [
     (rust.RidgeClassifier, "auto"), (rust.RidgeClassifier, "decision_function"),
     (rust.LogisticRegression, "auto"), (rust.LogisticRegression, "predict_proba"),

@@ -652,6 +652,25 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         return np.where(scores >= threshold, self.classes_[pos], self.classes_[1 - pos])
 
 
+# Every finite binary64 score is an integer multiple of 2**-1074.
+_CUTOFF_SCALE = 1 << 1074
+
+
+def _cutoff_units(value):
+    numerator, denominator = float(value).as_integer_ratio()
+    return numerator * (_CUTOFF_SCALE // denominator)
+
+
+def _add_cutoff_scores(total, scores):
+    if isinstance(total, np.ndarray):
+        # Keep the usual floating-point mean for the bounded built-in metrics.
+        total += scores
+        return
+    # Signed validation scores can cancel after a large or overflowing prefix.
+    for i, value in enumerate(scores):
+        total[i] += _cutoff_units(value)
+
+
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -709,15 +728,17 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 raise ValueError("When cv has several folds, refit cannot be False.")
         method = self._response_method(self.estimator)
         score_fn = self._score_fn(classes[1])
+        custom = callable(self.scoring)
         automatic = isinstance(self.thresholds, numbers.Integral)
         if automatic:
             count = _integer(self.thresholds, "thresholds", 2)
             curves = []
         else:
-            grid = np.asarray(self.thresholds, dtype=np.float64)
+            grid = np.array(self.thresholds, dtype=np.float64, copy=True)
             if grid.ndim != 1 or grid.size < 2 or not np.isfinite(grid).all():
                 raise ValueError("Expected at least two finite thresholds")
-            total = np.zeros_like(grid)
+            count = len(grid)
+        total = [0] * count if custom else np.zeros(count)
 
         # Unlike stacking, holdouts may omit rows or reuse them across folds.
         for train, test in splits:
@@ -735,17 +756,30 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 if np.isclose(grid[0], grid[-1]):
                     raise ValueError("Cannot optimize the decision threshold with constant predictions")
             held_out = y_arr[test]
-            scores = [score_fn(held_out, np.where(response >= t, m.classes_[1], m.classes_[0])) for t in grid]
+            scores = np.empty(count)
+            if custom:
+                response = response.copy()
+            for i, t in enumerate(grid):
+                predicted = np.where(response >= t, m.classes_[1], m.classes_[0])
+                value = score_fn(held_out.copy() if custom else held_out, predicted)
+                if custom and (np.ndim(value) or not math.isfinite(value)):
+                    raise ValueError("Expected one finite validation score per threshold")
+                # A callback can return the same scalar buffer on every call.
+                scores[i] = value
             if automatic:
                 curves.append((grid, scores))
             else:
                 # Explicit cutoffs are already aligned. Interpolating them
                 # would assume increasing order and corrupt descending grids.
-                total += scores
+                _add_cutoff_scores(total, scores)
 
         if automatic:
             grid = np.linspace(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
-            mean = np.mean([np.interp(grid, g, scores) for g, scores in curves], axis=0)
+            for knots, scores in curves:
+                _add_cutoff_scores(total, np.interp(grid, knots, scores))
+        if custom:
+            divisor = len(splits) * _CUTOFF_SCALE
+            mean = np.fromiter((value / divisor for value in total), float, count=count)
         else:
             mean = total / len(splits)
         best = np.argmax(mean)
