@@ -200,8 +200,9 @@ Use `cargo xtask forest-replay 1081` to
 and see which tree changed that prediction.
 
 **What if only the axes turn?** [Rotate the same 800 points](docs/research/rotations.md)
-and count false alarms. Compare axis and oblique cuts on classification
-and isolation with identical training samples, then replay the paths.
+and count false alarms. `cargo xtask rotations` checks the diagram and
+replays the paths of axis and oblique trees on identical samples. Compare
+the score gains and throughput for each group of eight seeds.
 
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.
