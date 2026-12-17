@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 const STUDY: &str = "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310";
+const REFIT: &str = "e2461938dde54b1fafeee365f8c878329c47eb9f";
 const SGD: &str = "fit → reload → compare partial_fit with warm fit on the same rows";
 const ADAM: &str =
     "weighted Adam partial_fit → reload → weighted update → labels and probabilities";
@@ -187,7 +188,12 @@ fn validation(row: &Measurement, historical: bool) -> Result<()> {
 }
 
 pub(super) fn verify(report: &Report) -> Result<()> {
-    if report.revision != STUDY && !report.records.iter().any(|r| r.operation == SGD) {
+    if !matches!(report.revision.as_str(), STUDY | REFIT)
+        && !report
+            .records
+            .iter()
+            .any(|r| matches!(r.operation.as_str(), SGD | ADAM | HOLDOUT))
+    {
         return Ok(());
     }
     ensure!(report.format == Some(3) && report.reference_version == "1.10.0");
@@ -302,7 +308,7 @@ mod tests {
     #[test]
     fn a_later_revision_cannot_inherit_the_old_validation_choice() -> Result<()> {
         let mut report = archive();
-        report.revision = "a".repeat(40);
+        report.revision = REFIT.into();
         assert!(verify(&report).is_err());
         let index = report
             .records
@@ -317,6 +323,38 @@ mod tests {
         verify(&report)?;
         report.revision = STUDY.into();
         assert!(verify(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_refit_changes_only_the_selected_bias_and_prediction() -> Result<()> {
+        let read = |bytes: &str| serde_json::from_str::<Value>(bytes);
+        let mut before = read(include_str!(
+            "../../../../docs/reliability/runs/operations-5d5d67c.json"
+        ))?;
+        let after = read(include_str!(
+            "../../../../docs/reliability/runs/operations-e246193.json"
+        ))?;
+        assert_eq!(before["revision"], STUDY);
+        assert_eq!(after["revision"], REFIT);
+        let row = before["records"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["operation"] == HOLDOUT)
+            .unwrap();
+        for key in ["fit · Bias", "fit · Prediction"] {
+            let index = row["outputs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|name| name == key)
+                .unwrap();
+            row["rust"][index] = row["reference"][index].clone();
+        }
+        row["observed"] = json!(0.);
+        row["reason"] = Value::Null;
+        assert_eq!(before["records"], after["records"]);
         Ok(())
     }
 }
