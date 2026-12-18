@@ -1,0 +1,275 @@
+'use strict';
+
+const el = id => document.getElementById(id);
+const engines = {baseline: 'Old Rust', rust: 'New Rust', sklearn: 'Python'};
+const recordings = {
+  screen: 'd6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693',
+  paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
+  quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946'
+};
+const datasets = {
+  adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
+  arxiv: 'OGBN-Arxiv', bank: 'Bank Marketing', beir: 'BEIR / SciFact', bike: 'Bike Sharing',
+  cancer: 'Breast Cancer Wisconsin', cifar: 'CIFAR-10', concrete: 'Concrete Strength',
+  cover: 'Forest CoverType', credit: 'Home Credit Default Risk', digits: 'Digits', ecg: 'ECG5000',
+  electricity: 'Electricity', energy: 'Energy Efficiency', esc: 'ESC-50', fashion: 'Fashion-MNIST',
+  fraud: 'Credit Card Fraud', har: 'Human Activity Recognition', housing: 'California Housing',
+  ieee: 'IEEE-CIS Fraud', imdb: 'IMDb Reviews', m5: 'M5 Forecasting', mnist: 'MNIST',
+  mol: 'OGBG-MolHIV', movies: 'MovieLens 100K', news: '20 Newsgroups', olist: 'Olist',
+  porto: 'Porto Seguro', rossmann: 'Rossmann Store Sales', santander: 'Santander Transactions',
+  shuttle: 'Shuttle', thyroid: 'AnnThyroid', veterans: 'Veterans Lung Cancer'
+};
+const metrics = {
+  accuracy: 'Accuracy ↑', anomaly_ap: 'Average precision ↑', ari: 'Adjusted Rand index ↑',
+  average_precision: 'Average precision ↑', c_index: 'Concordance ↑', gini: 'Normalized Gini ↑',
+  load_rmse: 'Mean load RMSE ↓', log_rmse: 'Log RMSE ↓', macro_f1: 'Macro F1 ↑',
+  mae: 'MAE ↓', ndcg10: 'NDCG@10 ↑', rmse: 'RMSE ↓', rmspe: 'RMSPE ↓',
+  roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
+};
+const file = run => `../research/benchatlas-746357ff/${run}.jsonl`;
+const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
+const variant = r => [
+  r.estimator, r.model === 'calendar' && 'calendar',
+  r.options.n_estimators && `${r.options.n_estimators} trees`, r.tag.replace(/^(fold|seed)/, '$1 ')
+].filter(Boolean).join(' · ');
+const number = n => n.toLocaleString('en-US', {maximumSignificantDigits: 6});
+
+const cache = new Map();
+async function load(run) {
+  if (!Object.hasOwn(recordings, run)) throw Error('Unknown recording.');
+  const response = await fetch(file(run));
+  if (!response.ok) throw Error(`Could not load ${run}.jsonl (HTTP ${response.status}).`);
+  const bytes = await response.arrayBuffer();
+  if (!window.crypto.subtle) throw Error('Open the study over HTTPS or localhost to verify the recording.');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== recordings[run]) {
+    throw Error(`Checksum mismatch for ${run}.jsonl.`);
+  }
+  const [host, ...rows] = new TextDecoder().decode(bytes).trim().split('\n').map(line => JSON.parse(line));
+  return {host, rows};
+}
+
+function recording(run) {
+  if (!cache.has(run)) cache.set(run, load(run).catch(error => {
+    cache.delete(run);
+    throw error;
+  }));
+  return cache.get(run);
+}
+
+// A paired case has four round medians; each round has three timed calls.
+function time(row, engine, phase) {
+  const values = row.trials.map(t => t[engine][phase].median_ms).sort((a,b) => a-b);
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2;
+}
+const peak = (row, engine, phase) => Math.max(...row.trials.map(t => t[engine][phase].peak_mib));
+const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine, 'predict'));
+const fit = (r, e) => time(r, e, 'fit');
+const response = (r, e) => time(r, e, 'predict');
+
+function element(name, text, className) {
+  const node = document.createElement(name);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function overview(rows) {
+  const other = el('versus').value;
+  el('counts').replaceChildren();
+  for (const [label, measure] of [['Fit time', fit], ['Response time', response], ['Peak memory', rss]]) {
+    const group = element('div', '', 'count');
+    const tiles = element('div', '', 'tiles');
+    tiles.setAttribute('aria-hidden', 'true');
+    let lower = 0, equal = 0;
+    for (const row of rows) {
+      const gap = measure(row, 'rust') - measure(row, other);
+      if (gap < 0) lower++;
+      if (gap === 0) equal++;
+      const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
+      tile.title = `${datasets[row.name]} · ${variant(row)}: ${change(measure(row, other), measure(row, 'rust'))}`;
+      tiles.append(tile);
+    }
+    const line = element('div', label, 'line');
+    line.append(element('b', `${lower} / ${rows.length} lower`),
+      element('span', `${rows.length - lower - equal} higher, ${equal} equal`, 'sr-only'));
+    group.append(line, tiles);
+    el('counts').append(group);
+  }
+  el('legend').hidden = false;
+}
+
+function tableRow(body, label, values, format, bars = false) {
+  const tr = el(body).insertRow();
+  const th = element('th', label);
+  th.scope = 'row';
+  tr.append(th);
+  for (const value of values) {
+    const td = tr.insertCell();
+    td.textContent = format(value);
+    if (bars) {
+      const bar = element('span', '', 'bar');
+      bar.style.setProperty('--portion', value / Math.max(...values));
+      td.append(bar);
+    }
+  }
+}
+
+function drawTable(row, host) {
+  const {quality, trials} = row;
+  const values = fn => Object.keys(engines).map(e => fn(e));
+  const score = v => Math.abs(v) < 10 ? v.toFixed(6) : number(v);
+  el('numbers').replaceChildren();
+  tableRow('numbers', metrics[row.metric], values(e => quality[e].score), score);
+  if (row.ridge_errors) {
+    tableRow('numbers', 'Max solve error ↓', values(e => row.ridge_errors[e]), v => v.toExponential(2));
+  }
+  if ('adjusted_macro_f1' in quality.rust) {
+    tableRow('numbers', 'Adjusted F1 ↑', values(e => quality[e].adjusted_macro_f1), score);
+    tableRow('numbers', 'Class 5 recall, adjusted ↑', values(e => quality[e].adjusted_recall[4]), score);
+  }
+  tableRow('numbers', 'Fit · ms ↓', values(e => fit(row, e)), number, true);
+  tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
+  tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), v => v.toFixed(2), true);
+  el('measure').textContent = `${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.`;
+  el('calls').replaceChildren();
+  const calls = t => t.trials_ms.map(number).join(' · ');
+  trials.forEach((trial, i) => {
+    for (const [engine, stats] of Object.entries(trial)) {
+      tableRow('calls', `${i + 1} · ${engines[engine]}`, [stats.fit, stats.predict], calls);
+    }
+  });
+  for (const [engine, label] of Object.entries(engines)) {
+    tableRow('calls', `${label} range`, ['fit', 'predict'], phase => {
+      const all = trials.flatMap(t => t[engine][phase].trials_ms);
+      return `${number(Math.min(...all))} – ${number(Math.max(...all))}`;
+    });
+  }
+}
+
+function describe(row) {
+  const notes = [];
+  if (row.ridge_errors) {
+    notes.push('The maximum solve error is the largest prediction difference from independent, augmented least squares. Both new Rust and Python passed the 10⁻⁸ limit.');
+  } else if (row.quality.rust.sha256 === row.quality.baseline.sha256) {
+    notes.push('Old and new Rust output hashes match.');
+  }
+  if (row.model === 'ridge_class') notes.push(`Largest Rust margin change: ${row.margin_gap.baseline.toExponential(2)}.`);
+  if (row.model === 'cluster') notes.push('The Rust centers, inertia and iteration count also match.');
+  if (row.source.shared_pca_ms) notes.push(`Shared PCA took another ${number(row.source.shared_pca_ms)} ms.`);
+  if (row.model === 'online') notes.push('Fit sums all updates; response sums predictions made before each update. Both share a replay peak.');
+  if (row.model === 'retrieve') notes.push('Fit includes indexing; response includes ranking.');
+  if (row.model === 'isolation') notes.push(row.options.bootstrap ?
+    'All three sampled rows with replacement. Different libraries still draw different trees.' :
+    'Rust sampled rows with replacement. Python used its default without replacement. See the quality follow-up for matched sampling.');
+  if ('adjusted_macro_f1' in row.quality.rust) notes.push('Adjusted decisions divide probabilities by the square root of each training class count before choosing a label, outside the timer.');
+  if (row.naive != null) notes.push(`Control score: ${row.naive.toFixed(6)}.`);
+  return notes.join(' ');
+}
+
+function change(oldValue, newValue) {
+  const percent = 100 * (newValue / oldValue - 1);
+  if (!percent) return 'unchanged';
+  const amount = Math.abs(percent) < 0.01 ? '<0.01' : Number(Math.abs(percent).toPrecision(3));
+  return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
+}
+
+function display(row, host, updateURL) {
+  const run = el('run').value;
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('run', run);
+  url.searchParams.set('case', caseId(row));
+  url.hash = 'results';
+  el('share').href = url;
+  if (updateURL) history.replaceState(null, '', url);
+  el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
+  const [n, p, q] = row.shape.map(number);
+  el('shape').textContent = `${n} training rows · ${p} features · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
+  el('split').textContent = `${row.source.revision} · ${row.source.split}`;
+  el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
+  drawTable(row, host);
+  const delta = measure => change(measure(row, 'baseline'), measure(row, 'rust'));
+  el('comparison').textContent = `New vs old Rust: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
+  el('check').textContent = describe(row);
+  el('raw').textContent = JSON.stringify({host, row}, null, 2);
+  el('status').textContent = '';
+  el('result').hidden = false;
+  el('unavailable').hidden = true;
+}
+
+// Same engine order and units as benchmarks/benchatlas_report.py, one row per engine.
+function spreadsheet(run, rows) {
+  const lines = ['dataset,model,variant,seed,train,features,queries,metric,engine,score,log_loss,fit_ms,response_ms,us_per_query,fit_peak_MiB,query_peak_MiB,peak_MiB,result_sha256,trees,adjusted_macro_f1'];
+  for (const row of rows) {
+    for (const [engine, label] of Object.entries(engines)) {
+      const q = row.quality[engine];
+      const ms = response(row, engine);
+      lines.push([row.name, row.estimator, row.tag || row.model, row.seed, ...row.shape, row.metric,
+        label, q.score, q.log_loss, fit(row, engine), ms, 1000 * ms / row.shape[2],
+        peak(row, engine, 'fit'), peak(row, engine, 'predict'), rss(row, engine),
+        q.sha256, row.options.n_estimators, q.adjusted_macro_f1].join(','));
+    }
+  }
+  if (el('csv').href) URL.revokeObjectURL(el('csv').href);
+  el('csv').href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], {type:'text/csv'}));
+  el('csv').download = `benchatlas-${run}.csv`;
+  el('jsonl').href = file(run);
+  el('scope').textContent = `Entire recording · ${rows.length} cases · ${rows.length * 3} measurements`;
+}
+
+function unavailable(message) {
+  el('status').textContent = message;
+  el('result').hidden = true;
+  el('unavailable').hidden = false;
+}
+
+async function chooseRun(run, requested) {
+  el('run').value = run;
+  el('result').hidden = el('unavailable').hidden = true;
+  el('status').textContent = 'Checking the recording…';
+  for (const id of ['dataset', 'variant']) {
+    el(id).disabled = true;
+    el(id).replaceChildren();
+  }
+  try {
+    const {host, rows} = await recording(run);
+    if (el('run').value !== run) return;
+    const names = [...new Set(rows.map(r => r.name))].sort((a,b) => datasets[a].localeCompare(datasets[b]));
+    const select = el('dataset');
+    const options = el('variant');
+    select.replaceChildren(...names.map(id => new Option(datasets[id], id)));
+    const showVariants = (first, updateURL) => {
+      const group = rows.filter(r => r.name === select.value);
+      options.replaceChildren(...group.map(r => new Option(variant(r), caseId(r))));
+      options.disabled = false;
+      options.value = caseId(first || group[0]);
+      options.onchange = () => display(group[options.selectedIndex], host, true);
+      display(first || group[0], host, updateURL);
+    };
+    select.onchange = () => showVariants(null, true);
+    select.disabled = false;
+    spreadsheet(run, rows);
+    const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'screen' ? rows.find(r => r.name === 'fashion') : rows[0];
+    if (!initial) {
+      select.selectedIndex = -1;
+      unavailable('This case is not in the recording. Choose a dataset.');
+      return;
+    }
+    select.value = initial.name;
+    showVariants(initial, requested === undefined);
+  } catch (error) {
+    if (!el('run').value || el('run').value === run) unavailable(error.message);
+  }
+}
+
+recording('screen').then(({rows}) => {
+  el('versus').disabled = false;
+  el('versus').onchange = () => overview(rows);
+  overview(rows);
+}).catch(error => { el('counts').textContent = error.message; });
+
+const params = new URLSearchParams(location.search);
+el('run').onchange = () => chooseRun(el('run').value);
+chooseRun(params.get('run') || 'screen', params.get('case'));

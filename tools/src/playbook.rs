@@ -304,7 +304,81 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
             "wrong benchmark download: {file}"
         );
     }
+    check_benchatlas(browser, url)?;
     check_curves(browser, url)
+}
+
+#[test]
+#[ignore = "requires Chrome; replays the BenchAtlas recordings without datasets"]
+fn benchatlas_study() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.open(&format!("{url}benchmarks/"))?;
+    check_benchatlas(&mut browser, &url)
+}
+
+fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
+    let link = browser.eval("return document.querySelector('a[href=\"benchatlas.html\"]').href")?;
+    ensure!(link == format!("{url}benchmarks/benchatlas.html"));
+    browser.open(link.as_str().unwrap())?;
+    let mut share = Value::Null;
+    for width in [1280, 320] {
+        browser.resize(width, 850, 1.)?;
+        share = browser.eval(r#"
+            const ready=async()=>{
+                const end=performance.now()+5000;
+                while(el('result').hidden && performance.now()<end) await frame();
+                if(el('result').hidden) throw Error(el('status').textContent);
+            };
+            const choose=(id,value)=>{
+                el(id).value=value;
+                el(id).dispatchEvent(new Event('change'));
+            };
+            await ready();
+            choose('versus','sklearn');
+            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63')
+                throw Error('wrong comparison with scikit-learn');
+            for(const [run,expected] of [['screen',70],['quality',13],['paired',4]]) {
+                choose('run',run);
+                await ready();
+                const cases=new Set();
+                for(const dataset of el('dataset').options) {
+                    choose('dataset',dataset.value);
+                    for(const variant of el('variant').options) {
+                        choose('variant',variant.value);
+                        const key=new URL(el('share').href).searchParams.get('case');
+                        const {row}=JSON.parse(el('raw').textContent);
+                        const score=Number(el('numbers').rows[0].cells[2].textContent.replaceAll(',',''));
+                        const expectedScore=row.quality.rust.score;
+                        if(key!==variant.value || row.name!==dataset.value ||
+                           Math.abs(score-expectedScore)>Math.max(0.0000005,Math.abs(expectedScore)*5e-6) ||
+                           [...el('numbers').querySelectorAll('td')].some(c=>c.scrollWidth>c.clientWidth+1) ||
+                           /undefined|NaN/.test(el('result').textContent) ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error(`invalid ${run} case ${key} at ${innerWidth}px`);
+                        cases.add(key);
+                    }
+                }
+                const csv=await (await fetch(el('csv').href)).text();
+                if(cases.size!==expected || csv.trim().split('\n').length!==1+3*expected)
+                    throw Error('missing BenchAtlas results: '+run);
+            }
+            choose('dataset','news');
+            return el('share').href;
+        "#)?;
+    }
+    browser.open(share.as_str().context("missing BenchAtlas link")?)?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('result').hidden && performance.now()<end) await frame();
+             return el('run').value==='paired' && el('dataset').value==='news' &&
+                 el('calls').rows.length===15 && el('share').href===location.href"
+        )? == true,
+        "the shared News link lost its paired trials"
+    );
+    println!("Verified 87 BenchAtlas cases at 1280 and 320 px and the four-round permalink");
+    Ok(())
 }
 
 #[test]
@@ -3670,6 +3744,13 @@ pub fn live() -> Result<()> {
         "benchmarks/index.html",
         "benchmarks/report.json",
         "benchmarks/report.csv",
+        "benchmarks/benchatlas.html",
+        "benchmarks/benchatlas.css",
+        "benchmarks/benchatlas.js",
+        "research/benchatlas-746357ff/screen.jsonl",
+        "research/benchatlas-746357ff/paired.jsonl",
+        "research/benchatlas-746357ff/quality.jsonl",
+        "research/benchatlas-746357ff/ecg-training.json",
         "reliability/index.html",
         "reliability/style.css",
         "reliability/app.js",
