@@ -5,8 +5,10 @@ use checkpoint::{Test, reject};
 use serde_json::{from_slice, from_value, json, to_value, to_vec};
 use sklearn_rust::{
     array,
+    csr::CsrMatrix,
     feature_extraction::{
-        CountVectorizer, DictVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer,
+        CountVectorizer, DictVectorizer, TfidfIndex, TfidfOptions, TfidfTransformer,
+        TfidfVectorizer,
     },
     preprocessing::{PolynomialFeatures, PolynomialMap},
 };
@@ -73,6 +75,39 @@ fn only_unsmoothed_count_columns_can_have_infinite_idf() -> Test {
             ("/idf/0", json!(f64::MAX.to_bits())),
             ("/idf/1", json!(f64::NEG_INFINITY.to_bits())),
             ("/idf/1", json!(f64::NAN.to_bits())),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn an_index_keeps_the_original_feature_ids_in_a_wide_hash_space() -> Test {
+    let width = 100_000_000;
+    let docs = CsrMatrix::new(
+        (3, width),
+        vec![0, 1, 1, 2],
+        vec![width - 1, 7],
+        vec![2., 3.],
+    )?;
+    let opts = TfidfOptions {
+        use_idf: false,
+        ..Default::default()
+    };
+    let index = TfidfTransformer::fit_with_options(&docs, opts)?.index(&docs)?;
+    let payload = to_vec(&index)?;
+    assert!(payload.len() < 512);
+    let restored: TfidfIndex = from_slice(&payload)?;
+    let queries = CsrMatrix::new((2, width), vec![0, 1, 2], vec![7, 8], vec![1., 1.])?;
+    let (scores, ids) = restored.top_k(&queries, 2)?;
+    assert_eq!(scores, array![[1., 0.], [0., 0.]]);
+    assert_eq!(ids, array![[2, 0], [0, 1]]);
+    reject::<TfidfIndex>(
+        &to_value(index)?,
+        &[
+            ("/terms", json!([7, 7])),
+            ("/terms", json!([7, width])),
+            ("/terms", json!([7])),
+            ("/terms", json!(null)),
         ],
     );
     Ok(())

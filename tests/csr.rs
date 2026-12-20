@@ -61,6 +61,60 @@ fn document_frequency_ignores_repetition_and_held_out_terms() -> Result<()> {
 }
 
 #[test]
+fn indexed_tfidf_matches_full_products_including_zero_and_negative_scores() -> Result<()> {
+    let docs = array![
+        [0., 0., 0.],
+        [1., 0., 1.],
+        [1., 0., 1.],
+        [0., 1., 0.],
+        [0.1, 0., 0.],
+        [0., 0., 0.],
+    ];
+    let counts = array![[1., 0., 0.], [0., 0., 0.], [1., 3., 2.], [0.1, 0., 0.]];
+    let model = TfidfTransformer::fit_with_options(
+        &docs,
+        TfidfOptions {
+            sublinear_tf: true,
+            ..Default::default()
+        },
+    )?;
+    let index = model.index(&docs)?;
+    let products = model.transform(&counts)?.dot(&model.transform(&docs)?.t());
+    for k in 1..=docs.nrows() {
+        let (scores, ids) = index.top_k(&counts, k)?;
+        for (i, row) in products.rows().into_iter().enumerate() {
+            let mut expected: Vec<_> = (0..docs.nrows()).collect();
+            expected.sort_by(|&a, &b| row[b].partial_cmp(&row[a]).unwrap());
+            for j in 0..k {
+                assert_eq!(ids[[i, j]], expected[j]);
+                assert!((scores[[i, j]] - row[expected[j]]).abs() < 1e-14);
+            }
+        }
+    }
+    assert!(index.top_k(&counts, 0).is_err());
+    assert!(index.top_k(&counts, 7).is_err());
+    assert!(index.top_k(&array![[0.]], 1).is_err());
+    Ok(())
+}
+
+#[test]
+fn indexed_counts_reject_overflow_before_ranking() -> Result<()> {
+    let x = array![[f64::MAX], [0.]];
+    let index = TfidfTransformer::fit_with_options(
+        &x,
+        TfidfOptions {
+            norm: None,
+            use_idf: false,
+            ..Default::default()
+        },
+    )?
+    .index(&x)?;
+    assert!(index.top_k(&array![[2.]], 1).is_err());
+    assert_eq!(index.top_k(&array![[1.]], 1)?.0, array![[f64::MAX]]);
+    Ok(())
+}
+
+#[test]
 fn word_presence_precedes_log_tf_and_preserves_fitted_document_frequencies() -> Result<()> {
     let docs = ["goal goal rose", "goal"];
     let query = ["ROSE goal goal goal", "", "new", "rose rose"];
