@@ -71,6 +71,13 @@ Different libraries still draw different trees.
 
 ## Paired implementation checks
 
+The [Extra Trees recheck](../extra-trees.md) repeats all nine forest
+cases across six rounds. Median fit and response times improved in
+each case against the previous Rust build, with identical predictions.
+Against scikit-learn, Rust had the faster median fit in five cases,
+faster response in seven and lower peak worker RSS in all nine.
+[Compare the individual trials](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=forest#results).
+
 After this screen, [large CSR inputs](../csr-input-buffers.md) used
 less peak memory on Rossmann and IMDb, and [macOS RidgeClassifier](../dense-ridge-response.md)
 returned the same labels faster on Fashion-MNIST and Arxiv. A separate

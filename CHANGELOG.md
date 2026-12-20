@@ -37,6 +37,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Extra Trees skips repeated scans of constant columns and counts
+  class labels directly for unweighted Gini splits with 2–32 classes.
+  Random Forest and Extra Trees now process batches of queries in
+  blocks while preserving the order of every tree's vote.
+  [Nine Extra Trees comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md)
+  reproduced every prediction with faster median fits and responses.
 - Large SciPy CSR inputs can pass signed indices directly to Rust.
   [Peak worker memory](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md)
   fell by 48 MiB on Rossmann and 28 MiB on IMDb, with identical predictions.
