@@ -55,6 +55,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Sparse `MultinomialNB` visits each term's class weights together.
   On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md),
   `predict_proba` took 15.5 ms instead of 52.5 ms with identical probabilities.
+- [Dense multinomial logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md)
+  batches adjacent training rows and queries, preserving the order of
+  additions in the scores and gradients. On HAR, fit and response each
+  improved about 3× with identical probabilities.
 
 ### Fixed
 
