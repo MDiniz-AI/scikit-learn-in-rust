@@ -212,7 +212,30 @@ def quality_cost(row, engine):
     return score if row["metric"] in LOWER else -score
 
 
-def comparisons(rows):
+def joint_counts(rows, other):
+    """Require all earlier conditions on the very same case."""
+    matched = [r for r in rows if quality_cost(r, "rust") <= quality_cost(r, other)]
+    faster = [r for r in matched if all(timing(r, "rust", p) < timing(r, other, p)
+                                        for p in ("fit", "predict"))]
+    return len(matched), len(faster), sum(peak(r, "rust") < peak(r, other) for r in faster)
+
+
+def joint_comparisons(rows, groups):
+    yield "\n### Which cases met all four conditions?\n"
+    yield ("Each column shows **equal or better quality / also faster fit and response / "
+           "also lower peak RSS**. All conditions must hold on the same case against "
+           "the same reference. Ties count for quality only.\n")
+    yield "| Estimator | Cases | vs. scikit-learn | vs. old Rust |"
+    yield "|---|---:|---:|---:|"
+    estimators = defaultdict(list)
+    for row in rows:
+        estimators[row["estimator"]].append(row)
+    for label, cases in [*groups, *sorted(estimators.items())]:
+        counts = [" / ".join(map(str, joint_counts(cases, e))) for e in ("sklearn", "baseline")]
+        yield f"| {label} | {len(cases)} | {counts[0]} | {counts[1]} |"
+
+
+def comparisons(rows, *, joint=False):
     costs = (("Response", lambda r, e: timing(r, e, "predict"), "ms"),
              ("Fit", lambda r, e: timing(r, e, "fit"), "ms"),
              ("Peak worker RSS", peak, "MiB"))
@@ -233,6 +256,8 @@ def comparisons(rows):
                 gaps = [measure(r, "rust") - measure(r, other) for r in group]
                 counts.append(f"{sum(d < 0 for d in gaps)} / {gaps.count(0)} / {sum(d > 0 for d in gaps)}")
             yield f"| {label} ({len(group)}) | {name} | {counts[0]} | {counts[1]} |"
+    if joint:
+        yield from joint_comparisons(rows, groups)
     losses = [r for r in rows if quality_cost(r, "rust") > quality_cost(r, "sklearn")]
     if losses:
         yield "\n### Lower quality than scikit-learn\n"
@@ -311,8 +336,9 @@ def render(host, rows, old, new):
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
             f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
             f"one thread requested per engine.\n")
-    if host.get("benchmark_version", 0) >= 3:
-        yield from comparisons(rows)
+    version = host.get("benchmark_version", 0)
+    if version >= 3:
+        yield from comparisons(rows, joint=version >= 4)
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
     sparse_count = len(sparse_rows)

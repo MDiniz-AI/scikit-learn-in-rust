@@ -81,6 +81,22 @@ class WorkloadControls(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "margin comparison"):
                     validate_quality(row, host, row["name"])
 
+    def test_joint_counts_do_not_combine_wins_on_different_cases(self):
+        from benchatlas_report import joint_counts
+
+        def case(metric, score, fit, response, rss):
+            def cost(f, p, peak):
+                return dict(fit=dict(median_ms=f, peak_mib=peak),
+                            predict=dict(median_ms=p, peak_mib=1))
+
+            return dict(metric=metric, quality=dict(rust=dict(score=score), sklearn=dict(score=0.5)),
+                        trials=[dict(rust=cost(fit, response, rss), sklearn=cost(2, 2, 2))])
+
+        rows = [case("accuracy", 0.48, 1, 1, 1), case("mae", 0.51, 1, 1, 1),
+                case("accuracy", 0.55, 1, 2, 1), case("mae", 0.48, 3, 1, 1),
+                case("mae", 0.49, 1, 1, 2), case("accuracy", 0.4999999, 1, 1, 1)]
+        self.assertEqual(joint_counts(rows, "sklearn"), (4, 2, 1))
+
     def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
         from forest_gap import housing
         raw = np.arange(108_000, dtype="<f8")
