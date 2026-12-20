@@ -5,6 +5,10 @@ use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
     folds::Plan,
+    metrics::{
+        average_precision_score, average_precision_score_with_sample_weight, roc_auc_score,
+        roc_auc_score_with_sample_weight,
+    },
     model_selection::Split,
     parallel::try_map_bounded,
     sample_weight::{self, Rules},
@@ -16,26 +20,50 @@ use std::num::NonZeroUsize;
 pub enum LogisticScore {
     Accuracy,
     NegLogLoss,
+    /// Rank binary margins for the larger class label, grouping ties.
+    AveragePrecision,
+    /// Each validation set needs positive weight in both classes.
+    RocAuc,
+}
+
+type RowScore = fn(ndarray::ArrayViewMut1<'_, f64>, usize) -> f64;
+type RankScore = fn(&Labels, &Vector, Option<&Vector>) -> Result<f64>;
+
+enum Scorer {
+    Row(RowScore),
+    Rank(RankScore),
 }
 
 impl LogisticScore {
-    fn row(self, mut scores: ndarray::ArrayViewMut1<'_, f64>, truth: usize) -> f64 {
-        match self {
-            Self::NegLogLoss => -likelihood(scores.as_slice_mut().unwrap(), truth),
-            Self::Accuracy => {
+    fn scorer(self, outputs: usize) -> Result<Scorer> {
+        Ok(match self {
+            Self::NegLogLoss => {
+                Scorer::Row(|mut scores, truth| -likelihood(scores.as_slice_mut().unwrap(), truth))
+            }
+            Self::Accuracy => Scorer::Row(|scores, truth| {
                 let pred = if scores.len() == 1 {
                     usize::from(scores[0] > 0.)
                 } else {
                     argmax(scores.view())
                 };
                 f64::from(pred == truth)
-            }
-        }
+            }),
+            _ if outputs != 1 => return Err("ranking scores require a binary logistic model"),
+            Self::AveragePrecision => Scorer::Rank(|y, z, w| match w {
+                Some(w) => average_precision_score_with_sample_weight(y, z, w),
+                None => average_precision_score(y, z),
+            }),
+            Self::RocAuc => Scorer::Rank(|y, z, w| match w {
+                Some(w) => roc_auc_score_with_sample_weight(y, z, w),
+                None => roc_auc_score(y, z),
+            }),
+        })
     }
 }
 
 impl LogisticModel {
-    /// Weighted accuracy or mean log probability of the observed class.
+    /// Weighted accuracy, mean log probability or binary ranking score.
+    /// Both rankings treat the larger fitted class as positive.
     pub fn score<'a>(
         &self,
         x: impl Into<Features<'a>>,
@@ -43,20 +71,31 @@ impl LogisticModel {
         weights: Option<&Vector>,
         scoring: LogisticScore,
     ) -> Result<f64> {
+        let scorer = scoring.scorer(self.coef.nrows())?;
         let mut logits = self.decision_function(x)?;
         if y.len() != logits.nrows() {
             return Err("expected one label per row");
         }
+        let code = |label| {
+            self.classes
+                .binary_search(&label)
+                .map_err(|_| "unknown class in score")
+        };
+        let metric = match scorer {
+            Scorer::Rank(rank) => {
+                let truth = y.iter().copied().map(code).collect::<Result<Vec<_>>>()?;
+                let margins = logits.index_axis_move(Axis(1), 0);
+                return rank(&truth.into(), &margins, weights);
+            }
+            Scorer::Row(metric) => metric,
+        };
         sample_weight::check(weights, y.len(), Rules::FINITE_MASS)?;
         let (mut total, mut mass) = (0., 0.);
         for (i, row) in logits.rows_mut().into_iter().enumerate() {
-            let truth = self
-                .classes
-                .binary_search(&y[i])
-                .map_err(|_| "unknown class in score")?;
+            let truth = code(y[i])?;
             let w = weights.map_or(1., |w| w[i]);
             if w > 0. {
-                total += w * scoring.row(row, truth);
+                total += w * metric(row, truth);
                 mass += w;
             }
         }
@@ -135,7 +174,7 @@ struct Fold {
 }
 
 impl Objective<'_> {
-    fn score(&self, params: &[f64], test: &[usize], scoring: LogisticScore) -> Result<f64> {
+    fn score(&self, params: &[f64], test: &[usize], metric: RowScore) -> Result<f64> {
         let mut scores = Vector::zeros(self.outputs);
         let (mut value, mut mass) = (0., 0.);
         for &i in test {
@@ -144,7 +183,7 @@ impl Objective<'_> {
                 continue;
             }
             self.logits(params, i, scores.as_slice_mut().unwrap());
-            value += w * scoring.row(scores.view_mut(), self.codes[i]);
+            value += w * metric(scores.view_mut(), self.codes[i]);
             mass += w;
         }
         if mass <= 0. || !value.is_finite() {
@@ -192,6 +231,7 @@ impl LogisticRegressionCV {
     }
 
     fn fold(&self, obj: &Objective<'_>, rows: Option<&[usize]>, test: &[usize]) -> Result<Fold> {
+        let scorer = self.scoring.scorer(obj.outputs)?;
         let mut masked;
         let weights = if rows.is_some() {
             &obj.weights
@@ -211,6 +251,35 @@ impl LogisticRegressionCV {
         if seen.contains(&false) {
             return Err("each training fold needs weight in every class");
         }
+        match scorer {
+            Scorer::Row(metric) => {
+                self.path(obj, training, |params| obj.score(params, test, metric))
+            }
+            Scorer::Rank(rank) => {
+                // Reuse one margin buffer per active fold. Score with the
+                // original weights, not the mask used for training.
+                let truth = Labels::from_iter(test.iter().map(|&i| obj.codes[i]));
+                let weights = test
+                    .iter()
+                    .any(|&i| obj.weights[i] != 1.)
+                    .then(|| obj.weights.select(Axis(0), test));
+                let mut margins = Vector::zeros(test.len());
+                self.path(obj, training, |params| {
+                    for (&i, z) in test.iter().zip(&mut margins) {
+                        obj.logits(params, i, std::slice::from_mut(z));
+                    }
+                    rank(&truth, &margins, weights.as_ref())
+                })
+            }
+        }
+    }
+
+    fn path(
+        &self,
+        obj: &Objective<'_>,
+        training: Training<'_>,
+        mut validate: impl FnMut(&[f64]) -> Result<f64>,
+    ) -> Result<Fold> {
         let (nr, na) = (self.l1_ratios.len(), self.alphas.len());
         let (c, d) = (obj.outputs, obj.dim() / obj.outputs);
         let mut fold = Fold {
@@ -227,7 +296,7 @@ impl LogisticRegressionCV {
             for (a, &alpha) in self.alphas.iter().enumerate() {
                 let fit = obj.solve(training, alpha, ratio, params, self.max_iter)?;
                 params = fit.params;
-                let score = obj.score(&params, test, self.scoring)?;
+                let score = validate(&params)?;
                 fold.scores[[r, a]] = score;
                 fold.iterations[[r, a]] = fit.iterations;
                 fold.converged &= fit.gradient_norm <= self.tol;

@@ -2,6 +2,7 @@ use sklearn_rust::{
     Axis, Labels, Matrix, Result, Vector, array,
     csr::Features,
     linear_model::{LogisticRegression, LogisticRegressionCV, LogisticScore},
+    model_selection::Split,
 };
 
 #[test]
@@ -93,6 +94,68 @@ fn held_out_loss_uses_only_training_rows_and_matches_independent_fits() -> Resul
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn ranking_keeps_margin_order_after_probability_saturation() -> Result<()> {
+    let x = array![[-2.], [-1.], [1.], [2.], [1e5], [9e4], [9e4], [8e4], [7e4]];
+    let y = array![4, 4, 9, 9, 9, 4, 9, 4, 9];
+    let w = array![1., 1., 1., 1., 2., 1., 1., 2., 0.];
+    let split = Split {
+        train: vec![0, 1, 2, 3],
+        test: vec![6, 8, 5, 7, 4],
+    };
+    let csr = Features::from(&x).to_csr()?;
+    let test = x.select(Axis(0), &split.test);
+    let labels = y.select(Axis(0), &split.test);
+    let weights = w.select(Axis(0), &split.test);
+    // The second threshold admits a positive and a negative together.
+    // Of nine weighted pairs, eight win outright and one ties.
+    for (scoring, expected) in [
+        (LogisticScore::AveragePrecision, 11. / 12.),
+        (LogisticScore::RocAuc, 17. / 18.),
+    ] {
+        let cfg = LogisticRegressionCV {
+            scoring,
+            refit: false,
+            fit_intercept: false,
+            alphas: vec![1., 10.],
+            ..Default::default()
+        };
+        for design in [Features::from(&x), Features::from(&csr)] {
+            let fit = cfg.fit_with_splits(design, &y, std::slice::from_ref(&split), Some(&w))?;
+            assert!(fit.predict_proba(&test)?.column(1).iter().all(|&p| p == 1.));
+            assert!(fit.scores.iter().all(|&s| (s - expected).abs() < 1e-14));
+            assert_eq!(fit.alpha, 1.);
+            assert!((fit.score(&test, &labels, Some(&weights), scoring)? - expected).abs() < 1e-14);
+            assert!(fit.score(&test, &Labels::zeros(5), None, scoring).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ranking_requires_binary_models_and_auc_needs_both_validation_classes() -> Result<()> {
+    let x = Matrix::zeros((12, 2));
+    let y = Labels::from_shape_fn(12, |i| i % 2);
+    let mut w = Vector::ones(12);
+    w[1] = 0.;
+    w[3] = 0.;
+    let mut cfg = LogisticRegressionCV {
+        cv: 3,
+        scoring: LogisticScore::AveragePrecision,
+        alphas: vec![1.],
+        ..Default::default()
+    };
+    let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+    assert_eq!(fit.scores[[0, 0, 0]], 0.);
+    assert_eq!(fit.scores[[1, 0, 0]], 0.5);
+    assert_eq!(fit.score(&x, &y, None, LogisticScore::RocAuc)?, 0.5);
+    cfg.scoring = LogisticScore::RocAuc;
+    assert!(cfg.fit_with_sample_weight(&x, &y, &w).is_err());
+    let multi = Labels::from_shape_fn(12, |i| i % 3);
+    assert!(cfg.fit(&x, &multi).is_err());
     Ok(())
 }
 
