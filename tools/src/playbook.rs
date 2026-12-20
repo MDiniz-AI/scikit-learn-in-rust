@@ -343,7 +343,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  const screen={
@@ -449,6 +449,12 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==24 ||
                      !el('jsonl').href.endsWith('/research/ridge-products.jsonl')))
                       throw Error('the M5 forecast or the independent Ridge check is missing');
+                 if(run==='paths' &&
+                    (el('variant').value!=='shuttle-isolation-seed42-64' || el('calls').rows.length!==21 ||
+                     !el('check').textContent.includes('output hashes match') ||
+                     !el('check').textContent.includes('with replacement') ||
+                     !el('jsonl').href.endsWith('/research/isolation-paths.jsonl')))
+                     throw Error('the six-round Isolation Forest comparison is missing');
                  if(run==='histogram' &&
                     (el('variant').value!=='housing-hist' || !el('check').textContent.includes('output hashes match') ||
                      el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
@@ -467,8 +473,8 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                     for(const variant of el('variant').options) {
                         choose('variant',variant.value);
                         const key=new URL(el('share').href).searchParams.get('case');
-                        const {row}=JSON.parse(el('raw').textContent);
-                        if(run==='v5') {
+                        const {host,row}=JSON.parse(el('raw').textContent);
+                        if(host.benchmark_version>=5) {
                             const online=row.model==='online';
                             const rows=[...el('numbers').rows];
                             const labels=['Fit peak','Before fit','Fit increase','Query peak','Before query','Query increase'];
@@ -478,8 +484,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                     throw Error('interleaved updates have one shared memory peak');
                             } else {
                                 for(const [i,engine] of ['baseline','rust','sklearn'].entries()) {
-                                    const worker=row.trials[0][engine];
-                                    const values=[worker.fit,worker.predict].flatMap(p=>[p.peak_mib,p.baseline_mib,p.extra_mib]);
+                                    const values=['fit','predict'].flatMap(p=>{
+                                        const series=field=>row.trials.map(t=>t[engine][p][field]).sort((a,b)=>a-b);
+                                        const middle=xs=>(xs[(xs.length-1)>>1]+xs[xs.length>>1])/2;
+                                        return [series('peak_mib').at(-1),middle(series('baseline_mib')),middle(series('extra_mib'))];
+                                    });
                                     if(phases.length!==6 || phases.some((tr,j)=>!tr.cells[0].textContent.startsWith(labels[j]) ||
                                        tr.cells[i+1].textContent!==values[j].toFixed(2)))
                                         throw Error(`wrong memory breakdown: ${key} ${engine}`);
@@ -3913,6 +3922,8 @@ pub fn live() -> Result<()> {
         "research/benchatlas-v3/screen.jsonl",
         "research/benchatlas-v2/screen.jsonl",
         "research/extra-trees.jsonl",
+        "research/isolation-paths.jsonl",
+        "research/isolation-paths-batches.jsonl",
         "research/housing-neighborhood.jsonl",
         "research/housing-neighborhood-confirm.jsonl",
         "research/binary-logistic.jsonl",

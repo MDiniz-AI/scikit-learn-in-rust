@@ -14,6 +14,22 @@ from sklearn.exceptions import NotFittedError
 from sklearn_rust import IsolationForest
 
 
+@pytest.mark.parametrize("bootstrap", [False, True])
+def test_isolation_paths_are_independent_of_query_batch_and_storage(bootstrap):
+    rng = np.random.default_rng(651)
+    x = rng.choice([0., 0., 0., 1., 2., -3., np.nan], size=(533, 9))
+    model = IsolationForest(n_estimators=19, bootstrap=bootstrap, max_features=.6,
+                            random_state=7, contamination=.25).fit(x)
+    # Short independent walks provide the ordering and the threshold,
+    # including ties from repeated observations. Exercise a partial block.
+    query = np.vstack((x, x[::-1], np.zeros((1024, 9)), x[0:1]))
+    reference = np.concatenate([model.score_samples(part) for part in np.array_split(query, 79)])
+    assert model.offset_ == np.sort(reference[:len(x)])[133]
+    for rows in (query, np.asfortranarray(query), sparse.csr_matrix(query)):
+        assert_array_equal(model.score_samples(rows), reference)
+        assert_array_equal(model.predict(rows), np.where(reference < model.offset_, -1, 1))
+
+
 @pytest.mark.parametrize("exception,expected", [(1., [1, -1, 1]), (np.nan, [1, -1, -1])])
 def test_a_new_missing_value_and_a_missing_training_row_take_different_routes(exception, expected):
     # For seed 0 the sample has one exceptional row and three copies of

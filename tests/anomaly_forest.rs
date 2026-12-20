@@ -22,6 +22,22 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
 }
 
 #[test]
+fn uneven_isolation_depths_visit_every_query_once_per_tree() -> Result<()> {
+    // Each tree has one leaf at depth one and two at depth two. Reusing
+    // either partial row permutation for the second tree loses queries.
+    let x = array![[0.], [1.], [2.]];
+    let fit = IsolationForest::new().with_n_estimators(2).fit(&x)?;
+    let expected = fit.score_samples(&x)?;
+    for n in [128, 2049] {
+        let q = Matrix::from_shape_fn((n, 1), |(i, _)| (i % 3) as f64);
+        for (i, &score) in fit.score_samples(&q)?.iter().enumerate() {
+            assert_eq!(score, expected[i % 3]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn isolation_draws_distinguish_stored_nan_from_both_kinds_of_zero() -> Result<()> {
     // The first observation is missing. The next one explicitly stores
     // zero, the last two are empty. Neither sort of zero is missing.

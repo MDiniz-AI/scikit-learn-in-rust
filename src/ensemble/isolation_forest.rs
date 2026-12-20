@@ -252,15 +252,7 @@ impl FittedIsolationForest {
 
     fn scores(&self, x: &impl Table) -> Vector {
         let normalizer = average_path(self.max_samples);
-        Array1::from_iter((0..x.dimensions().0).map(|i| {
-            let path: f64 = self
-                .trees
-                .iter()
-                .map(|t| {
-                    let hit = t.apply(x, i);
-                    hit.depth as f64 + average_path(hit.count)
-                })
-                .sum();
+        let score = |path: f64| {
             if normalizer == 0. {
                 -0.5
             } else if self.bootstrap {
@@ -269,7 +261,52 @@ impl FittedIsolationForest {
             } else {
                 -2_f64.powf(-path / (self.trees.len() as f64 * normalizer))
             }
-        }))
+        };
+        let n = x.dimensions().0;
+        if n < 128 {
+            return Array1::from_iter((0..n).map(|i| {
+                let path = self
+                    .trees
+                    .iter()
+                    .map(|t| {
+                        let hit = t.apply(x, i);
+                        hit.depth as f64 + average_path(hit.count)
+                    })
+                    .sum();
+                score(path)
+            }));
+        }
+        // Rows reaching the same leaf share one path correction. Reordering
+        // rows within a block does not change the tree order for any row.
+        const BLOCK: usize = 1024;
+        let mut paths = Vector::zeros(n);
+        let (mut rows, mut scratch) = ([0; BLOCK], [0; BLOCK]);
+        for start in (0..n).step_by(BLOCK) {
+            let len = BLOCK.min(n - start);
+            let ids = &mut rows[..len];
+            for tree in &self.trees {
+                // The leaves finish at different depths, so neither scratch
+                // slice necessarily holds a permutation after a traversal.
+                for (i, row) in ids.iter_mut().enumerate() {
+                    *row = start + i;
+                }
+                tree.isolation_leaves(
+                    x,
+                    0,
+                    0,
+                    ids,
+                    &mut scratch[..len],
+                    &mut |depth, count, leaf| {
+                        let path = depth as f64 + average_path(count);
+                        for &i in leaf {
+                            paths[i] += path;
+                        }
+                    },
+                );
+            }
+        }
+        paths.mapv_inplace(score);
+        paths
     }
     pub fn decision_function(&self, x: &Matrix) -> Result<Vector> {
         Ok(self.score_samples(x)? - self.offset)

@@ -37,6 +37,7 @@
       <p class="key" id="v3OverviewNote" hidden>Includes the <a href="?run=v3&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v3/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
+      <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
@@ -118,6 +119,7 @@
           <option value="v2">Version 2 · 71 cases</option>
           <option value="screen">Original screen · 70 cases</option>
           <option value="forest">Extra Trees · 9 cases</option>
+          <option value="paths">Isolation Forest · 6 cases</option>
           <option value="housing">Housing · 2 recipes</option>
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="softmax">Multiclass logistic · 2 cases</option>
@@ -188,6 +190,29 @@
           </tbody>
         </table>
         <p>The largest training gain was on the molecular count table. Fit fell from 4,448 to 908 ms, still behind scikit-learn’s 874 ms.</p>
+      </div>
+    </div>
+    <div class="two" id="paths">
+      <div>
+        <h3>Isolation Forest · score queries by leaf</h3>
+        <p>Rows reaching the same leaf share one path calculation. Rust returned all 33,789 scores unchanged and answered faster than both the previous Rust wheel and scikit-learn in <b>36 of 36 pairs</b>.</p>
+        <p>Single queries still took about 5 µs in both Rust builds. Each library led on three average precision scores. On Shuttle seed 42, scikit-learn scored 0.9849 against Rust’s 0.9774.</p>
+        <p class="key"><a href="?run=paths&amp;case=shuttle-isolation-seed42-64&amp;vs=sklearn#results">Compare Shuttle with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-paths.md">Batch sizes and timing ranges</a></p>
+      </div>
+      <div>
+        <table class="paired" id="paths-measures">
+          <caption>Median response · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Split</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed42-64#results">AnnThyroid 42</a></th><td>5.96</td><td>1.73</td><td>10.15</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed43-64#results">AnnThyroid 43</a></th><td>5.87</td><td>1.69</td><td>10.22</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed44-64#results">AnnThyroid 44</a></th><td>6.64</td><td>1.67</td><td>8.74</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed42-64#results">Shuttle 42</a></th><td>45.79</td><td>13.88</td><td>35.96</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed43-64#results">Shuttle 43</a></th><td>54.37</td><td>13.25</td><td>38.86</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed44-64#results">Shuttle 44</a></th><td>43.19</td><td>12.53</td><td>41.25</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/isolation-paths.jsonl" download>Full batches ↓</a> · <a href="../research/isolation-paths-batches.jsonl" download>1–1,024 rows ↓</a></p>
       </div>
     </div>
     <div class="two" id="follow-ups">

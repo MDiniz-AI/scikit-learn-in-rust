@@ -57,6 +57,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   blocks while preserving the order of every tree's vote.
   [Nine Extra Trees comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md)
   reproduced every prediction with faster median fits and responses.
+- `IsolationForest` shares the path correction among queries reaching
+  the same leaf in batches of 128 rows or more. [Six AnnThyroid and Shuttle splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-paths.md)
+  reproduced all 33,789 scores with 72.9% less response time at the median.
 - Large SciPy CSR inputs can pass signed indices directly to Rust.
   [Peak worker memory](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md)
   fell by 48 MiB on Rossmann and 28 MiB on IMDb, with identical predictions.
