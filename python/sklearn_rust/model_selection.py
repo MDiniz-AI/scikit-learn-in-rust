@@ -269,17 +269,21 @@ def _score_value(scorer, est, x, y, params):
     return float(result)
 
 
-def _fit_score(est, x, y, train, test, routed, scorer):
+def _fit_score(est, x, y, train, test, routed, scorer, return_train):
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
-    _with_target(est.fit, _take_rows(x, fit_idx), _take_rows(y, train), routed.fit(train))
-    # Count both row selections in fit time, but gather validation rows
-    # after fit so the two feature copies do not have to coexist.
+    x_train, y_train = _take_rows(x, fit_idx), _take_rows(y, train)
+    _with_target(est.fit, x_train, y_train, routed.fit(train))
+    if not return_train:
+        del x_train, y_train  # By default the two feature copies need not coexist.
     x_test, y_test = _take_rows(x, score_idx), _take_rows(y, test)
     score_params = routed.score(test)
     fitted = perf_counter()
     score = _score_value(scorer, est, x_test, y_test, score_params)
-    return score, fitted - start, perf_counter() - fitted
+    elapsed = perf_counter() - fitted
+    # Match the reference: score_time covers only the held-out score.
+    training = _score_value(scorer, est, x_train, y_train, routed.score(train)) if return_train else None
+    return score, training, fitted - start, elapsed
 
 
 _Model = TypeVar("_Model")
@@ -325,6 +329,7 @@ class _Decision(Protocol[_Input, _Output]):
 class _BaseSearchCV(_Estimator, Generic[_Model]):
     estimator: _Model
     scoring: _Scoring = None  # Also the default for earlier pickles.
+    return_train_score: bool = False
     scorer_: Callable[..., float]
     multimetric_: bool
     refit: bool
@@ -348,14 +353,17 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
 
     def _evaluate(self, x, y, candidates, splits, routed, scorer):
         scores = np.empty((len(candidates), len(splits)))
+        train_scores = np.empty_like(scores) if self.return_train_score else None
         # Only scores need a column per fold. Reuse timing storage per row.
         times = np.empty((2, len(splits)))
         means = np.empty((2, len(candidates)))
         stds = np.empty_like(means)
         for i, params in enumerate(candidates):
             for j, (train, test) in enumerate(splits):
-                scores[i, j], times[0, j], times[1, j] = _fit_score(
-                    self._candidate(params), x, y, train, test, routed, scorer)
+                scores[i, j], training, times[0, j], times[1, j] = _fit_score(
+                    self._candidate(params), x, y, train, test, routed, scorer, self.return_train_score)
+                if train_scores is not None:
+                    train_scores[i, j] = training
             means[:, i] = times.mean(axis=1)
             stds[:, i] = times.std(axis=1)
         results = dict(_parameter_columns(candidates))
@@ -363,18 +371,24 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         for i, key in enumerate(("fit_time", "score_time")):
             results[f"mean_{key}"] = means[i]
             results[f"std_{key}"] = stds[i]
-        for j, values in enumerate(scores.T):
-            results[f"split{j}_test_score"] = values
-        average = scores.mean(axis=1)
-        if not np.isfinite(average).all():
-            warnings.warn(f"One or more of the test scores are non-finite: {average}",
-                          UserWarning, stacklevel=4)
-        results["mean_test_score"] = average
-        results["std_test_score"] = scores.std(axis=1)
-        results["rank_test_score"] = _search_ranks(average)
+        for name, matrix in (("test", scores), ("train", train_scores)):
+            if matrix is None:
+                continue
+            for j, values in enumerate(matrix.T):
+                results[f"split{j}_{name}_score"] = values
+            average = matrix.mean(axis=1)
+            if not np.isfinite(average).all():
+                warnings.warn(f"One or more of the {name} scores are non-finite: {average}",
+                              UserWarning, stacklevel=4)
+            results[f"mean_{name}_score"] = average
+            results[f"std_{name}_score"] = matrix.std(axis=1)
+            if name == "test":
+                results["rank_test_score"] = _search_ranks(average)
         return results, len(splits)
 
     def _run_search(self, X, y, candidates, groups, fit_params):
+        if not isinstance(self.return_train_score, (bool, np.bool_)):
+            raise ValueError("return_train_score must be a boolean")
         classifier = self._estimator_type == "classifier"
         y = None if y is None else _indexable(y)
         x = _search_input(X, y)
@@ -491,13 +505,14 @@ def _grid_candidates(space):
 
 class GridSearchCV(_BaseSearchCV[_Model]):
     """Exhaustive search. Maximize one score, defaulting to estimator.score."""
-    _params = ("estimator", "param_grid", "scoring", "cv", "refit")
+    _params = ("estimator", "param_grid", "scoring", "cv", "refit", "return_train_score")
 
     def __init__(self, estimator: _Model, param_grid: _Space, *, scoring: _Scoring = None,
-                 cv: Any = None, refit: bool = True):
+                 cv: Any = None, refit: bool = True, return_train_score: bool = False):
         self.estimator = estimator
         self.param_grid = param_grid
         self.scoring = scoring
+        self.return_train_score = return_train_score
         self.cv = cv
         self.refit = refit
 
@@ -573,16 +588,19 @@ def _parameter_samples(space, n_iter, random_state):
 
 class RandomizedSearchCV(_BaseSearchCV[_Model]):
     """Sample finite grid positions once each, or draw with replacement if any value has ``rvs``."""
-    _params = ("estimator", "param_distributions", "n_iter", "scoring", "cv", "refit", "random_state")
+    _params = ("estimator", "param_distributions", "n_iter", "scoring", "cv", "refit",
+               "random_state", "return_train_score")
 
     def __init__(self, estimator: _Model, param_distributions: _Space, *,
                  n_iter: int | np.integer[Any] = 10, scoring: _Scoring = None,
                  cv: Any = None, refit: bool = True,
-                 random_state: int | np.integer[Any] | np.random.RandomState | None = None):
+                 random_state: int | np.integer[Any] | np.random.RandomState | None = None,
+                 return_train_score: bool = False):
         self.estimator = estimator
         self.param_distributions = param_distributions
         self.n_iter = n_iter
         self.scoring = scoring
+        self.return_train_score = return_train_score
         self.cv = cv
         self.refit = refit
         self.random_state = random_state

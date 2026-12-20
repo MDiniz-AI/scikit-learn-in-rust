@@ -7,6 +7,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy.sparse import csr_matrix
 from sklearn import model_selection as ref
 from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.kernel_ridge import KernelRidge
 from sklearn.linear_model import Ridge
 from sklearn.metrics import make_scorer, mean_absolute_error
 
@@ -89,3 +90,50 @@ def test_targetless_scorer_and_failed_reselection_keep_the_last_refit():
         with pytest.raises(ValueError, match="scor"):
             search.set_params(scoring=invalid).fit(x)
         assert search.score(x) == -1.
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+def test_train_diagnostics_keep_pairwise_columns_and_never_choose_the_winner(kind):
+    rng = np.random.default_rng(654)
+    x = rng.normal(size=(18, 7))
+    gram = x @ x.T
+    y = rng.normal(size=len(x))
+    w = np.linspace(.25, 2., len(x))
+    splits = [(train[::-1], test) for train, test in ref.KFold(3).split(x)]
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=2, random_state=7)
+    opts.update(return_train_score=True, refit=False, scoring="neg_mean_absolute_error")
+    space = {"alpha": [.01, 100.]}
+    expected = getattr(ref, kind)(KernelRidge(kernel="precomputed"), space, cv=splits, **opts)
+    search = getattr(rust, kind)(rust.KernelRidge(kernel="precomputed"), space, cv=iter(splits), **opts)
+    actual = search.fit(gram, y, sample_weight=w).cv_results_
+    control = expected.fit(gram, y, sample_weight=w).cv_results_
+    assert actual.keys() == control.keys()
+    for key in control:
+        if key.endswith("_score"):
+            assert_allclose(actual[key], control[key], atol=1e-10, rtol=0)
+    assert search.best_params_ == expected.best_params_ == {"alpha": 100.}
+    assert actual["params"][actual["mean_train_score"].argmax()] == {"alpha": .01}
+    search.set_params(return_train_score=False, cv=splits).fit(gram, y)
+    assert not any("train_score" in key for key in search.cv_results_)
+
+
+def test_optional_training_calls_follow_validation_and_use_the_same_fit():
+    seen = []
+
+    def observe(model, x, y, sample_weight):
+        seen.append((model, x[:, 0].tolist(), list(sample_weight)))
+        return 0.
+
+    x = np.arange(6).reshape(-1, 1)
+    folds = [(np.array([5, 0, 2, 2]), np.array([1, 4]))]
+    search = rust.GridSearchCV(rust.DummyRegressor(), {}, cv=folds, scoring=observe, refit=False)
+    for training in (False, True):
+        seen.clear()
+        search.set_params(return_train_score=training).fit(x, x[:, 0], sample_weight=x[:, 0] + 1)
+        assert len(seen) == 1 + training
+        assert seen[0][1:] == ([1, 4], [2, 5])
+        if training:
+            assert seen[0][0] is seen[1][0]
+            assert seen[1][1:] == ([5, 0, 2, 2], [6, 1, 3, 3])
+    with pytest.raises(ValueError, match="return_train_score"):
+        search.set_params(return_train_score="False").fit(x, x[:, 0])
