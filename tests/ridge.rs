@@ -26,6 +26,12 @@ fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<
             .fit_with_sample_weight(&x, &y, &weights)?;
             let cfg = Ridge::new(alpha);
             let joint = cfg.solve(&x, signed.view(), Some(&weights), intercept)?;
+            if alpha < 1e-10 {
+                assert_eq!(
+                    fit.model.coef, joint.coef,
+                    "alpha={alpha}, intercept={intercept}"
+                );
+            }
             let margins = fit.decision_function(&x)?;
             for (j, target) in signed.columns().into_iter().enumerate() {
                 let control =
@@ -33,10 +39,11 @@ fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<
                 let gap = &margins.column(j) - &control.predict(&x)?.column(0);
                 assert!(gap.iter().all(|v| v.abs() < 1e-10));
                 let slope = &joint.coef.row(j) - &control.coef.row(0);
-                assert!(slope.iter().all(|v| v.abs() < 1e-10));
-                if alpha < 1e-10 {
-                    assert_eq!(fit.model.coef.row(j), control.coef.row(0));
-                }
+                assert!(
+                    slope.iter().all(|v| v.abs() < 1e-10),
+                    "alpha={alpha}, intercept={intercept}, target={j}: {slope:?}"
+                );
+                assert!((joint.coef[[j, 0]] - joint.coef[[j, 1]]).abs() < 1e-10);
             }
         }
     }
