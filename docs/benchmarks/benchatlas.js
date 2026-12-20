@@ -7,6 +7,7 @@ const recordings = {
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
+  v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
@@ -32,6 +33,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
@@ -107,6 +109,7 @@ function overview(rows, run) {
     losses[key] = [];
     const group = element('div', '', 'count');
     const tiles = element('div', '', 'tiles');
+    if (rows.length > 70) tiles.style.setProperty('--columns', Math.ceil(rows.length / 2));
     tiles.setAttribute('aria-hidden', 'true');
     let lower = 0, equal = 0;
     for (const row of rows) {
@@ -206,8 +209,10 @@ function drawTable(row, host) {
     tableRow('numbers', 'Fit CPU · ms ↓', values(e => cpuTime(row, e, 'fit')), number);
     tableRow('numbers', 'Response CPU · ms ↓', values(e => cpuTime(row, e, 'predict')), number);
   }
-  const builds = host.baseline_revision && host.candidate_revision ?
-    `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. ` : '';
+  // The original three recordings predate revision fields in the header.
+  const builds = !Object.hasOwn(comparisons, el('run').value)
+    ? `Rust fdfa4413 → 746357ff · scikit-learn ${host.sklearn}. `
+    : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
     (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
@@ -381,6 +386,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v3' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
@@ -399,4 +405,6 @@ async function chooseRun(run, requested, reference) {
 
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
-chooseRun(params.get('run') || 'screen', params.get('case'), params.get('vs'));
+// Case links published before the recording selector refer to the original screen.
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v3');
+chooseRun(initialRun, params.get('case'), params.get('vs'));
