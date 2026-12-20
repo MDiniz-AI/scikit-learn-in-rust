@@ -170,20 +170,28 @@ def spread(row, engine, phase):
 def spreadsheet(rows, stream):
     """One case per engine, keeping seeds and folds separate."""
     table = csv.writer(stream)
+    housing = any("seen_rmse" in row["quality"]["rust"] for row in rows)
+    extra = ["fitted_features", "seen_rmse", "unseen_rmse", "fit_cpu_ms", "response_cpu_ms"] if housing else []
     table.writerow(["dataset", "model", "variant", "seed", "train", "features", "queries", "metric",
                     "engine", "score", "log_loss", "fit_ms", "response_ms", "us_per_query",
                     "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256",
-                    "trees", "adjusted_macro_f1"])
+                    "trees", "adjusted_macro_f1", *extra])
     for row in rows:
         for engine, label in zip(ENGINES, LABELS):
             q = row["quality"][engine]
             response = timing(row, engine, "predict")
+            values = []
+            if housing:
+                values = [row["width"], q["seen_rmse"], q["unseen_rmse"]]
+                for p in ("fit", "predict"):
+                    stats = [t[engine][p] for t in row["trials"]]
+                    values.append(median(s["cpu_median_ms"] for s in stats) if "cpu_median_ms" in stats[0] else "")
             table.writerow([row["name"], row["estimator"], row["tag"] or row["model"], row["seed"],
                             *row["shape"], row["metric"], label, q["score"], q.get("log_loss", ""),
                             timing(row, engine, "fit"), response, 1000 * response / row["shape"][2],
                             peak(row, engine, ["fit"]), peak(row, engine, ["predict"]),
                             peak(row, engine), q["sha256"], row["options"].get("n_estimators", ""),
-                            q.get("adjusted_macro_f1", "")])
+                            q.get("adjusted_macro_f1", ""), *values])
 
 
 def render(host, rows, old, new):

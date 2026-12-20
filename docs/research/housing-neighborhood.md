@@ -1,5 +1,8 @@
 # California Housing: a smaller forest with local prices
 
+[Compare the two recipes](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=housing#housing)
+· [Inspect the three engines](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=housing&case=housing-extra-local#results)
+
 The 16-tree model reduced holdout RMSE from **$56,490 to $45,224**
 on the supplied random split. The original scikit-learn forest scored
 $55,111 and its smaller forest with the same new features scored $45,349.
@@ -172,4 +175,6 @@ the overall squared error and checks the CPU medians against each call.
 The JSONL header records validation scores and index hashes. Each
 trial's `order` is its zero-based position among all six workers.
 The recorded `shape` describes the shared 13-column inputs; `width`
-describes the actual training design.
+describes the actual training design. Both CSV exports include the
+fitted feature count, errors for seen and unseen coordinates and,
+in the confirmation, CPU medians.

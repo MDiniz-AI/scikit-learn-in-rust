@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css">
-  <script src="benchatlas.js?v=3" defer></script>
+  <script src="benchatlas.js?v=4" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -34,6 +34,7 @@
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
+      <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
     </figure>
   </div>
 
@@ -71,6 +72,7 @@
           <option value="screen">Original screen · 70 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
           <option value="forest">Extra Trees · 9 cases</option>
+          <option value="housing">Housing · 2 recipes</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -157,6 +159,27 @@
         <p class="key">Both changes compare with the version 2 Rust wheel. <a href="../research/dense-ridge-response-confirm.jsonl" download>Ridge trials ↓</a> · <a href="../research/csr-input-buffers.jsonl" download>CSR trials ↓</a></p>
       </div>
     </div>
+    <div class="two" id="housing">
+      <div>
+        <h3>California Housing · what nearby homes tell us</h3>
+        <p>A 16-tree forest learned from three price maps at different scales. Every training row got its price estimates from other folds. The recipe won all five validation folds and reduced test RMSE by <b>19.9%</b> on the original random split.</p>
+        <p>Of the 4,128 queries, 2,250 shared coordinates with training rows. Error fell 25.0% there and 14.1% across the remaining 1,878 queries. New coordinates can still be close to training homes.</p>
+        <p class="key"><a href="?run=housing&amp;case=housing-extra-local#results">Compare the three engines</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md">Maps and validation</a> · <a href="../research/housing-neighborhood.jsonl" download>First six rounds ↓</a></p>
+      </div>
+      <div>
+        <table id="housing-measures" class="paired">
+          <caption>Same Rust build · eight rounds including map construction and lookup</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col"><a href="?run=housing&amp;case=housing-extra-original#results">32 trees</a></th><th scope="col"><a href="?run=housing&amp;case=housing-extra-local#results">16 + maps</a></th></tr></thead>
+          <tbody>
+            <tr><th scope="row">RMSE · USD</th><td>56,490</td><td>45,224</td></tr>
+            <tr><th scope="row">Fit · ms</th><td>745.456</td><td>417.793</td></tr>
+            <tr><th scope="row">Response · ms</th><td>14.593</td><td>5.780</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>129.5</td><td>120.5</td></tr>
+          </tbody>
+        </table>
+        <p>Fit times were nearly tied in the first six rounds. In the <a href="../research/housing-neighborhood-confirm.jsonl" download>eight-round repeat ↓</a>, the smaller model won on fit, response and memory in every round. With the same maps, scikit-learn still trained faster.</p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
@@ -234,6 +257,7 @@
     <div class="links">
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
+      <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>

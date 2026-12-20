@@ -7,7 +7,8 @@ const recordings = {
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
-  forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701'
+  forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
+  housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -30,6 +31,7 @@ const metrics = {
 };
 const file = run => run === 'v2' ? '../research/benchatlas-v2/screen.jsonl' :
   run === 'forest' ? '../research/extra-trees.jsonl' :
+  run === 'housing' ? '../research/housing-neighborhood-confirm.jsonl' :
   `../research/benchatlas-746357ff/${run}.jsonl`;
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
@@ -62,8 +64,8 @@ function recording(run) {
 }
 
 // Aggregate per-round medians; repeats are recorded in the header.
-function time(row, engine, phase) {
-  const values = row.trials.map(t => t[engine][phase].median_ms).sort((a,b) => a-b);
+function time(row, engine, phase, field = 'median_ms') {
+  const values = row.trials.map(t => t[engine][phase][field]).sort((a,b) => a-b);
   const mid = Math.floor(values.length / 2);
   return values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2;
 }
@@ -71,6 +73,12 @@ const peak = (row, engine, phase) => Math.max(...row.trials.map(t => t[engine][p
 const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine, 'predict'));
 const fit = (r, e) => time(r, e, 'fit');
 const response = (r, e) => time(r, e, 'predict');
+const cpuTime = (r, e, phase) => time(r, e, phase, 'cpu_median_ms');
+const comparisons = {
+  v2: ['Version 2 on the original 70 cases', 'v2OverviewNote'],
+  forest: ['Extra Trees on nine holdouts', 'forestOverviewNote'],
+  housing: ['California Housing · two recipes', 'housingOverviewNote']
+};
 
 function element(name, text, className) {
   const node = document.createElement(name);
@@ -81,7 +89,7 @@ function element(name, text, className) {
 
 function overview(rows, run) {
   const other = el('versus').value;
-  const includeQuality = run === 'v2' || run === 'forest';
+  const includeQuality = Object.hasOwn(comparisons, run);
   const facets = [['Fit time', fit], ['Response time', response], ['Peak memory', rss]];
   if (includeQuality) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
   el('counts').replaceChildren();
@@ -113,8 +121,7 @@ function overview(rows, run) {
   better.textContent = includeQuality ? 'Better' : 'Lower';
   worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
-  el('v2OverviewNote').hidden = run !== 'v2';
-  el('forestOverviewNote').hidden = run !== 'forest';
+  if (includeQuality) el(comparisons[run][1]).hidden = false;
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -149,9 +156,14 @@ function drawTable(row, host) {
   tableRow('numbers', 'Fit · ms ↓', values(e => fit(row, e)), number, true);
   tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
   tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), v => v.toFixed(2), true);
+  if (host.cpu_timer) {
+    tableRow('numbers', 'Fit CPU · ms ↓', values(e => cpuTime(row, e, 'fit')), number);
+    tableRow('numbers', 'Response CPU · ms ↓', values(e => cpuTime(row, e, 'predict')), number);
+  }
   const builds = host.baseline_revision && host.candidate_revision ?
     `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. ` : '';
-  el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.`;
+  el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
+    (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
   const calls = t => t.trials_ms.map(number).join(' · ');
   trials.forEach((trial, i) => {
@@ -182,6 +194,11 @@ function describe(row) {
   if (row.model === 'online') notes.push('Fit sums all updates; response sums predictions made before each update. Both share a replay peak.');
   if (row.model === 'retrieve') notes.push('Fit includes indexing; response includes ranking.');
   if (row.model === 'extra') notes.push('Equal seeds do not make Rust and scikit-learn draw the same trees.');
+  if ('seen_rmse' in row.quality.rust) {
+    const q = row.quality.rust;
+    notes.push(`Rust RMSE at coordinates present in training: $${number(q.seen_rmse)}. At new coordinates: $${number(q.unseen_rmse)}.`);
+    if (row.tag === 'local') notes.push('Fit includes out-of-fold map construction. Response includes map lookup.');
+  }
   if (row.model === 'isolation') notes.push(row.options.bootstrap ?
     'All three sampled rows with replacement. Different libraries still draw different trees.' :
     'Rust sampled rows with replacement. Python used its default without replacement. See the quality follow-up for matched sampling.');
@@ -211,7 +228,8 @@ function display(row, host, updateURL) {
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
   const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));
-  el('shape').textContent = `${n} training rows · ${p} features · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
+  const width = row.width && row.width !== row.shape[1] ? `${row.width} features from ${p} inputs` : `${p} features`;
+  el('shape').textContent = `${n} training rows · ${width} · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
@@ -227,14 +245,17 @@ function display(row, host, updateURL) {
 // Same engine order and units as benchmarks/benchatlas_report.py, one row per engine.
 function spreadsheet(run, rows) {
   const lines = ['dataset,model,variant,seed,train,features,queries,metric,engine,score,log_loss,fit_ms,response_ms,us_per_query,fit_peak_MiB,query_peak_MiB,peak_MiB,result_sha256,trees,adjusted_macro_f1'];
+  if (run === 'housing') lines[0] += ',fitted_features,seen_rmse,unseen_rmse,fit_cpu_ms,response_cpu_ms';
   for (const row of rows) {
     for (const [engine, label] of Object.entries(engines)) {
       const q = row.quality[engine];
       const ms = response(row, engine);
+      const extra = run === 'housing' ?
+        [row.width, q.seen_rmse, q.unseen_rmse, cpuTime(row, engine, 'fit'), cpuTime(row, engine, 'predict')] : [];
       lines.push([row.name, row.estimator, row.tag || row.model, row.seed, ...row.shape, row.metric,
         label, q.score, q.log_loss, fit(row, engine), ms, 1000 * ms / row.shape[2],
         peak(row, engine, 'fit'), peak(row, engine, 'predict'), rss(row, engine),
-        q.sha256, row.options.n_estimators, q.adjusted_macro_f1].join(','));
+        q.sha256, row.options.n_estimators, q.adjusted_macro_f1, ...extra].join(','));
     }
   }
   if (el('csv').href) URL.revokeObjectURL(el('csv').href);
@@ -254,13 +275,11 @@ async function chooseRun(run, requested) {
   el('run').value = run;
   const versionTwo = run === 'v2';
   el('versus').disabled = true;
-  el('v2OverviewNote').hidden = true;
-  el('forestOverviewNote').hidden = true;
-  recording(versionTwo || run === 'forest' ? run : 'screen').then(({rows}) => {
+  for (const [, note] of Object.values(comparisons)) el(note).hidden = true;
+  recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
-    el('overviewTitle').textContent = versionTwo ? 'Version 2 on the original 70 cases' :
-      run === 'forest' ? 'Extra Trees on nine holdouts' : 'Where did new Rust use less?';
+    el('overviewTitle').textContent = Object.hasOwn(comparisons, run) ? comparisons[run][0] : 'Where did new Rust use less?';
     el('versus').disabled = false;
     el('versus').onchange = () => overview(comparable, run);
     overview(comparable, run);
@@ -294,6 +313,7 @@ async function chooseRun(run, requested) {
     const initial = requested ? rows.find(r => caseId(r) === requested) :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
+      run === 'housing' ? rows.find(r => r.tag === 'local') :
       versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
     if (!initial) {
       select.selectedIndex = -1;
