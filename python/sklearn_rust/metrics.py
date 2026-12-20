@@ -294,10 +294,27 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
 
+def _rank_values(raw):
+    """Return float64 ranking keys and, for ordinal keys, the original scores."""
+    from ._base import _real_array, _wide_id
+
+    # Casting 2**63 and 2**63 + 1 to float first would turn a win into a tie.
+    # Only wide integer inputs need the extra sort. A mixed signed/unsigned
+    # sequence may have been boxed by _label_array to keep the original keys.
+    wide = (raw.dtype.kind in "iu" and (raw.max() > 2**53 or raw.min() < -(2**53)))
+    if raw.dtype.kind == "O" and any(map(_wide_id, raw)):
+        wide = all(isinstance(v, Real) and (not isinstance(v, float) or np.isfinite(v)) for v in raw)
+    if wide:
+        levels, ranks = np.unique(raw, return_inverse=True)
+        return ranks.astype(float), levels
+    return _real_array(raw), None
+
+
 def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
     from ._base import _Classifier, _label_array, _real_array
 
-    y, scores = _vectors(_vector(_label_array(y_true)), _vector(_real_array(y_score)))
+    y, raw = _vectors(_vector(_label_array(y_true)), _vector(_label_array(y_score)))
+    scores, _ = _rank_values(raw)
     classes, codes = _Classifier._labels(y)
     if classes.size > 2:
         raise ValueError("Expected binary class labels")
