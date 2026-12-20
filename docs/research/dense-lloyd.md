@@ -50,6 +50,9 @@ of the round medians, in milliseconds:
 | 32 · 10 | 0.0001 → 0.0004 | 0.513 → 0.480 | 0.346 → 0.153 | 1.235 → 0.580 |
 | 784 · 10 | 0.0016 → 0.0069 | 33.129 → 12.736 | 11.018 → 1.218 | 31.269 → 14.550 |
 
+The [follow-up on nine and ten centers](lloyd-tiles.md) measures the
+cost of padding the last group and compares a different packing width.
+
 At 784 features and 10 centers, nearest-center assignment was the largest
 phase in both builds. The packed scan was 1.82× to 2.74× faster across
 pairs. At 32 features and nine centers, adding the second group actually

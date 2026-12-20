@@ -44,6 +44,33 @@ fn direct(x: &Matrix, centers: &Matrix, weights: &Vector) -> Assignments {
 }
 
 #[test]
+fn dense_assignment_keeps_near_ties_and_the_last_unpadded_center() -> Result<()> {
+    let origin = 1e12_f64;
+    let x = Matrix::from_shape_fn((65, 33), |(i, j)| {
+        if j == 32 && i % 2 == 1 {
+            origin.next_up()
+        } else {
+            origin
+        }
+    });
+    let weights = Vector::ones(x.nrows());
+    // The first and final centers straddle a large common offset. One ULP
+    // in the final coordinate breaks the tie in favor of the last center.
+    for k in [4, 7, 8, 9, 10, 11, 12, 13, 17, 20, 23, 25, 29, 35, 37] {
+        let mut centers = Matrix::from_elem((k, x.ncols()), origin + 5.);
+        centers.row_mut(0).fill(origin - 1.);
+        centers.row_mut(k - 1).fill(origin + 1.);
+        let expected = direct(&x, &centers, &weights);
+        assert_eq!(expected.rows[0].0, 0);
+        assert_eq!(expected.rows[1].0, k - 1);
+        let batch = Batch::new((&x).into(), None)?;
+        assert_eq!(batch.assign(&centers)?.rows, expected.rows);
+        assert_eq!(nearest_labels((&x).into(), &centers)?, expected.labels());
+    }
+    Ok(())
+}
+
+#[test]
 fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> {
     for p in [32, 784] {
         for k in 7..=10 {

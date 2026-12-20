@@ -39,6 +39,7 @@
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
+      <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
     </figure>
   </div>
 
@@ -99,6 +100,7 @@
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="histogram">Histogram boosting · 7 cases</option>
+          <option value="lloyd">K-means · 5 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -271,6 +273,27 @@
         <p class="key"><a href="../research/histogram-training.jsonl" download>All seven holdouts ↓</a> · <a href="../research/histogram-training-confirm.jsonl" download>Eight-round recheck ↓</a></p>
       </div>
     </div>
+    <div class="two" id="lloyd">
+      <div>
+        <h3>MNIST · ten centers, ten distances</h3>
+        <p>The old K-means loop handled eight centers at a time. For ten centers it did the work of sixteen. Choosing a group size that fits saved 42.1% of training time and 31.9% of response time on MNIST pixels.</p>
+        <p>Rust beat its previous time in every round on both datasets. Scikit-learn still had the fastest median fit and response in all five cases. All three builds assigned the same 25,391 labels.</p>
+        <p class="key"><a href="?run=lloyd&amp;case=mnist-cluster-pixels#results">Explore pixels</a> · <a href="?run=lloyd&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-tiles.md">Read the study</a></p>
+      </div>
+      <div>
+        <table class="paired" id="lloyd-measures">
+          <caption>MNIST pixels · 60,000 training rows, 10,000 queries · six rounds</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>5,421.56</td><td>3,140.31</td><td>1,192.71</td></tr>
+            <tr><th scope="row">Response · ms</th><td>24.57</td><td>16.73</td><td>6.12</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>903.1</td><td>902.8</td><td>914.4</td></tr>
+          </tbody>
+        </table>
+        <p>At 32 features and seven or eight centers, the new scan cost an extra 4–5 µs per 4,096 rows.</p>
+        <p class="key"><a href="../research/lloyd-tiles-phases.jsonl" download>Native phases ↓</a> · <a href="../research/lloyd-tiles-rejected.jsonl" download>Slower first attempt ↓</a></p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
@@ -354,6 +377,7 @@
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
+      <a href="../research/lloyd-tiles.jsonl" download>K-means ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
