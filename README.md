@@ -338,6 +338,24 @@ With `solver="auto"`, a positive L1 penalty selects orthant-wise L-BFGS
 (`solver_="owl-qn"`); all other fits use L-BFGS. Explicit `solver="lbfgs"`
 requires zero L1 strength. See the [weighted fits and held-out Iris comparison](tests/test_linear_model.py).
 
+When refitting on the same features, set `warm_start=True` to start from
+the previous `coef_` and, if enabled, `intercept_`. For example:
+
+```python
+from sklearn_rust import LogisticRegression
+
+X, y = [[-2.], [-1.], [1.], [2.]], [0, 0, 1, 1]
+model = LogisticRegression(warm_start=True).fit(X, y)
+model.set_params(alpha=1.1).fit(X, y)
+```
+
+Rust callers can pass `Some((model.weight_matrix(), model.intercept_vec()))`
+to `fit_from`. Both APIs recompute the weights, objective and gradient
+and start with empty optimizer history. Keep the feature order and number
+of classes fixed. Coefficient rows follow sorted class positions, even
+when the labels change. Set `warm_start=False` to start over.
+[Compare cold and warm fits on Breast Cancer and Digits](docs/research/logistic-refit.md).
+
 `LogisticRegressionCV` tunes penalties and L1 ratios on stratified folds by default.
 Each path warm-starts the next fit and shares the dense or CSR matrix
 across workers. Choose accuracy or negative log loss. Set `parallel_folds`

@@ -908,6 +908,8 @@ class LogisticRegression(_Classifier, _Estimator):
     L2, 1 for L1 or a fraction for elastic net. The intercept is unpenalized.
     With solver="auto", a positive L1 penalty selects orthant-wise L-BFGS
     (solver_="owl-qn"). Otherwise solver_ is "lbfgs".
+    With warm_start=True, each refit starts from coef_ and, if enabled,
+    intercept_. Class rows follow sorted labels. Solver history starts fresh.
     """
     _sparse_input = True
     classes_: NDArray[Any]
@@ -918,13 +920,13 @@ class LogisticRegression(_Classifier, _Estimator):
     # A single fit uses int32; the CV subclass returns native fold counts.
     n_iter_: NDArray[np.int32] | NDArray[np.uintp]
     _params: tuple[str, ...] = ("alpha", "C", "l1_ratio", "fit_intercept", "max_iter", "tol",
-                                "class_weight", "solver")
+                                "class_weight", "solver", "warm_start")
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
     def __init__(self, *, alpha=1.0, C="deprecated", l1_ratio=0., fit_intercept=True,
-                 max_iter=100, tol=1e-4, class_weight=None, solver="auto"):
+                 max_iter=100, tol=1e-4, class_weight=None, solver="auto", warm_start=False):
         self.alpha = alpha
         self.C = C
         self.l1_ratio = l1_ratio
@@ -933,6 +935,7 @@ class LogisticRegression(_Classifier, _Estimator):
         self.tol = tol
         self.class_weight = class_weight
         self.solver = solver
+        self.warm_start = warm_start
 
     def __setstate__(self, state):
         # Single-fit pickles predate these options. CV has its own penalty grid.
@@ -940,6 +943,7 @@ class LogisticRegression(_Classifier, _Estimator):
         if "alpha" in state:
             self.__dict__.setdefault("l1_ratio", 0.)
             self.__dict__.setdefault("solver", "auto")
+            self.__dict__.setdefault("warm_start", False)
             if "_model" in state:
                 self.__dict__.setdefault("solver_", "lbfgs")
 
@@ -957,12 +961,23 @@ class LogisticRegression(_Classifier, _Estimator):
         elastic = alpha != 0 and self.l1_ratio != 0
         if self.solver not in ("auto", "lbfgs") or (self.solver == "lbfgs" and elastic):
             raise ValueError("Use solver='auto' for an L1 penalty or 'lbfgs' for L2 only")
+        if not isinstance(self.warm_start, (bool, np.bool_)):
+            raise ValueError("warm_start must be a boolean")
         x = _features(self._checked_matrix(X))
         classes, codes = _linear_labels(y)
         settings = (alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.class_weight == "balanced")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
-        model = _native.Logit(x, codes, settings, weights, self.l1_ratio)
+        start = None
+        if self.warm_start and getattr(self, "coef_", None) is not None:
+            coef = _real_array(self.coef_)
+            intercept = _real_array(getattr(self, "intercept_", [])) if self.fit_intercept else np.empty(0)
+            if not self.fit_intercept and len(classes) == 2 and coef.ndim == 1:
+                coef = coef[None, :]
+            if coef.ndim != 2 or intercept.ndim != 1:
+                raise ValueError("Expected a coefficient matrix and an intercept vector for warm_start")
+            start = coef, intercept
+        model = _native.Logit(x, codes, settings, weights, self.l1_ratio, start)
         steps, converged, gradient, loss = model.diagnostics()
         if not converged:
             method = "OWL-QN" if elastic else "L-BFGS"

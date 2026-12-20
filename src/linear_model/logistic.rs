@@ -177,6 +177,28 @@ impl Objective<'_> {
         (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
     }
 
+    fn initial(&self, start: Option<(&Matrix, &Vector)>) -> Result<Vec<f64>> {
+        let Some((coef, intercept)) = start else {
+            return Ok(vec![0.; self.dim()]);
+        };
+        if coef.dim() != (self.outputs, self.x.shape().1) {
+            return Err("initial coefficient shape must match outputs and features");
+        }
+        let mut params = Vec::with_capacity(self.dim());
+        // The public coefficients are class-major, the optimizer is feature-major.
+        params.extend(coef.t().iter().copied());
+        if self.options.fit_intercept {
+            if intercept.len() != self.outputs {
+                return Err("expected one initial intercept per output");
+            }
+            params.extend(intercept.iter().copied());
+        }
+        if params.iter().any(|v| !v.is_finite()) {
+            return Err("initial logistic coefficients and intercepts must be finite");
+        }
+        Ok(params)
+    }
+
     fn logits(&self, params: &[f64], i: usize, scores: &mut [f64]) {
         let c = self.outputs;
         if self.options.fit_intercept {
@@ -502,6 +524,21 @@ impl LogisticRegression {
         weights: Option<&Vector>,
         l1_ratio: f64,
     ) -> Result<LogisticModel> {
+        self.fit_from(x, y, weights, l1_ratio, None)
+    }
+
+    /// Start a fresh optimization from a previous fit's `weight_matrix()` and
+    /// `intercept_vec()`, or from zero with `None`. Rows follow sorted classes,
+    /// with one row for the positive class in binary fits. The intercept is
+    /// ignored when disabled. Weights, penalties and diagnostics are recomputed.
+    pub fn fit_from<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        l1_ratio: f64,
+        start: Option<(&Matrix, &Vector)>,
+    ) -> Result<LogisticModel> {
         let objective = self.prepare(x.into(), y, weights)?;
         let solution = objective.solve(
             Training {
@@ -510,7 +547,7 @@ impl LogisticRegression {
             },
             self.alpha,
             l1_ratio,
-            vec![0.; objective.dim()],
+            objective.initial(start)?,
             self.max_iter,
         )?;
         Ok(objective.model(solution, self.max_iter))
