@@ -12,7 +12,8 @@ const recordings = {
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
-  histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479'
+  histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
+  lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -40,7 +41,8 @@ const comparisons = {
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
-  histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'}
+  histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
+  lloyd: {file: 'lloyd-tiles', title: 'K-means on Digits and MNIST'}
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
@@ -245,10 +247,16 @@ function describe(row) {
     notes.push('Old and new Rust output hashes match.');
   }
   if (row.model === 'ridge_class') notes.push(`Largest Rust margin change: ${row.margin_gap.baseline.toExponential(2)}.`);
-  if (row.model === 'cluster') notes.push('The Rust centers, inertia and iteration count also match.');
-  if (row.estimator === 'LogisticRegression') {
+  if (row.model === 'cluster') {
+    notes.push('The Rust centers and inertia also match.');
+    if (row.quality.rust.sha256 === row.quality.sklearn.sha256) {
+      notes.push('New Rust and scikit-learn assigned identical labels.');
+    }
+  }
+  if (row.model === 'cluster' || row.estimator === 'LogisticRegression') {
+    const solver = row.model === 'cluster' ? 'Lloyd' : 'L-BFGS';
     const steps = Object.keys(engines).map(e => row.trials[0][e].iterations);
-    notes.push(`L-BFGS steps (old Rust / new Rust / scikit-learn): ${steps.join(' / ')}.`);
+    notes.push(`${solver} steps (old Rust / new Rust / scikit-learn): ${steps.join(' / ')}.`);
   }
   if (row.source.shared_pca_ms) notes.push(`Shared PCA took another ${number(row.source.shared_pca_ms)} ms.`);
   if (row.model === 'online') notes.push('Fit sums all updates; response sums predictions made before each update. Both share a replay peak.');
@@ -388,7 +396,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
-      run === 'v3' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
+      run === 'v3' || run === 'lloyd' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
       run === 'histogram' ? rows.find(r => r.name === 'housing') :
