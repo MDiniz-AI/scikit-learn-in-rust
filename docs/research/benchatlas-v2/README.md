@@ -71,6 +71,13 @@ Different libraries still draw different trees.
 
 ## Paired implementation checks
 
+After this screen, [large CSR inputs](../csr-input-buffers.md) used
+less peak memory on Rossmann and IMDb, and [macOS RidgeClassifier](../dense-ridge-response.md)
+returned the same labels faster on Fashion-MNIST and Arxiv. A separate
+[Bike Sharing experiment](../bike-calendar.md) tested calendar features
+chosen on earlier training windows. The screen above keeps the original
+inputs, models and measurements.
+
 - [Dense multiclass logistic regression](../dense-logistic-batches.md)
   landed in [#606](https://github.com/dmoliveira/scikit-learn-in-rust/pull/606).
   On the same HAR holdout in four paired rounds against `e2b1b4cf`, fit
@@ -81,9 +88,9 @@ Different libraries still draw different trees.
   Rust output and lowered peak RSS from 344.6 to 294.2 MiB on Rossmann
   and from 221.8 to 195.7 MiB on IMDb. On Rossmann, fit rose from 122.3
   to 171.5 ms and the candidate was slower in all four rounds. The
-  experiment stays out of `main`; [#605](https://github.com/dmoliveira/scikit-learn-in-rust/issues/605)
-  tracks the remaining trade-off.
-- [#607](https://github.com/dmoliveira/scikit-learn-in-rust/issues/607) tracks
+  prototype was superseded by the eight-round recheck in
+  [#605](https://github.com/dmoliveira/scikit-learn-in-rust/issues/605).
+- [#607](https://github.com/dmoliveira/scikit-learn-in-rust/issues/607) investigated
   dense RidgeClassifier response. The earlier paired Fashion-MNIST and
   Arxiv measurements put Rust at about three times scikit-learn's response
   time after their fit improvement.
