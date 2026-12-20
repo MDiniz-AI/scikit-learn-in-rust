@@ -19,7 +19,7 @@ METRICS = {"average_precision": "AP", "anomaly_ap": "AP", "roc_auc": "ROC AUC",
            "load_rmse": "Mean load RMSE", "log_rmse": "Log RMSE", "accuracy": "Accuracy"}
 
 
-def validate_trial(trial, repeats, cpu=False):
+def validate_trial(trial, repeats, cpu=False, online=False):
     if set(trial) != set(ENGINES):
         raise ValueError("missing engine measurements")
     for engine, run in trial.items():
@@ -34,14 +34,19 @@ def validate_trial(trial, repeats, cpu=False):
             if (len(calls) != repeats or not all(isfinite(v) and v > 0 for v in calls)
                     or not isclose(median(calls), stats["median_ms"])):
                 raise ValueError(f"inconsistent {engine} {phase} timing")
-            if cpu:
-                times = stats["cpu_trials_ms"]
-                if (len(times) != repeats or not all(isfinite(v) and v > 0 for v in times)
-                        or not isclose(median(times), stats["cpu_median_ms"])):
-                    raise ValueError(f"inconsistent {engine} {phase} CPU timing")
             start, peak = stats["baseline_mib"], stats["peak_mib"]
             if not (0 < start <= peak and isfinite(peak) and isclose(peak - start, stats["extra_mib"])):
                 raise ValueError(f"inconsistent {engine} {phase} RSS")
+        if cpu:
+            if online != ("replay" in run) or (online and any(
+                    "cpu_trials_ms" in s or "cpu_median_ms" in s for s in phases.values())):
+                raise ValueError(f"inconsistent {engine} CPU scope")
+            clocks = {"replay": run["replay"]} if online else phases
+            for phase, stats in clocks.items():
+                times = stats.get("cpu_trials_ms", [])
+                if (len(times) != repeats or not all(isfinite(v) and v > 0 for v in times)
+                        or not isclose(median(times), stats.get("cpu_median_ms", -1))):
+                    raise ValueError(f"inconsistent {engine} {phase} CPU timing")
 
 
 def validate_quality(row, host, key):
@@ -94,6 +99,10 @@ def load(paths):
             if host is not None and environment != host:
                 raise ValueError("mixed runner, environment or timing settings")
             host = environment
+            if host.get("benchmark_version", 0) >= 6 and (
+                    host.get("cpu_timer") != "process_time_ns"
+                    or not 0 < host.get("cpu_resolution_s", 0) < 1):
+                raise ValueError("expected process CPU clock and resolution")
             for row in map(json.loads, f):
                 key = (row["name"], row["model"], row["tag"])
                 if row["model"] in ("extra", "isolation"):
@@ -110,7 +119,7 @@ def load(paths):
                 if len(row["trials"]) != host["rounds"]:
                     raise ValueError(f"missing rounds for {key}")
                 for trial in row["trials"]:
-                    validate_trial(trial, host["repeats"], "cpu_timer" in host)
+                    validate_trial(trial, host["repeats"], "cpu_timer" in host, row["model"] == "online")
                     if row["estimator"] == "LogisticRegression":
                         first = row["trials"][0]
                         if (trial["baseline"]["iterations"] != trial["rust"]["iterations"]
@@ -201,6 +210,10 @@ def timing(row, engine, phase):
     return median(t[engine][phase]["median_ms"] for t in row["trials"])
 
 
+def cpu_time(row, engine, phase):
+    return median(t[engine][phase]["cpu_median_ms"] for t in row["trials"])
+
+
 def peak(row, engine, phases=("fit", "predict")):
     return max(t[engine][p]["peak_mib"] for t in row["trials"] for p in phases)
 
@@ -268,6 +281,23 @@ def repeated_wins(rows, prior):
         ]
         yield (f"| {label} | {len(before)} | {len(now)} | {len(before & now)} | "
                f"{len(before - now)} | {len(now - before)} |")
+
+
+def cpu_comparisons(rows):
+    batches = [r for r in rows if r["model"] != "online"]
+    if not batches:
+        return
+    yield (f"How often did new Rust use less time on the {len(batches)} batch cases? "
+           "Both requires lower elapsed and CPU time on the same case. "
+           "Ties count for neither clock. Joint wins above use elapsed time.\n")
+    yield "| Reference | Phase | Lower elapsed | Lower CPU | Both |"
+    yield "|---|---|---:|---:|---:|"
+    for engine, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        for phase, name in (("fit", "Fit"), ("predict", "Response")):
+            wall, cpu = [{i for i, r in enumerate(batches) if measure(r, "rust", phase) < measure(r, engine, phase)}
+                         for measure in (timing, cpu_time)]
+            yield f"| {label} | {name} | {len(wall)} | {len(cpu)} | {len(wall & cpu)} |"
+    yield "\nCPU times in milliseconds, **old Rust / new Rust / Python**.\n"
 
 
 def joint_comparisons(rows, groups):
@@ -351,13 +381,15 @@ def spread(row, engine, phase):
     return f"{timing(row, engine, phase):,.3f} ({min(calls):,.3f}–{max(calls):,.3f})"
 
 
-def spreadsheet(rows, stream, *, phase_rss=False):
+def spreadsheet(rows, stream, *, phase_rss=False, cpu=False):
     """One case per engine, keeping seeds and folds separate."""
     table = csv.writer(stream)
     housing = any("seen_rmse" in row["quality"]["rust"] for row in rows)
     extra = ["fitted_features", "seen_rmse", "unseen_rmse", "fit_cpu_ms", "response_cpu_ms"] if housing else []
     if phase_rss:
         extra += ["rss_scope", "fit_start_MiB", "fit_extra_MiB", "query_start_MiB", "query_extra_MiB"]
+    if cpu:
+        extra += ["fit_cpu_ms", "response_cpu_ms", "replay_cpu_ms"]
     table.writerow(["dataset", "model", "variant", "seed", "train", "features", "queries", "metric",
                     "engine", "score", "log_loss", "fit_ms", "response_ms", "us_per_query",
                     "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256",
@@ -381,6 +413,11 @@ def spreadsheet(rows, stream, *, phase_rss=False):
                     values.append("per_phase")
                     values.extend(typical_rss(row, engine, p, field)
                                   for p in ("fit", "predict") for field in ("baseline_mib", "extra_mib"))
+            if cpu:
+                if row["model"] == "online":
+                    values.extend(["", "", cpu_time(row, engine, "replay")])
+                else:
+                    values.extend([cpu_time(row, engine, "fit"), cpu_time(row, engine, "predict"), ""])
             table.writerow([row["name"], row["estimator"], row["tag"] or row["model"], row["seed"],
                             *row["shape"], row["metric"], label, q["score"], q.get("log_loss", ""),
                             timing(row, engine, "fit"), response, 1000 * response / row["shape"][2],
@@ -437,12 +474,25 @@ def render(host, rows, old, new, *, prior=None):
         yield "\n## Worker CPU time\n"
         yield ("Process CPU time across all worker threads during the same calls, "
                "excluding warm-up. The main table uses elapsed time.\n")
+        if version >= 6:
+            yield ("The CPU clock brackets the elapsed interval. Its reported resolution is "
+                   f"{host['cpu_resolution_s'] * 1e6:g} µs. Very short calls can include appreciable "
+                   "clock overhead. CPU time can exceed elapsed time.\n")
+            yield from cpu_comparisons(rows)
         yield "| Case | Fit CPU ms | Response CPU ms |"
         yield "|---|---:|---:|"
         for row in rows:
-            times = [triplet(lambda e: median(t[e][p]["cpu_median_ms"] for t in row["trials"]), ",.3f")
-                     for p in ("fit", "predict")]
+            if row["model"] == "online":
+                continue
+            times = [triplet(lambda e: cpu_time(row, e, p), ",.3f") for p in ("fit", "predict")]
             yield f"| {title(row)} | {times[0]} | {times[1]} |"
+        streams = [row for row in rows if row["model"] == "online"]
+        if streams:
+            yield "\nThe interleaved streams have one CPU measurement for the entire replay.\n"
+            yield "| Case | Replay CPU ms |"
+            yield "|---|---:|"
+            for row in streams:
+                yield f"| {title(row)} | {triplet(lambda e: cpu_time(row, e, 'replay'), ',.3f')} |"
     yield "\n## Checks and task-specific results\n"
     if "seen_coordinates" in host:
         yield (f"Test rows at coordinates present / absent in training: "
@@ -553,7 +603,8 @@ def main():
     prior = verify_replay(host, rows, args.verify_replay) if args.verify_replay else None
     if args.csv:
         with args.csv.open("x", encoding="utf-8", newline="") as stream:
-            spreadsheet(rows, stream, phase_rss=host.get("benchmark_version", 0) >= 5)
+            version = host.get("benchmark_version", 0)
+            spreadsheet(rows, stream, phase_rss=version >= 5, cpu=version >= 6)
     old = args.old or host.get("baseline_revision") or "baseline"
     new = args.new or host.get("candidate_revision") or "candidate"
     print("\n".join(render(host, rows, old, new, prior=prior)))

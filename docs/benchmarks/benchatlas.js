@@ -10,6 +10,7 @@ const recordings = {
   v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
+  v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
@@ -43,6 +44,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
   v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
@@ -168,11 +170,44 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
+    if (run === 'v6') showClocks(rows, other);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
     el('gapMetric').onchange = () => showGaps(losses);
     showGaps(losses);
+  }
+}
+
+function showClocks(rows, other) {
+  const batch = rows.filter(r => r.model !== 'online');
+  el('clocks').hidden = false;
+  el('clockTitle').textContent = `When did Rust use less elapsed and CPU time than ${referenceName(other)}?`;
+  el('clockNote').textContent = `Count of ${batch.length} batch cases with lower time. “Both” requires the same case to win on both clocks.`;
+  el('clockRows').replaceChildren();
+  const differences = el('clockDifferences');
+  differences.replaceChildren();
+  for (const [phase, label] of [['fit', 'Fit'], ['predict', 'Response']]) {
+    let elapsed = 0, cpu = 0, both = 0;
+    const links = [];
+    for (const row of batch) {
+      const faster = typical(row, 'rust', phase) < typical(row, other, phase);
+      const lessCPU = cpuTime(row, 'rust', phase) < cpuTime(row, other, phase);
+      if (faster) elapsed++;
+      if (lessCPU) cpu++;
+      if (faster && lessCPU) both++;
+      if (faster !== lessCPU) {
+        const link = element('a', `${datasets[row.name]} · ${variant(row)} (${faster ? 'elapsed' : 'CPU'} only)`);
+        link.href = caseURL(row);
+        links.push(link);
+      }
+    }
+    tableRow('clockRows', label, [elapsed, cpu, both], String);
+    if (links.length) {
+      differences.append(element('b', `${label} wins on just one clock: `));
+      links.forEach((link, i) => differences.append(i ? ' · ' : '', link));
+      differences.append(element('br'));
+    }
   }
 }
 
@@ -277,7 +312,7 @@ function tableRow(body, label, values, format, bars = false) {
 }
 
 function drawTable(row, host) {
-  const {quality, trials} = row;
+  const {quality} = row;
   const values = fn => Object.keys(engines).map(e => fn(e));
   const score = v => Math.abs(v) < 10 ? v.toFixed(6) : number(v);
   el('numbers').replaceChildren();
@@ -309,8 +344,9 @@ function drawTable(row, host) {
     tableRow('numbers', 'Query increase · MiB ↓', values(e => typical(row, e, 'predict', 'extra_mib')), mib, true);
   }
   if (host.cpu_timer) {
-    tableRow('numbers', 'Fit CPU · ms ↓', values(e => cpuTime(row, e, 'fit')), number);
-    tableRow('numbers', 'Response CPU · ms ↓', values(e => cpuTime(row, e, 'predict')), number);
+    for (const [phase, label] of callPhases(row, true)) {
+      tableRow('numbers', `${label} CPU · ms ↓`, values(e => cpuTime(row, e, phase)), number);
+    }
   }
   // The original three recordings predate revision fields in the header.
   const builds = !Object.hasOwn(comparisons, el('run').value)
@@ -319,17 +355,35 @@ function drawTable(row, host) {
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
     (host.wrappers_only ? ' Both Rust builds use the same native extension. Only the Python wrapper differs.' : '') +
     (memory ? ' Peaks are maxima. Starting RSS and increases are medians across rounds. Each increase is measured from that worker’s RSS just before the phase.' : '') +
-    (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
+    (host.cpu_timer ? ' CPU time sums work across worker threads. Switch clocks under “All timed calls”.' : '') +
+    (host.cpu_timer && row.model === 'online' ? ' One CPU interval covers the full replay.' : '');
+  el('clockControl').hidden = !host.cpu_timer;
+  el('clock').onchange = () => drawCalls(row, host.cpu_timer && el('clock').value === 'cpu');
+  el('clock').onchange();
+}
+
+function callPhases(row, cpu) {
+  return cpu && row.model === 'online' ? [['replay', 'Replay']] : [['fit', 'Fit'], ['predict', 'Response']];
+}
+
+function drawCalls(row, cpu) {
+  const phases = callPhases(row, cpu);
+  const field = cpu ? 'cpu_trials_ms' : 'trials_ms';
+  const headings = ['Round · engine', ...phases.map(([, name]) => `${name} ${cpu ? 'CPU' : 'calls'} (ms)`)];
+  el('callColumns').replaceChildren(...headings.map(label => {
+    const th = element('th', label);
+    th.scope = 'col';
+    return th;
+  }));
   el('calls').replaceChildren();
-  const calls = t => t.trials_ms.map(number).join(' · ');
-  trials.forEach((trial, i) => {
+  row.trials.forEach((trial, i) => {
     for (const [engine, stats] of Object.entries(trial)) {
-      tableRow('calls', `${i + 1} · ${engines[engine]}`, [stats.fit, stats.predict], calls);
+      tableRow('calls', `${i + 1} · ${engines[engine]}`, phases, ([phase]) => stats[phase][field].map(number).join(' · '));
     }
   });
   for (const [engine, label] of Object.entries(engines)) {
-    tableRow('calls', `${label} range`, ['fit', 'predict'], phase => {
-      const all = trials.flatMap(t => t[engine][phase].trials_ms);
+    tableRow('calls', `${label} range`, phases, ([phase]) => {
+      const all = row.trials.flatMap(t => t[engine][phase][field]);
       return `${number(Math.min(...all))} – ${number(Math.max(...all))}`;
     });
   }
@@ -432,6 +486,7 @@ function spreadsheet(run, rows, host) {
   const lines = ['dataset,model,variant,seed,train,features,queries,metric,engine,score,log_loss,fit_ms,response_ms,us_per_query,fit_peak_MiB,query_peak_MiB,peak_MiB,result_sha256,trees,adjusted_macro_f1'];
   if (run === 'housing') lines[0] += ',fitted_features,seen_rmse,unseen_rmse,fit_cpu_ms,response_cpu_ms';
   if (phases) lines[0] += ',rss_scope,fit_start_MiB,fit_extra_MiB,query_start_MiB,query_extra_MiB';
+  if (host.benchmark_version >= 6) lines[0] += ',fit_cpu_ms,response_cpu_ms,replay_cpu_ms';
   for (const row of rows) {
     const shared = phases && row.model === 'online';
     for (const [engine, label] of Object.entries(engines)) {
@@ -446,6 +501,10 @@ function spreadsheet(run, rows, host) {
             extra.push(shared ? '' : typical(row, engine, phase, field));
           }
         }
+      }
+      if (host.benchmark_version >= 6) {
+        if (shared) extra.push('', '', cpuTime(row, engine, 'replay'));
+        else extra.push(cpuTime(row, engine, 'fit'), cpuTime(row, engine, 'predict'), '');
       }
       lines.push([row.name, row.estimator, row.tag || row.model, row.seed, ...row.shape, row.metric,
         label, q.score, q.log_loss, fit(row, engine), ms, 1000 * ms / row.shape[2],
@@ -473,7 +532,7 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  for (const panel of [el('gaps'), el('joint')]) {
+  for (const panel of [el('gaps'), el('joint'), el('clocks')]) {
     panel.hidden = true;
     panel.open = false;
   }
@@ -524,6 +583,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
@@ -549,5 +609,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v5');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v6');
 chooseRun(initialRun, params.get('case'), params.get('vs'));
