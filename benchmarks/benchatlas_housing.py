@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import platform
 import random
+from statistics import median
 import subprocess
 import sys
+import time
 import warnings
 
 from workload_curve import cpu_name, engine_orders, measure
@@ -14,6 +16,7 @@ from atlas import prepared, worker
 from benchatlas_report import ENGINES, summary
 
 import numpy as np
+import psutil
 import scipy
 import sklearn
 from threadpoolctl import threadpool_limits
@@ -129,6 +132,22 @@ def select(x, y):
     return dict(folds=scores, mean_rmse=means, selected=min(means, key=means.get))
 
 
+def timed(fn, repeats):
+    """Record all worker threads' CPU time next to each elapsed time."""
+    cpu = []
+
+    def call():
+        start = time.process_time_ns()
+        result = fn()
+        cpu.append((time.process_time_ns() - start) / 1e6)
+        return result
+
+    stats, result = measure(call, repeats)
+    # The first invocation includes the RSS sampler and is a warm-up.
+    stats.update(cpu_trials_ms=cpu[1:], cpu_median_ms=median(cpu[1:]))
+    return stats, result
+
+
 def run(config, baseline=None):
     if config["engine"] == "sklearn":
         from sklearn.ensemble import ExtraTreesRegressor
@@ -149,9 +168,9 @@ def run(config, baseline=None):
 
     with threadpool_limits(limits=1), warnings.catch_warnings():
         warnings.simplefilter("error")
-        fit, (model, transform) = measure(train, config["repeats"])
-        predict, out = measure(lambda: model.predict(transform(q)), config["repeats"])
-        # Outside both clocks, verify the matrices and independently replay the fitted estimator.
+        fit, (model, transform) = timed(train, config["repeats"])
+        predict, out = timed(lambda: model.predict(transform(q)), config["repeats"])
+        # Outside both clocks, regenerate the matrices and replay the fitted estimator.
         a, encode = design(x, y, config["recipe"])
         b = encode(q)
         np.testing.assert_array_equal(out, model.predict(b))
@@ -179,6 +198,13 @@ def compare(args):
     print("Training selection:", selection, flush=True)
     if args.select_only:
         return
+    previous = {}
+    if args.confirm:
+        initial, *recorded = map(json.loads, args.confirm.read_bytes().splitlines())
+        previous = {r["tag"]: r for r in recorded}
+        if (initial["selection"] != selection or len(recorded) != 2
+                or set(previous) != {"original", selection["selected"]}):
+            raise ValueError("training selection differs from the first run")
     coordinates = set(map(tuple, case.x[:, :2]))
     seen = np.array([tuple(p) in coordinates for p in case.q[:, :2]])
     recipes = {"original": CONTROL, selection["selected"]: SMALL}
@@ -186,11 +212,14 @@ def compare(args):
                Path(__file__).with_name("workload_curve.py")]
     header = dict(cpu=cpu_name(), host=platform.platform(), threads=1, python=platform.python_version(),
                   numpy=np.__version__, scipy=scipy.__version__, sklearn=sklearn.__version__,
+                  psutil=psutil.__version__, cpu_timer="process_time_ns",
                   baseline_revision=args.old_revision, candidate_revision=args.new_revision,
                   rounds=args.rounds, repeats=args.repeats, seed=615, selection=selection,
                   seen_coordinates=int(seen.sum()), unseen_coordinates=int((~seen).sum()),
                   runner_sha256=sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest(),
                   screen_sha256=sha256(SCREEN.read_bytes()).hexdigest())
+    if args.confirm:
+        header["confirmation_of"] = sha256(args.confirm.read_bytes()).hexdigest()
     rows = {}
     for recipe, options in recipes.items():
         row = {k: frozen[k] for k in ("name", "model", "seed", "shape", "nnz", "metric", "sha256",
@@ -225,6 +254,9 @@ def compare(args):
                 raise ValueError("predictions changed between rounds")
             if name == "original" and score["sha256"] != frozen["quality"][engine]["sha256"]:
                 raise ValueError("original predictions differ from the screen")
+            if previous and (previous[name]["design_sha256"] != row["design_sha256"]
+                             or previous[name]["quality"][engine] != score):
+                raise ValueError("features or predictions differ from the first run")
             trial["order"] = order.index((name, engine))
             row["trials"][-1][engine] = trial
         if extensions["baseline"] == extensions["rust"]:
@@ -241,6 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("atlas", type=Path)
     parser.add_argument("--select-only", action="store_true")
+    parser.add_argument("--confirm", type=Path, help="require the same training choice, features and predictions")
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--old-revision")
     parser.add_argument("--new-revision")
