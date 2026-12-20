@@ -40,6 +40,26 @@ fn residual_percentiles_distinguish_interpolation_from_unit_weights() -> Result<
 }
 
 #[test]
+fn pinball_equal_counts_keep_the_first_split_across_different_bins() -> Result<()> {
+    let y = Vector::from_shape_fn(18, |i| i as f64);
+    let mut x = Matrix::from_shape_fn((18, 2), |(i, j)| {
+        (i >= 14) as u8 as f64 + (j == 0 && i >= 3) as u8 as f64
+    });
+    x.swap([13, 0], [14, 0]);
+    // Both left children take 14 overpredictions, but one adds them
+    // as 3 + 11 rows. The two partitions disagree on rows 13 and 14.
+    let fit = regressor()
+        .with_l2_regularization(1.)
+        .with_max_leaf_nodes(Some(2))
+        .fit_with_loss(&x, &y, None, HistRegressionLoss::Quantile(0.9))?;
+    let pred = fit.predict(&x)?;
+    for (i, &value) in pred.iter().enumerate() {
+        close(value, if x[[i, 0]] <= 1.5 { 11.7 } else { 16.7 });
+    }
+    Ok(())
+}
+
+#[test]
 fn every_finished_leaf_fits_its_own_weighted_residuals() -> Result<()> {
     let x = Matrix::from_shape_fn((257, 5), |(i, j)| ((i * (j + 1) + j) % 29) as f64);
     let w = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64);

@@ -15,7 +15,7 @@ pub enum HistRegressionLoss {
 }
 
 impl HistRegressionLoss {
-    /// Return the loss and derivative with respect to the prediction.
+    /// Return the loss and the gradient used to choose splits.
     pub(super) fn evaluate(self, error: f64) -> (f64, f64) {
         // At a tie scikit-learn takes the same derivative as an underprediction.
         let gradient = match self {
@@ -25,7 +25,10 @@ impl HistRegressionLoss {
             Self::Quantile(q) if error > 0. => 1. - q,
             Self::Quantile(q) => -q,
         };
-        (gradient * error, gradient)
+        // Pinball gradients take just two values. Match the reference's
+        // float32 split inputs so regrouping them into different bins
+        // doesn't break a gain tie. Keep loss, weights and sums in f64.
+        (gradient * error, f64::from(gradient as f32))
     }
 }
 
