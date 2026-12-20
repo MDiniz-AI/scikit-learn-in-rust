@@ -226,7 +226,7 @@ def main():
     except PackageNotFoundError:
         pandas = None
     pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
-    host = dict(benchmark_version=3, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=4, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
                 pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
                 rounds=args.rounds, repeats=args.repeats,
