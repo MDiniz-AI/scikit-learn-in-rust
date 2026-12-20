@@ -84,3 +84,29 @@ def test_one_class_and_empty_weighted_class():
         assert np.isnan(rust.roc_auc_score([1], [4.]))
     with pytest.warns(UndefinedMetricWarning, match="No negative"):
         assert np.isnan(rust.roc_auc_score([1, 0], [4., 5.], sample_weight=[2., 0.]))
+
+
+@pytest.mark.parametrize("limit", [.01, .25, .5, .75, 1.])
+def test_partial_roc_auc_clips_tied_scores_and_uses_the_higher_label(limit):
+    y = np.array(["hit", "miss"])[[0, 1, 1, 0, 1, 0, 0]][::-1]
+    ranks = np.array([0, 0, 2, 2, 3, 1, 4], dtype=np.uint64)[::-1]
+    scores = ranks + np.uint64(2**63)
+    weights = np.array([1., 2., .5, 1., 3., .75, 0.])[::-1]
+    for w in (None, weights):
+        expected = metrics.roc_auc_score(y, ranks, sample_weight=w, max_fpr=limit)
+        got = rust.roc_auc_score(y, scores[:, None], sample_weight=w, max_fpr=limit)
+        assert got == pytest.approx(expected, abs=1e-15)
+        if limit == 1.:
+            assert got == rust.roc_auc_score(y, scores, sample_weight=w)
+
+
+def test_partial_roc_auc_has_defined_chance_and_invalid_input_policies():
+    assert rust.roc_auc_score([0, 1], [0., 1.], max_fpr=np.nextafter(0., 1.)) == 1.
+    assert rust.roc_auc_score([0, 1], [0., -0.], max_fpr=.1) == .5
+    with pytest.warns(UndefinedMetricWarning, match="No positive"):
+        assert np.isnan(rust.roc_auc_score([0, 1], [2., 0.], sample_weight=[1., 0.], max_fpr=.2))
+    for limit in [0., -1., 1.001, np.nan, np.inf, "0.2"]:
+        with pytest.raises(ValueError, match="max_fpr"):
+            rust.roc_auc_score([0, 1], [0., 1.], max_fpr=limit)
+    with pytest.raises(ValueError):
+        rust.roc_auc_score([0, 1, 0], [0., 1., np.nan], sample_weight=[1., 1., 0.], max_fpr=.1)

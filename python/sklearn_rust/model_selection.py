@@ -243,7 +243,7 @@ _PREDICTION_METRICS = {
     "neg_mean_poisson_deviance": metrics.mean_poisson_deviance,
     "neg_mean_gamma_deviance": metrics.mean_gamma_deviance,
 }
-_RANKING_METRICS = {
+_RANKING_METRICS: dict[str, Callable[..., float]] = {
     "average_precision": metrics.average_precision_score,
     "roc_auc": metrics.roc_auc_score,
 }
