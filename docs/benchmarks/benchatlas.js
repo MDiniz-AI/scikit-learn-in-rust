@@ -21,6 +21,7 @@ const recordings = {
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   scans: '600bc519157dfe25cdf486938b12e6e2d863a48f3901451f199555188d5cd468',
+  bins: 'cdb2e800afae4a7a3784ba2b092604e1bc92d94a0cc1933ab2999cc9b5b4aab6',
   bounds: 'c383666ddd00eba3bcb84b3e2a7134897ed833f227cf8d18a7fbbe8b02529723',
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
 };
@@ -59,6 +60,7 @@ const comparisons = {
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   scans: {file: 'histogram-scans', title: 'Histogram split search · seven holdouts'},
+  bins: {file: 'histogram-bins', title: 'Histogram cut estimation · seven holdouts'},
   bounds: {file: 'lloyd-bounds-confirm', title: 'K-means · skipping center scans'},
   lloyd: {file: 'lloyd-tiles', title: 'K-means · packing centers'}
 };
@@ -591,6 +593,7 @@ async function chooseRun(run, requested, reference) {
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
       run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'scans' ? rows.find(r => r.name === 'bank') :
+      run === 'bins' ? rows.find(r => r.name === 'fraud') :
       run === 'histogram' ? rows.find(r => r.name === 'housing') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
       versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
