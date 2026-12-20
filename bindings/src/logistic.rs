@@ -5,7 +5,7 @@ use sklearn_rust::linear_model::{
     LogisticModel, LogisticRegression, LogisticRegressionCV, LogisticScore,
 };
 
-type Grid<'py> = (Vec<f64>, Vec<f64>, Cv<'py>, bool, bool);
+type Grid<'py> = (Vec<f64>, Vec<f64>, Cv<'py>, Option<String>, bool);
 type Solver = (bool, bool, usize, f64, bool, usize);
 type Selection<'py> = (
     Logit,
@@ -17,11 +17,13 @@ type Selection<'py> = (
     bool,
 );
 
-fn metric(log_loss: bool) -> LogisticScore {
-    if log_loss {
-        LogisticScore::NegLogLoss
-    } else {
-        LogisticScore::Accuracy
+fn metric(scoring: Option<&str>) -> PyResult<LogisticScore> {
+    match scoring {
+        None | Some("warn" | "accuracy") => Ok(LogisticScore::Accuracy),
+        Some("neg_log_loss") => Ok(LogisticScore::NegLogLoss),
+        Some("average_precision") => Ok(LogisticScore::AveragePrecision),
+        Some("roc_auc") => Ok(LogisticScore::RocAuc),
+        _ => Err(invalid("unknown logistic scoring metric")),
     }
 }
 
@@ -81,14 +83,14 @@ impl Logit {
         solver: Solver,
         weights: Option<Y<'_>>,
     ) -> PyResult<Selection<'py>> {
-        let (alphas, l1_ratios, cv, log_loss, refit) = grid;
+        let (alphas, l1_ratios, cv, scoring, refit) = grid;
         let (cv, splits) = cv.parts();
         let (fit_intercept, balanced, max_iter, tol, store_paths, parallel_folds) = solver;
         let cfg = LogisticRegressionCV {
             alphas,
             l1_ratios,
             cv,
-            scoring: metric(log_loss),
+            scoring: metric(scoring.as_deref())?,
             refit,
             fit_intercept,
             balanced,
@@ -121,12 +123,13 @@ impl Logit {
         py: Python<'_>,
         x: &Input,
         y: Classes<'_>,
-        log_loss: bool,
+        scoring: Option<&str>,
         w: Option<Y<'_>>,
     ) -> PyResult<f64> {
         let y = y.as_array().to_owned();
         let w = w.map(|v| v.as_array().to_owned());
-        py.detach(|| self.0.score(x.view(), &y, w.as_ref(), metric(log_loss)))
+        let scoring = metric(scoring)?;
+        py.detach(|| self.0.score(x.view(), &y, w.as_ref(), scoring))
             .map_err(invalid)
     }
     fn weights<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
