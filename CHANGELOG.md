@@ -34,6 +34,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Dense `LinearRegression` and multi-output `Ridge` check the solve when
+  columns are linearly dependent. On [Energy Efficiency](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?case=energy-ridge-fold3#results),
+  an inaccurate fit had a slightly better held-out score despite failing
+  the normal equations.
 - Feature-name errors now report the expected and supplied input widths
   in the form used by scikit-learn's estimator checks.
 - [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
