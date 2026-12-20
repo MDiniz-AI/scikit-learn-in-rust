@@ -34,7 +34,7 @@ TAIL = Path(__file__).with_name("fixtures") / "linear-normal-tail.json"
 NORMAL_COUNT = (8192 + 4096) * 64 + 8192
 
 
-def measure(fn, repeats):
+def measure(fn, repeats, *, record_cpu=False):
     process = psutil.Process()
     rss = lambda: process.memory_info().rss / 2**20
     baseline = rss()
@@ -53,14 +53,24 @@ def measure(fn, repeats):
     finally:
         stop.set()
         thread.join()
-    times = []
+    times, cpu = [], []
     for _ in range(repeats):
         del value
+        # Bracket the elapsed interval so neither process clock read is
+        # charged to the model's latency. The RSS thread has already exited.
+        if record_cpu:
+            cpu_start = time.process_time_ns()
         then = time.perf_counter_ns()
         value = fn()
-        times.append((time.perf_counter_ns() - then) / 1e6)
-    return dict(trials_ms=times, median_ms=float(np.median(times)), baseline_mib=baseline,
-                peak_mib=max(samples), extra_mib=max(samples) - baseline), value
+        end = time.perf_counter_ns()
+        if record_cpu:
+            cpu.append((time.process_time_ns() - cpu_start) / 1e6)
+        times.append((end - then) / 1e6)
+    stats = dict(trials_ms=times, median_ms=float(np.median(times)), baseline_mib=baseline,
+                 peak_mib=max(samples), extra_mib=max(samples) - baseline)
+    if record_cpu:
+        stats.update(cpu_trials_ms=cpu, cpu_median_ms=float(np.median(cpu)))
+    return stats, value
 
 
 def python_worker(engine, kind, n, width, batch, repeats):

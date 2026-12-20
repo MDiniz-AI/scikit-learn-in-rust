@@ -9,6 +9,7 @@ import platform
 import random
 import subprocess
 import sys
+import time
 
 # Import before NumPy to pin Rayon, OpenMP and BLAS thread budgets.
 from workload_curve import cpu_name, engine_orders
@@ -102,7 +103,7 @@ def compare(case, args, rng, builds, frozen=None):
             sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
-                  profile_csr=args.profile_csr, check_bytecode=args.check_bytecode)
+                  profile_csr=args.profile_csr, check_bytecode=args.check_bytecode, record_cpu=True)
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -231,7 +232,8 @@ def main():
     def optional_version(name):
         return import_module(name).__version__ if find_spec(name) is not None else None
 
-    host = dict(benchmark_version=5, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=6, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+                cpu_timer="process_time_ns", cpu_resolution_s=time.get_clock_info("process_time").resolution,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
                 pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),
                 psutil=psutil.__version__, sklearn=sklearn.__version__,
