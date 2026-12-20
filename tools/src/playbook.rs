@@ -360,6 +360,13 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      if(el('joint').hidden || totals()!==(v4?'All,58/71,24,24':'All,58/71,25,25') ||
                         el('jointCase').options.length!==(v4?25:26) || document.documentElement.scrollWidth>innerWidth)
                          throw Error('wrong joint comparison with scikit-learn');
+                     if(v4) {
+                         const end=performance.now()+5000;
+                         while(!el('jointRepeat').textContent.startsWith('20 of the 25 ') && performance.now()<end) await frame();
+                         if([...el('jointCase').options].filter(o=>o.text.endsWith('also v3')).length!==20 ||
+                            !el('previousCase').href.endsWith('?run=v3&case=cover-linear#results'))
+                             throw Error('v4 comparison with the previous screen is missing');
+                     }
                      el('gaps').open=true;
                      choose('gapMetric','fit');
                      if(el('gapRows').rows.length!==5 ||
@@ -376,6 +383,8 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      choose('jointCase',selected);
                      if(el('variant').value!==selected || !el('share').href.includes(`case=${selected}&vs=baseline`))
                          throw Error('joint case lost the selected comparator');
+                     if(v4 && !el('previousCase').href.endsWith('?run=v3&case=har-linear&vs=baseline#results'))
+                         throw Error('previous screen lost the selected case or comparator');
                      if(el('gapRows').rows.length!==1 ||
                         !el('gapRows').querySelector('a[href*="case=energy-ridge-fold3&vs=baseline"]'))
                          throw Error('wrong historical Rust quality comparison');

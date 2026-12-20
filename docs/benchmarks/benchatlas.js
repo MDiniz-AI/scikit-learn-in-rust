@@ -39,7 +39,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
-  v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn'},
+  v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
@@ -110,13 +110,22 @@ function element(name, text, className) {
   return node;
 }
 
+function difference(row, other, key) {
+  const measure = measures[key][1];
+  const oldValue = measure(row, other);
+  const newValue = measure(row, 'rust');
+  const higher = key === 'quality' && metrics[row.metric].endsWith('↑');
+  const gap = higher ? oldValue - newValue : newValue - oldValue;
+  return {row, gap, newValue, oldValue, qualifies: key === 'quality' ? gap <= 0 : gap < 0};
+}
+
 function overview(rows, run) {
   const other = el('versus').value;
   const includeQuality = Object.hasOwn(comparisons, run);
   const losses = {};
   const joint = new Map(rows.map(row => [row, {}]));
   el('counts').replaceChildren();
-  for (const [key, [label, measure]] of Object.entries(measures)) {
+  for (const [key, [label]] of Object.entries(measures)) {
     const quality = key === 'quality';
     if (quality && !includeQuality) continue;
     losses[key] = [];
@@ -126,13 +135,12 @@ function overview(rows, run) {
     tiles.setAttribute('aria-hidden', 'true');
     let lower = 0, equal = 0;
     for (const row of rows) {
-      const oldValue = measure(row, other);
-      const newValue = measure(row, 'rust');
-      const gap = (quality && metrics[row.metric].endsWith('↑') ? -1 : 1) * (newValue - oldValue);
+      const result = difference(row, other, key);
+      const {gap, newValue, oldValue} = result;
       if (gap < 0) lower++;
       if (gap === 0) equal++;
-      if (gap > 0) losses[key].push({row, gap, newValue, oldValue});
-      joint.get(row)[key] = quality ? gap <= 0 : gap < 0;
+      if (gap > 0) losses[key].push(result);
+      joint.get(row)[key] = result.qualifies;
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
       const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
       tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
@@ -151,7 +159,7 @@ function overview(rows, run) {
   legend.hidden = false;
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
-    showJoint(joint, other);
+    showJoint(joint, other, comparisons[run].prior);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -160,7 +168,7 @@ function overview(rows, run) {
   }
 }
 
-function showJoint(joint, other) {
+function showJoint(joint, other, prior) {
   const winners = [];
   const counts = new Map();
   for (const [row, {quality, fit, response, rss}] of joint) {
@@ -185,7 +193,35 @@ function showJoint(joint, other) {
   select.parentElement.hidden = !winners.length;
   select.replaceChildren(new Option('Choose a case…', ''),
     ...winners.map(row => new Option(`${datasets[row.name]} · ${variant(row)}`, caseId(row))));
-  el('joint').hidden = false;
+  const panel = el('joint');
+  const note = el('jointRepeat');
+  note.hidden = !prior;
+  panel.hidden = false;
+  panel.ontoggle = null;
+  if (!prior) return;
+
+  // Only download the previous screen when the comparison is expanded.
+  // Switching recordings or references replaces these particular options.
+  const options = [...select.options].slice(1);
+  const placeholder = select.options[0];
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const {rows} = await recording(prior);
+      if (!placeholder.isConnected) return;
+      const previous = new Set(rows.filter(row =>
+        Object.keys(measures).every(key => difference(row, other, key).qualifies)).map(caseId));
+      const both = options.filter(option => previous.has(option.value));
+      for (const option of both) option.text += ` · also ${prior}`;
+      note.textContent = `${both.length} of the ${previous.size} cases meeting all four conditions in ${prior} did so again against ${referenceName(other)}. ${options.length - both.length} more qualified this time. Each screen used one round.`;
+    } catch (error) {
+      if (placeholder.isConnected) note.textContent = error.message;
+    }
+  };
+  panel.ontoggle = compare;
+  compare();
 }
 
 function showGaps(losses) {
@@ -343,8 +379,7 @@ function change(oldValue, newValue) {
   return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
 }
 
-function caseURL(row) {
-  const run = el('run').value;
+function caseURL(row, run = el('run').value) {
   const other = el('versus').value;
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('run', run);
@@ -357,6 +392,13 @@ function caseURL(row) {
 function display(row, host, updateURL) {
   const url = caseURL(row);
   el('share').href = url;
+  const prior = comparisons[el('run').value]?.prior;
+  const previous = el('previousCase');
+  previous.parentElement.hidden = !prior;
+  if (prior) {
+    previous.href = caseURL(row, prior);
+    previous.textContent = `See this case in ${prior} →`;
+  }
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
   const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));

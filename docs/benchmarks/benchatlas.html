@@ -82,6 +82,7 @@
         <thead><tr><th scope="col">Estimator</th><th scope="col">Quality</th><th scope="col">+ Both times</th><th scope="col">+ Peak RSS</th></tr></thead>
         <tbody id="jointRows"></tbody>
       </table>
+      <p id="jointRepeat" class="key" aria-live="polite" hidden></p>
       <div class="versus">
         <label for="jointCase">Inspect a case meeting all four conditions</label>
         <select id="jointCase"></select>
@@ -143,6 +144,7 @@
         </table>
         <p id="comparison"></p>
         <p id="check"></p>
+        <p class="key" hidden><a id="previousCase"></a></p>
         <details id="spread">
           <summary>All timed calls, ranges and worker order</summary>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Individual trial timings">
