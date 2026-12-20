@@ -14,6 +14,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Inspect weighted binary decisions with `confusion_matrix_at_thresholds`,
+  `precision_recall_curve`, `roc_curve` and `det_curve`. Rust exposes
+  `metrics::native::binary_threshold_counts`.
+  [Choose a cutoff under a false alarm budget](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - Compare weighted binary and multiclass probabilities with log loss or
   Brier loss. Select classifiers with `neg_log_loss` or `neg_brier_score`
   in `LogisticRegressionCV` or either Python parameter search.

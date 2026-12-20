@@ -349,6 +349,50 @@ uses the higher label. On the [weighted 72-row example](../tests/test_search_sco
 the same four folds select Ridge `alpha=0.01` for AP and `alpha=100`
 for AUC.
 
+### Which cutoff keeps false alarms under budget?
+
+For the same three alerts, suppose a false alarm budget of one unit
+matters more than catching every alert. Use validation data to choose
+the cutoff, then measure the fixed rule on fresh data.
+
+```python
+import numpy as np
+from sklearn_rust.metrics import confusion_matrix_at_thresholds, precision_recall_curve
+
+y = ["alert", "alert", "normal"]
+scores = [0.8, 0.4, 0.4]
+options = dict(pos_label="alert", sample_weight=[1., 1., 2.])
+tn, fp, fn, tp, cuts = confusion_matrix_at_thresholds(y, scores, **options)
+eligible = np.flatnonzero(fp <= 1)
+# If the budget rules out every observed score, predict no alerts.
+cutoff = cuts[eligible[-1]] if eligible.size else np.inf
+assert cutoff == 0.8
+precision, recall, thresholds = precision_recall_curve(y, scores, **options)
+assert list(zip(thresholds, precision, recall)) == [(0.4, 0.5, 1.), (0.8, 1., 0.5)]
+```
+
+`score >= cutoff` admits an entire tie. At `0.4` the second real alert
+and the false alarm both qualify. The confusion counts run from high
+to low scores. Precision and recall run the other way, with a final
+`(1, 0)` that has no threshold. If no positive weight remains, recall
+is one at every observed threshold and Python warns.
+
+`roc_curve` starts at infinity and returns false and true positive
+rates. Missing class mass gives a warning and NaNs for that rate.
+`det_curve` needs two classes and returns false positive and false
+negative rates in increasing threshold order. Pass
+`drop_intermediate=False` to inspect unpruned cutoffs; only ROC prunes
+by default. For adjacent integers above 2⁵³, use the original cutoffs
+from the confusion counts or precision–recall curve. ROC and DET convert
+cutoffs to float64 to include infinity, so distinct scores can print as
+the same cutoff.
+
+Each function groups finite scores in a single sorted sweep, omitting
+zero-weight rows. Weights must be nonnegative with finite, positive
+total mass. Specify `pos_label` for strings. In Rust,
+`metrics::native::binary_threshold_counts` takes 0/1 labels and returns
+the observed thresholds and cumulative false and true positives.
+
 ### Which penalty ranks the alerts best?
 
 Suppose only 13 of 72 alerts are real. Average precision rewards finding
