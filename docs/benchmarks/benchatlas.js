@@ -11,6 +11,7 @@ const recordings = {
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
+  paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
   softmax: '2139d95ebc42e299af2ffb0b7288ba795af263ce2fde8e12cb6fbc412f8627e9',
@@ -46,6 +47,7 @@ const comparisons = {
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
+  paths: {file: 'isolation-paths', title: 'Isolation Forest · six batches of anomaly scores'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
   softmax: {file: 'softmax-tiles', title: 'Multiclass logistic regression on HAR and CoverType'},
@@ -525,6 +527,7 @@ async function chooseRun(run, requested, reference) {
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
+      run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'histogram' ? rows.find(r => r.name === 'housing') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
       versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
