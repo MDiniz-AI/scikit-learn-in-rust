@@ -342,7 +342,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['histogram',7],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['histogram',7],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(run==='v3') {
@@ -409,6 +409,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
                      !el('jsonl').href.endsWith('/research/histogram-training.jsonl')))
                      throw Error('the six-round histogram study is missing');
+                 if(run==='lloyd' &&
+                    (el('variant').value!=='mnist-cluster-pixels' || !el('check').textContent.includes('30 / 30 / 30') ||
+                     !el('check').textContent.includes('identical labels') || el('calls').rows.length!==21 ||
+                     !el('jsonl').href.endsWith('/research/lloyd-tiles.jsonl')))
+                     throw Error('the MNIST assignment study or its Lloyd steps are missing');
                 const cases=new Set();
                 for(const dataset of el('dataset').options) {
                     choose('dataset',dataset.value);
@@ -459,7 +464,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "legacy case links must open the original recording"
     );
-    println!("Verified 258 BenchAtlas cases at 1280 and 320 px and paired and legacy links");
+    println!("Verified 263 BenchAtlas cases at 1280 and 320 px and paired and legacy links");
     Ok(())
 }
 
@@ -3843,6 +3848,9 @@ pub fn live() -> Result<()> {
         "research/ridge-output-check.jsonl",
         "research/histogram-training.jsonl",
         "research/histogram-training-confirm.jsonl",
+        "research/lloyd-tiles.jsonl",
+        "research/lloyd-tiles-phases.jsonl",
+        "research/lloyd-tiles-rejected.jsonl",
         "research/bike-calendar.jsonl",
         "research/bike-calendar-lookup.jsonl",
         "research/csr-input-buffers.jsonl",
