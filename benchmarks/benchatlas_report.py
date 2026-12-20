@@ -284,8 +284,9 @@ def render(host, rows, old, new):
         src = {k: v for k, v in row["source"].items() if k not in ("hashes", "missing")}
         if row["name"] not in seen:
             seen.add(row["name"])
-            yield f"- **{row['name']}**: {src.pop('revision')}; {src.pop('split')}. " + ", ".join(
-                f"{key}: {value}" for key, value in src.items() if key != "excluded_train")
+            provenance = f"- **{row['name']}**: {src.pop('revision')}; {src.pop('split')}."
+            details = ", ".join(f"{key}: {value}" for key, value in src.items() if key != "excluded_train")
+            yield f"{provenance} {details}" if details else provenance
         if row["name"] == "esc":
             yield f"  - {row['tag']}: {src['excluded_train']} training clips excluded for shared sources."
 
