@@ -102,8 +102,8 @@ def run(engine, config, baseline=None):
         import sklearn_rust as api
         if engine == "baseline" and not Path(api._native.__file__).resolve().is_relative_to(baseline):
             raise ValueError("failed to load the requested baseline")
-        # Both Rust bindings always sample rows with replacement. Only
-        # scikit-learn exposes the flag (and defaults to no replacement).
+        # Use the historical Rust default in both wheels. The baseline
+        # wheel predates the explicit bootstrap keyword.
         if model == "IsolationForest" and not options.pop("bootstrap"):
             raise ValueError("the Rust Isolation Forest binding requires bootstrap sampling")
     ctor = getattr(api, model)

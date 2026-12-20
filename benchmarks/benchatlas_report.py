@@ -195,8 +195,9 @@ def render(host, rows, old, new):
                "on every output. See the per-case maximum errors below.\n")
     if sparse_count:
         yield ("Sparse indicator Ridge used an independent normal-equation solve. New Rust "
-               "agreed within 1e-8 and scikit-learn within 1e-7 absolute error; "
-               "scikit-learn used LSQR at tolerance 1e-10.\n")
+                "agreed within 1e-8 and scikit-learn within 1e-7 absolute error; "
+               "scikit-learn used LSQR at tolerance 1e-10 on Rossmann and sparse conjugate "
+               "gradients at tolerance 1e-12 on Taxi.\n")
     yield (f"{host['rounds']} round(s) × {host['repeats']} timed calls per engine after a separate "
            "RSS warm-up. Median of round medians. For repeated seeds or folds: mean quality, "
            "median times and speedups, maximum sampled RSS. These are local measurements. "

@@ -91,7 +91,12 @@ def compare(case, args, rng, frozen=None):
                 raise ValueError(f"{key}: dataset provenance changed: {field}")
     sparse = args.check_ridge and case.name in ("rossmann", "taxi") and model == "Ridge" and nnz
     expected = sparse_reference(case)[0] if sparse else None
-    sklearn_options = dict(options, solver="lsqr", tol=1e-10) if sparse else options
+    sklearn_options = options
+    if sparse:
+        if case.name == "taxi":
+            sklearn_options = dict(options, solver="sparse_cg", tol=1e-12, max_iter=2000)
+        else:
+            sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
                   profile_csr=args.profile_csr)
@@ -214,7 +219,8 @@ def main():
     pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
     host = dict(benchmark_version=2, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
-                pyarrow=pyarrow, sklearn=sklearn.__version__, rounds=args.rounds, repeats=args.repeats,
+                pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
+                rounds=args.rounds, repeats=args.repeats,
                 check_ridge=args.check_ridge, profile_csr=args.profile_csr, screen_sha256=screen_digest,
                 baseline_revision=args.old_revision, candidate_revision=args.new_revision,
                 runner_sha256=runner_digest)
