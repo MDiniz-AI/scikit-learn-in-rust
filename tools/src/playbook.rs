@@ -343,7 +343,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(el('clocks').hidden!==!['v6','v7'].includes(run) ||
@@ -513,8 +513,9 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      !el('check').textContent.includes('with replacement') ||
                      !el('jsonl').href.endsWith('/research/isolation-paths.jsonl')))
                      throw Error('the six-round Isolation Forest comparison is missing');
-                 if(run==='histogram' || run==='scans') {
-                     const [first,file]=run==='scans'?['bank-hist','scans']:['housing-hist','training'];
+                 const hist={bins:['fraud-hist','bins'],scans:['bank-hist','scans'],histogram:['housing-hist','training']}[run];
+                 if(hist) {
+                     const [first,file]=hist;
                      if(el('variant').value!==first || !el('check').textContent.includes('output hashes match') ||
                         el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
                         !el('jsonl').href.endsWith(`/research/histogram-${file}.jsonl`))
@@ -4036,6 +4037,11 @@ pub fn live() -> Result<()> {
         "research/histogram-training.jsonl",
         "research/histogram-training-confirm.jsonl",
         "research/histogram-scans.jsonl",
+        "research/histogram-bins.jsonl",
+        "research/histogram-bins-confirm.jsonl",
+        "research/histogram-bins-responses.jsonl",
+        "research/histogram-bins-regressors.jsonl",
+        "research/histogram-bins-pilots.jsonl",
         "research/histogram-scans-confirm.jsonl",
         "research/histogram-scans-responses.jsonl",
         "research/histogram-scans-pilots.jsonl",

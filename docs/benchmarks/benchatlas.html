@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=5">
-  <script src="benchatlas.js?v=13" defer></script>
+  <script src="benchatlas.js?v=16" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -47,6 +47,7 @@
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
       <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
+      <p class="key" id="binsOverviewNote" hidden>Withdrawn candidate · six rounds. <a href="#bins">Did lower fit CPU mean a shorter wait?</a></p>
       <p class="key" id="boundsOverviewNote" hidden>Only MNIST pixels used distance bounds. <a href="#bounds">When can K-means skip the scan?</a></p>
       <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
     </figure>
@@ -155,6 +156,7 @@
           <option value="query">Logistic query memory · 5 cases</option>
           <option value="blocks">Copying in blocks only · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
+          <option value="bins">Histogram cuts · 7 cases</option>
           <option value="scans">Histogram splits · 7 cases</option>
           <option value="histogram">Histogram leaf updates · 7 cases</option>
           <option value="bounds">K-means bounds · 5 cases</option>
@@ -424,6 +426,30 @@
           </tbody>
         </table>
         <p class="key"><a href="../research/scifact-postings.jsonl" download>All four methods ↓</a> · <a href="../research/scifact-postings-first.jsonl" download>First index ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="bins">
+      <div>
+        <h3>Histogram cuts · less CPU, same wait?</h3>
+        <p>On Fraud, selecting cut points without sorting entire columns reduced training CPU in <b>six of six pairs</b>. The median saving was 7.39%. The candidate finished sooner in just three pairs.</p>
+        <p>We withdrew the change. It used 1.48% more training CPU on HAR and more response CPU on HAR and Concrete in repeated checks. All 157,730 Rust outputs matched. Scikit-learn used less training CPU in all 18 pairs on Bank, Fraud and HAR.</p>
+        <p class="key"><a href="?run=bins&amp;case=fraud-hist&amp;vs=sklearn#results">Compare Fraud with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md">Read the study and controls</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bins-measures">
+          <caption>Median fit CPU time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">Candidate</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=bins&amp;case=cancer-hist#results">Cancer</a></th><td>6.01</td><td>6.23</td><td>18.30</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=concrete-hist#results">Concrete</a></th><td>4.32</td><td>4.32</td><td>18.39</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=bike-hist#results">Bike</a></th><td>37.59</td><td>38.03</td><td>43.33</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=housing-hist#results">Housing</a></th><td>64.96</td><td>65.59</td><td>73.63</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=bank-hist#results">Bank</a></th><td>583.43</td><td>564.08</td><td>452.05</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=fraud-hist#results">Fraud</a></th><td>2,061.46</td><td>1,917.66</td><td>1,235.80</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=har-hist#results">HAR</a></th><td>5,519.79</td><td>5,552.05</td><td>3,725.32</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-bins.jsonl" download>All trials ↓</a> · <a href="../research/histogram-bins-confirm.jsonl" download>Short fits ↓</a> · Resident <a href="../research/histogram-bins-responses.jsonl" download>classifiers ↓</a> / <a href="../research/histogram-bins-regressors.jsonl" download>regressors ↓</a></p>
       </div>
     </div>
     <div class="two" id="scans">

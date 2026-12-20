@@ -10,13 +10,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 **Rust migration:** exhaustive matches on `DistanceMetric` need a
 `SquaredEuclidean` arm. Use squared units for its radius and results.
 Exhaustive matches on `LogisticScore` need `AveragePrecision` and
-`RocAuc` arms for binary rankings.
+`RocAuc` arms for binary rankings and `NegBrierScore` for probabilities.
 
 ### Added
 
 - Compare weighted binary and multiclass probabilities with log loss or
   Brier loss. Select classifiers with `neg_log_loss` or `neg_brier_score`
-  in either Python search. [Try two models with the same ranking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-much-should-you-trust-a-probability).
+  in `LogisticRegressionCV` or either Python parameter search.
+  [Try two models with the same ranking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-much-should-you-trust-a-probability).
 - Score single-label predictions with weighted precision, recall, F-beta
   and adjusted balanced accuracy. Both Python searches accept `f1_macro`
   and related scores. [See how missing a class affects each score](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost).
@@ -24,7 +25,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
 - Measure weighted binary average precision and ROC AUC in Rust and
   Python. Select models by `average_precision` or `roc_auc` in either
-  Python search. [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
+  Python search. Adjacent integer scores above 2⁵³ retain their order.
+  [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
 - Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
   named metric or a callable. `return_train_score=True` adds training
   scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).
@@ -63,6 +65,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Changed
 
+- The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
+  includes both clocks and repeated predictions from resident models.
+  The candidate saved 7.39% training CPU on Fraud but increased response
+  CPU on HAR and Concrete, so we kept the existing implementation.
 - Histogram boosting skips cuts that cannot produce a large enough
   right child and handles binary columns together. Fits on Bike, Housing
   and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)
@@ -130,6 +136,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Fixed
 
+- `LogisticRegressionCV` clips log scores at probability precision during
+  selection and in `score`. Previously, [two penalties with identical
+  probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)
+  could get different scores and change the winner.
 - Dense `LinearRegression` and multi-output `Ridge` check the solve when
   columns are linearly dependent. On [Energy Efficiency](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?case=energy-ridge-fold3#results),
   an inaccurate fit had a slightly better held-out score despite failing

@@ -29,6 +29,21 @@ def test_integer_labels_are_compared_before_any_float_conversion():
         rust.average_precision_score(y, [0., 1., 2., 3.], pos_label=2**63)
 
 
+@pytest.mark.parametrize("scores", [
+    np.array([2**63, 2**63 + 1, 2**63, 2**63 + 2], dtype=np.uint64),
+    np.array([-2**63, -2**63 + 1, -2**63, -2**63 + 2], dtype=np.int64),
+    [-1, 2**63, -1, 2**63 + 1],
+])
+def test_adjacent_integer_scores_are_not_false_ties(scores):
+    for name in ("average_precision_score", "roc_auc_score"):
+        score = getattr(rust, name)
+        assert score([0, 1], scores[:2]) == 1.
+        for labels in ([0, 1, 1, 0], [1, 0, 0, 1]):
+            w = [1., 2., 3., .5]
+            expected = getattr(metrics, name)(labels, [0., 1., 0., 2.], sample_weight=w)
+            assert score(labels, scores, sample_weight=w) == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("name", ["average_precision_score", "roc_auc_score"])
 def test_weight_scale_and_permutations_do_not_split_ties(name):
     rng = np.random.default_rng(655)
