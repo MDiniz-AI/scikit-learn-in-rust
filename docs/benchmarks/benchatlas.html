@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=3">
-  <script src="benchatlas.js?v=10" defer></script>
+  <script src="benchatlas.js?v=11" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -45,6 +45,7 @@
       <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
+      <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
       <p class="key" id="boundsOverviewNote" hidden>Only MNIST pixels used distance bounds. <a href="#bounds">When can K-means skip the scan?</a></p>
       <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
     </figure>
@@ -126,7 +127,8 @@
           <option value="query">Logistic query memory · 5 cases</option>
           <option value="blocks">Copying in blocks only · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
-          <option value="histogram">Histogram boosting · 7 cases</option>
+          <option value="scans">Histogram splits · 7 cases</option>
+          <option value="histogram">Histogram leaf updates · 7 cases</option>
           <option value="bounds">K-means bounds · 5 cases</option>
           <option value="lloyd">K-means packing · 5 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
@@ -366,6 +368,31 @@
           </tbody>
         </table>
         <p class="key"><a href="../research/scifact-postings.jsonl" download>All four methods ↓</a> · <a href="../research/scifact-postings-first.jsonl" download>First index ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="scans">
+      <div>
+        <h3>Histogram boosting · stop at the last possible split</h3>
+        <p>Rust now stops looking for splits when the right child would be too small even with every missing row. It also counts two-bin columns together. Bank has 44 of them.</p>
+        <p>Bike, Housing and Bank trained faster than previous Rust in <b>18 of 18 pairs</b>. On Housing the new build also beat scikit-learn in five of six fits. Bank split 3–3. Scikit-learn still led on Fraud and HAR.</p>
+        <p>All 157,730 Rust outputs matched. Rust responded faster and used less peak memory than scikit-learn in all 42 pairs. Neither advantage was consistent against previous Rust.</p>
+        <p class="key"><a href="?run=scans&amp;case=bank-hist&amp;vs=sklearn#results">Compare Bank with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md">Read the study and recheck</a></p>
+      </div>
+      <div>
+        <table class="paired" id="scans-measures">
+          <caption>Median fit time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=scans&amp;case=cancer-hist#results">Cancer</a></th><td>4.58</td><td>4.22</td><td>13.06</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=concrete-hist#results">Concrete</a></th><td>3.47</td><td>3.46</td><td>12.47</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=bike-hist#results">Bike</a></th><td>41.23</td><td>23.35</td><td>22.67</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=housing-hist#results">Housing</a></th><td>53.45</td><td>37.95</td><td>45.26</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=bank-hist#results">Bank</a></th><td>588.67</td><td>319.90</td><td>327.51</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=fraud-hist#results">Fraud</a></th><td>1,290.19</td><td>1,153.50</td><td>778.04</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=har-hist#results">HAR</a></th><td>3,038.25</td><td>2,915.62</td><td>2,102.31</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-scans.jsonl" download>Six rounds ↓</a> · <a href="../research/histogram-scans-confirm.jsonl" download>Recheck with CPU time ↓</a> · <a href="../research/histogram-scans-responses.jsonl" download>Resident models ↓</a> · <a href="../research/histogram-scans-pilots.jsonl" download>Native trials ↓</a></p>
       </div>
     </div>
     <div class="two" id="histogram">

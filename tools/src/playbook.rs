@@ -343,7 +343,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  const screen={
@@ -455,11 +455,13 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      !el('check').textContent.includes('with replacement') ||
                      !el('jsonl').href.endsWith('/research/isolation-paths.jsonl')))
                      throw Error('the six-round Isolation Forest comparison is missing');
-                 if(run==='histogram' &&
-                    (el('variant').value!=='housing-hist' || !el('check').textContent.includes('output hashes match') ||
-                     el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
-                     !el('jsonl').href.endsWith('/research/histogram-training.jsonl')))
-                     throw Error('the six-round histogram study is missing');
+                 if(run==='histogram' || run==='scans') {
+                     const [first,file]=run==='scans'?['bank-hist','scans']:['housing-hist','training'];
+                     if(el('variant').value!==first || !el('check').textContent.includes('output hashes match') ||
+                        el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
+                        !el('jsonl').href.endsWith(`/research/histogram-${file}.jsonl`))
+                         throw Error(`the six-round histogram ${file} study is missing`);
+                 }
                  if(run==='lloyd'||run==='bounds') {
                      const file=run==='bounds'?'lloyd-bounds-confirm':'lloyd-tiles';
                      if(el('variant').value!=='mnist-cluster-pixels' || !el('check').textContent.includes('30 / 30 / 30') ||
@@ -3941,6 +3943,10 @@ pub fn live() -> Result<()> {
         "research/ridge-output-check.jsonl",
         "research/histogram-training.jsonl",
         "research/histogram-training-confirm.jsonl",
+        "research/histogram-scans.jsonl",
+        "research/histogram-scans-confirm.jsonl",
+        "research/histogram-scans-responses.jsonl",
+        "research/histogram-scans-pilots.jsonl",
         "research/lloyd-bounds-confirm.jsonl",
         "research/lloyd-bounds.jsonl",
         "research/lloyd-bounds-repeat.jsonl",
