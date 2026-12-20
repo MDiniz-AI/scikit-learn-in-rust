@@ -7,6 +7,12 @@ The main gain came from the recipe: both Rust builds returned exactly
 the same predictions for each forest. A $124 difference between libraries
 on one split and seed does not establish a general ranking.
 
+In an [eight-round confirmation](#eight-round-confirmation), the new
+recipe also trained **1.78× faster**, responded **2.52× faster** and
+used **9.0 MiB less peak memory** than the original recipe on the same
+Rust build. The original six rounds had nearly equal median fit times.
+On the same local recipe, scikit-learn still trained faster.
+
 This is a follow-up to the [32-tree recording](benchatlas-v2/screen.jsonl).
 The original result was known. We selected the new recipe on training
 folds, [recorded that choice](https://github.com/dmoliveira/scikit-learn-in-rust/issues/615#issuecomment-7882914215)
@@ -105,6 +111,39 @@ maximum worker sample during fit or response warm-up, including
 runtime, inputs and model. Importing scikit-learn for the common
 runner affects RSS, so compare memory within this experiment.
 
+## Eight-round confirmation
+
+We [specified a repeat](https://github.com/dmoliveira/scikit-learn-in-rust/issues/615#issuecomment-7884132249)
+after the variable fit times above. The [48 fresh workers](housing-neighborhood-confirm.jsonl)
+used five calls per phase and the same wheels, seed, features and tree
+limits. They reproduced the training choice, the design matrices and
+all six output hashes. Each call also recorded process CPU time across
+the worker threads. This excludes time waiting to run, although the
+host can still affect processor speed. Both clocks exclude the warm-up.
+
+| Recipe | Fit ms | Full response ms | Peak worker MiB |
+|---|---:|---:|---:|
+| Original | 891.046 / 745.456 / 631.887 | 24.881 / 14.593 / 30.008 | 135.0 / 129.5 / 197.7 |
+| Local | 396.271 / 417.793 / 308.839 | 16.002 / 5.780 / 12.447 | 124.4 / 120.5 / 163.2 |
+
+| Recipe | Fit CPU ms | Full response CPU ms |
+|---|---:|---:|
+| Original | 868.073 / 709.401 / 600.684 | 24.637 / 14.049 / 29.233 |
+| Local | 389.127 / 405.039 / 301.135 | 15.283 / 5.686 / 11.852 |
+
+On the new Rust wheel the local recipe won all eight pairs for fit,
+response and peak worker RSS. The original/local elapsed ratios ranged
+from 1.45 to 3.22 for fit and 1.19 to 4.22 for response. CPU medians
+improved **1.75× and 2.47×**, also winning all eight rounds for both
+phases. These are repeated timings of the same holdout.
+
+Comparing only the local recipe, new Rust answered 2.15× faster than
+scikit-learn and used 42.7 MiB less peak RSS. Rust won all eight pairs
+for both measures, but only two for fit. Relative to previous Rust,
+local response improved 2.77× with the same outputs. Local fit medians
+were 396.271 ms before and 417.793 ms after, despite new Rust winning
+six pairs. The fit benefit above is for changing the recipe.
+
 ## Replay
 
 Use the [v2 environment](benchatlas-v2/README.md#rerun-from-source)
@@ -117,11 +156,18 @@ on the new feature matrices across engines and rounds.
 ```sh
 python benchmarks/benchatlas_housing.py "$ATLAS" --select-only
 python benchmarks/benchatlas_housing.py "$ATLAS" --baseline "$OLD" \
-  --old-revision e7fcd04f --new-revision 5af0bd02 --rounds 6 --repeats 3 \
-  --output target/housing-neighborhood.jsonl
-python3 benchmarks/benchatlas_report.py docs/research/housing-neighborhood.jsonl \
+  --old-revision e7fcd04f --new-revision 5af0bd02 --rounds 8 --repeats 5 \
+  --confirm docs/research/housing-neighborhood.jsonl \
+  --output target/housing-neighborhood-confirm.jsonl
+python3 benchmarks/benchatlas_report.py docs/research/housing-neighborhood-confirm.jsonl \
   --csv target/housing.csv
 ```
+
+For the first comparison use [the original runner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/f9d622a6/benchmarks/benchatlas_housing.py)
+with `--rounds 6 --repeats 3`, omit `--confirm` and use a fresh path.
+The final command requires only the recording and Python's standard
+library. The reporter verifies that the two coordinate groups recover
+the overall squared error and checks the CPU medians against each call.
 
 The JSONL header records validation scores and index hashes. Each
 trial's `order` is its zero-based position among all six workers.
