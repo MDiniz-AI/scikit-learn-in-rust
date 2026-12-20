@@ -3976,6 +3976,8 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas.js",
         "research/benchatlas-v6/screen.jsonl",
+        "research/fraud-selection.jsonl",
+        "research/fraud-holdout.jsonl",
         "research/benchatlas-v5/screen.jsonl",
         "research/benchatlas-v5/bytecode.jsonl",
         "research/benchatlas-v5/uncached-candidate.jsonl",
