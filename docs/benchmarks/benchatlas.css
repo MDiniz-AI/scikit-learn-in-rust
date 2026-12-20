@@ -74,9 +74,9 @@ pre:focus-visible {outline:2px solid var(--mint)}
 .downloads {margin-top:15px;color:var(--muted);justify-content:flex-start}
 .downloads span {margin-right:auto}
 .paired th {font-size:14px}
-#gapTable th {overflow-wrap:anywhere}
-#gaps .versus {justify-content:flex-start;margin-bottom:0;gap:8px 20px}
-#gapMetric {max-width:100%}
+#gapTable th,#joint th {overflow-wrap:anywhere}
+#gaps .versus,#joint .versus {justify-content:flex-start;margin-bottom:0;gap:8px 20px}
+#gapMetric,#jointCase {max-width:100%}
 footer.line {padding-block:28px 52px}
 @media(max-width:900px) {
   .wrap {width:min(700px,calc(100% - 48px))}

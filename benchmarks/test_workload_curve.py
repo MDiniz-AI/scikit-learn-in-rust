@@ -58,6 +58,45 @@ class WorkloadControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing replay cases"):
             verify_replay(host, [r for r in rows if r is not taxi], frozen)
 
+    def test_v4_rejects_changed_workers_and_bad_margins_even_when_labels_match(self):
+        from unittest.mock import patch
+        from benchatlas_report import load, validate_quality, verify_replay
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v3/screen.jsonl"
+        host, rows = load([frozen])
+        host.update(benchmark_version=4, screen_sha256=sha256(frozen.read_bytes()).hexdigest())
+        verify_replay(host, rows, frozen)
+        with self.assertRaisesRegex(ValueError, "psutil"):
+            verify_replay(dict(host, psutil=None), rows, frozen)
+        row = next(r for r in rows if r["estimator"] == "RidgeClassifier")
+        trial = row["trials"][0]
+        with patch.dict(trial["baseline"], extension_sha256=trial["rust"]["extension_sha256"]):
+            with self.assertRaisesRegex(ValueError, "historical Rust extension"):
+                verify_replay(host, rows, frozen)
+        with patch.dict(trial["rust"], warnings=["iteration limit"]):
+            with self.assertRaisesRegex(ValueError, "candidate warnings"):
+                verify_replay(host, rows, frozen)
+        for gap in ({}, {"baseline": 0., "sklearn": .01}, {"baseline": float("nan"), "sklearn": 0.}):
+            with self.subTest(gap=gap), patch.dict(row, margin_gap=gap):
+                with self.assertRaisesRegex(ValueError, "margin comparison"):
+                    validate_quality(row, host, row["name"])
+
+    def test_joint_counts_do_not_combine_wins_on_different_cases(self):
+        from benchatlas_report import joint_counts
+
+        def case(metric, score, fit, response, rss):
+            def cost(f, p, peak):
+                return dict(fit=dict(median_ms=f, peak_mib=peak),
+                            predict=dict(median_ms=p, peak_mib=1))
+
+            return dict(metric=metric, quality=dict(rust=dict(score=score), sklearn=dict(score=0.5)),
+                        trials=[dict(rust=cost(fit, response, rss), sklearn=cost(2, 2, 2))])
+
+        rows = [case("accuracy", 0.48, 1, 1, 1), case("mae", 0.51, 1, 1, 1),
+                case("accuracy", 0.55, 1, 2, 1), case("mae", 0.48, 3, 1, 1),
+                case("mae", 0.49, 1, 1, 2), case("accuracy", 0.4999999, 1, 1, 1)]
+        self.assertEqual(joint_counts(rows, "sklearn"), (4, 2, 1))
+
     def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
         from forest_gap import housing
         raw = np.arange(108_000, dtype="<f8")
