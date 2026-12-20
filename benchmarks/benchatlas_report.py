@@ -48,6 +48,10 @@ def validate_quality(row, host, key):
         raise ValueError("use --three-way with --baseline")
     if not all(isfinite(q["score"]) for q in quality.values()):
         raise ValueError(f"non-finite score for {key}")
+    if host.get("benchmark_version", 0) >= 4 and row["estimator"] == "RidgeClassifier":
+        gaps = row.get("margin_gap", {})
+        if set(gaps) != {"baseline", "sklearn"} or not all(0 <= v <= 1e-7 for v in gaps.values()):
+            raise ValueError(f"invalid RidgeClassifier margin comparison for {key}")
     if "seen_coordinates" in host:
         seen, unseen = host["seen_coordinates"], host["unseen_coordinates"]
         if seen + unseen != row["shape"][2] or min(seen, unseen) <= 0 or row["metric"] != "rmse":
@@ -133,6 +137,9 @@ def verify_replay(host, rows, screen):
                   "profile_csr", "sklearn", "python", "numpy", "scipy", "pandas", "pyarrow"):
         if host[field] != previous[field]:
             raise ValueError(f"changed replay setting: {field}")
+    # Version 2 sampled RSS but did not record the sampler's version.
+    if previous.get("psutil") and host.get("psutil") != previous["psutil"]:
+        raise ValueError("changed replay setting: psutil")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
     if len(cases) != len(frozen):
         raise ValueError("expected unique cases in the reference screen")
@@ -158,6 +165,12 @@ def verify_replay(host, rows, screen):
                 for field in ("iterations", "centers_sha256", "inertia", "warnings"):
                     if trial[engine].get(field) != original[engine].get(field):
                         raise ValueError(f"{key}: changed {engine} {field}")
+        if host.get("benchmark_version", 0) >= 4:
+            for trial, original in zip(row["trials"], ref["trials"], strict=True):
+                if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
+                    raise ValueError(f"{key}: changed historical Rust extension")
+                if trial["rust"]["warnings"] != original["rust"]["warnings"]:
+                    raise ValueError(f"{key}: changed candidate warnings")
     if cases:
         raise ValueError(f"missing replay cases: {sorted(cases)}")
 
