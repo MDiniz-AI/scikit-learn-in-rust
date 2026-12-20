@@ -11,6 +11,58 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_cpu_trials_exclude_warmup_and_keep_interleaved_work_together(self):
+        import csv
+        from functools import partial
+        from io import StringIO
+        from unittest.mock import patch
+        from sklearn.naive_bayes import GaussianNB
+        from atlas.worker import online
+        from benchatlas_report import ENGINES, cpu_comparisons, load, spreadsheet, validate_trial
+        from workload_curve import measure
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v5/screen.jsonl"
+        _, rows = load([frozen])
+        batch = next(r for r in rows if r["name"] == "santander")
+        stream = next(r for r in rows if r["model"] == "online")
+        timed = partial(measure, record_cpu=True)
+        x = np.arange(12.).reshape(6, 2)
+        y = np.arange(6) % 2
+        # Three complete replays, but only the last two enter the clock record.
+        with patch("time.process_time_ns", side_effect=[0, 4_000_000, 8_000_000, 10_000_000]):
+            fit, query, predictions, replay = online(GaussianNB, x[:4], y, x[4:], 2, timed)
+        self.assertEqual(predictions.shape, (2,))
+        self.assertEqual(replay["cpu_trials_ms"], [4, 2])
+        self.assertEqual(replay["cpu_median_ms"], 3)
+        for engine in ENGINES:
+            stream["trials"][0][engine].update(fit=fit, predict=query, replay=replay)
+            for phase in ("fit", "predict"):
+                batch["trials"][0][engine][phase].update(cpu_trials_ms=[5, 7], cpu_median_ms=6)
+        validate_trial(stream["trials"][0], 2, cpu=True, online=True)
+        validate_trial(batch["trials"][0], 2, cpu=True)
+        output = StringIO()
+        spreadsheet([batch, stream], output, phase_rss=True, cpu=True)
+        data = list(csv.DictReader(output.getvalue().splitlines()))
+        self.assertEqual(data[0]["fit_cpu_ms"], "6")
+        self.assertEqual(data[0]["replay_cpu_ms"], "")
+        self.assertEqual(float(data[-1]["replay_cpu_ms"]), 3)
+        self.assertEqual(data[-1]["response_cpu_ms"], "")
+        # A lower CPU time on a different case cannot corroborate an elapsed win.
+        from copy import deepcopy
+        other = deepcopy(batch)
+        for case, elapsed, cpu in ((batch, 2., 8.), (other, 8., 2.)):
+            run = case["trials"][0]
+            run["sklearn"]["fit"].update(median_ms=5., cpu_median_ms=5.)
+            run["rust"]["fit"].update(median_ms=elapsed, cpu_median_ms=cpu)
+        comparison = list(cpu_comparisons([batch, other, stream]))
+        self.assertIn("| scikit-learn | Fit | 1 | 1 | 0 |", comparison)
+        replay["cpu_median_ms"] = 4
+        with self.assertRaisesRegex(ValueError, "replay CPU timing"):
+            validate_trial(stream["trials"][0], 2, cpu=True, online=True)
+        fit.update(replay)
+        with self.assertRaisesRegex(ValueError, "CPU scope"):
+            validate_trial(stream["trials"][0], 2, cpu=True, online=True)
+
     def test_wrapper_cache_must_be_present_and_match_the_source(self):
         import py_compile
         from tempfile import TemporaryDirectory

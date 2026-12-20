@@ -1,4 +1,5 @@
 """One process per engine, with byte-identical dense/CSR inputs."""
+from functools import partial
 from hashlib import sha256
 import importlib
 import json
@@ -64,7 +65,7 @@ def unpack(stream, config):
     return x, y, q
 
 
-def online(ctor, x, y, q, repeats):
+def online(ctor, x, y, q, repeats, timed):
     """Time each prediction before revealing its label. Reset on every replay."""
     phases = ([], [])
     n = len(x)
@@ -87,9 +88,12 @@ def online(ctor, x, y, q, repeats):
         phases[1].append(predictions / 1e6)
         return out
 
-    stats, output = measure(replay, repeats)
+    stats, output = timed(replay, repeats)
+    # One CPU interval covers the interleaved stream. Reading two extra
+    # clocks on every row would distort the individual latency samples.
+    cpu = {k: stats.pop(k) for k in ("cpu_trials_ms", "cpu_median_ms") if k in stats}
     fit, predict = [dict(stats, trials_ms=v[1:], median_ms=float(np.median(v[1:]))) for v in phases]
-    return fit, predict, output
+    return fit, predict, output, cpu
 
 
 def run(engine, config, baseline=None):
@@ -115,9 +119,11 @@ def run(engine, config, baseline=None):
         rng = np.random.default_rng(options["random_state"])
         options["init"] = x[rng.choice(len(x), options["n_clusters"], replace=False)].copy()
     conversion = {}
+    timed = partial(measure, record_cpu=config.get("record_cpu", False))
+    replay_cpu = None
     with threadpool_limits(limits=1), warnings.catch_warnings(record=True) as caught:
         if method == "online":
-            fit, predict, output = online(ctor, x, y, q, repeats)
+            fit, predict, output, replay_cpu = online(ctor, x, y, q, repeats, timed)
         elif method == "retrieve":
             if engine != "sklearn":
                 options["sparse_output"] = True
@@ -126,20 +132,20 @@ def run(engine, config, baseline=None):
                 transformer = ctor(**options)
                 return transformer, transformer.fit_transform(x).T
 
-            fit, (transformer, docs) = measure(index, repeats)
+            fit, (transformer, docs) = timed(index, repeats)
 
             def retrieve():
                 scores = (transformer.transform(q) @ docs).toarray()
                 return np.argsort(-scores, axis=1, kind="stable")[:, :10]
 
-            predict, output = measure(retrieve, repeats)
+            predict, output = timed(retrieve, repeats)
         else:
             def train():
                 estimator = ctor(**options)
                 return estimator.fit(x) if y is None else estimator.fit(x, y)
 
-            fit, estimator = measure(train, repeats)
-            predict, output = measure(lambda: getattr(estimator, method)(q), repeats)
+            fit, estimator = timed(train, repeats)
+            predict, output = timed(lambda: getattr(estimator, method)(q), repeats)
             if method == "score_samples":
                 output = -output
             if method == "predict_proba":
@@ -151,7 +157,7 @@ def run(engine, config, baseline=None):
         if config.get("profile_csr") and config["nnz"] and engine != "sklearn":
             from sklearn_rust._base import _features
             for phase, rows in (("train", x), ("query", q)):
-                conversion[phase], owned = measure(lambda: _features(rows), repeats)
+                conversion[phase], owned = timed(lambda: _features(rows), repeats)
                 del owned
     output = np.asarray(output, dtype="<f8")
     if output.shape[0] != q.shape[0] or not np.isfinite(output).all():
@@ -164,6 +170,8 @@ def run(engine, config, baseline=None):
                   warnings=sorted({str(w.message).splitlines()[0] for w in caught}))
     if conversion:
         result["csr_conversion"] = conversion
+    if replay_cpu:
+        result["replay"] = replay_cpu
     if engine != "sklearn":
         # Both identities are collected outside the timed calls and RSS sample.
         from .builds import wrapper_digest
