@@ -38,6 +38,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
   compute only the half of the feature product that the factorization needs.
+  Fashion-MNIST fit fell from 43.09 s to 237 ms on an Apple M5 Pro,
+  with the same predicted labels.
 - Tall, unweighted sparse `Ridge` fits with indicator columns can count
   column co-occurrences once instead of revisiting the training rows
   at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)

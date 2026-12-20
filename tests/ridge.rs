@@ -51,6 +51,37 @@ fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<
 }
 
 #[test]
+fn tall_weighted_blocks_match_the_diagonal_ridge_solution() -> Result<()> {
+    let p = 128;
+    let n = 4 * p + 1;
+    let sign = |i: usize| if i.is_multiple_of(2) { 1. } else { -1. };
+    let x = Matrix::from_shape_fn((p, n), |(j, i)| {
+        1024. + if i / 4 == j { sign(i) } else { 0. }
+    })
+    .reversed_axes();
+    let w = Vector::from_shape_fn(n, |i| if i % 4 < 2 { 1. } else { 2. });
+    let slopes = Matrix::from_shape_fn((2, p), |(k, j)| ((j + 3 * k) % 7) as f64 - 3.);
+    let y = Matrix::from_shape_fn((n, 2), |(i, k)| {
+        let signal = if i < 4 * p {
+            sign(i) * slopes[[k, i / 4]]
+        } else {
+            0.
+        };
+        8. + k as f64 + signal
+    });
+    // After weighted centering the columns are orthogonal with norm² = 6.
+    // With alpha=2, each slope is shrunk by 6/(6+2). The last row has no
+    // centered predictors and forces a partial final block.
+    let model = Ridge::new(2.).solve(&x, y.view(), Some(&w), true)?;
+    let delta = &model.coef - &(&slopes * 0.75);
+    assert!(delta.iter().all(|v| v.abs() < 1e-10));
+    let predicted = model.predict(&x)?;
+    assert!((predicted[[n - 1, 0]] - 8.).abs() < 1e-9);
+    assert!((predicted[[n - 1, 1]] - 9.).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
 fn weighted_ridge_obeys_normal_equations_on_both_designs() -> Result<()> {
     let x = Matrix::from_shape_fn((43, 6), |(i, j)| match j {
         0 | 1 => (i % 5) as f64,
