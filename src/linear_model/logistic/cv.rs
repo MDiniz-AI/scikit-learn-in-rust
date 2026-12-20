@@ -11,6 +11,7 @@ use crate::{
     },
     model_selection::Split,
     parallel::try_map_bounded,
+    reduction::roundoff,
     sample_weight::{self, Rules},
 };
 use ndarray::{Array2, Array3, Array4, Array5, s};
@@ -35,6 +36,30 @@ type RankScore = fn(&Labels, &Vector, Option<&Vector>) -> Result<f64>;
 enum Scorer {
     Row(RowScore),
     Rank(RankScore),
+}
+
+// A finite mean can have an overflowing weighted sum. Normalize before
+// multiplying and retain low-order terms when summing many small weights.
+#[derive(Default)]
+struct RowMean {
+    total: f64,
+    correction: f64,
+}
+
+impl RowMean {
+    fn add(&mut self, weight: f64, mass: f64, score: f64) {
+        let term = (weight / mass) * score;
+        let next = self.total + term;
+        self.correction += roundoff(self.total, term, next);
+        self.total = next;
+    }
+
+    fn value(self) -> Result<f64> {
+        let mean = self.total + self.correction;
+        mean.is_finite()
+            .then_some(mean)
+            .ok_or("invalid logistic score")
+    }
 }
 
 impl LogisticScore {
@@ -103,20 +128,16 @@ impl LogisticModel {
             }
             Scorer::Row(metric) => metric,
         };
-        sample_weight::check(weights, y.len(), Rules::FINITE_MASS)?;
-        let (mut total, mut mass) = (0., 0.);
+        let mass = sample_weight::check(weights, y.len(), Rules::FINITE_MASS)?;
+        let mut mean = RowMean::default();
         for (i, row) in logits.rows_mut().into_iter().enumerate() {
             let truth = code(y[i])?;
             let w = weights.map_or(1., |w| w[i]);
             if w > 0. {
-                total += w * metric(row, truth);
-                mass += w;
+                mean.add(w, mass, metric(row, truth));
             }
         }
-        if mass <= 0. || !mass.is_finite() || !total.is_finite() {
-            return Err("invalid scoring weights or logits");
-        }
-        Ok(total / mass)
+        mean.value()
     }
 }
 
@@ -187,29 +208,6 @@ struct Fold {
     converged: bool,
 }
 
-impl Objective<'_> {
-    fn score(&self, params: &[f64], test: &[usize], metric: RowScore) -> Result<f64> {
-        let mut scores = Vector::zeros(self.outputs);
-        let (mut value, mut mass) = (0., 0.);
-        for &i in test {
-            let w = self.weights[i];
-            if w == 0. {
-                continue;
-            }
-            self.logits(params, i, scores.as_slice_mut().unwrap());
-            if scores.iter().any(|v| !v.is_finite()) {
-                return Err("nonfinite logistic validation margin");
-            }
-            value += w * metric(scores.view_mut(), self.codes[i]);
-            mass += w;
-        }
-        if mass <= 0. || !value.is_finite() {
-            return Err("invalid logistic validation mass or score");
-        }
-        Ok(value / mass)
-    }
-}
-
 impl LogisticRegressionCV {
     /// Logarithmically spaced from 10⁴ down to 10⁻⁴.
     pub fn grid(count: usize) -> Vec<f64> {
@@ -270,7 +268,26 @@ impl LogisticRegressionCV {
         }
         match scorer {
             Scorer::Row(metric) => {
-                self.path(obj, training, |params| obj.score(params, test, metric))
+                let mass: f64 = test.iter().map(|&i| obj.weights[i]).sum();
+                if mass <= 0. || !mass.is_finite() {
+                    return Err("invalid logistic validation mass or score");
+                }
+                let mut scores = Vector::zeros(obj.outputs);
+                self.path(obj, training, |params| {
+                    let mut mean = RowMean::default();
+                    for &i in test {
+                        let w = obj.weights[i];
+                        if w == 0. {
+                            continue;
+                        }
+                        obj.logits(params, i, scores.as_slice_mut().unwrap());
+                        if scores.iter().any(|v| !v.is_finite()) {
+                            return Err("nonfinite logistic validation margin");
+                        }
+                        mean.add(w, mass, metric(scores.view_mut(), obj.codes[i]));
+                    }
+                    mean.value()
+                })
             }
             Scorer::Rank(rank) => {
                 // Reuse one margin buffer per active fold. Score with the

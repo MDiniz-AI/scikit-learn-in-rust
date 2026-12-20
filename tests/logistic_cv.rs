@@ -128,6 +128,13 @@ fn saturated_mistakes_tie_at_the_probability_floor_across_penalties() -> Result<
     let test = x.select(Axis(0), &split.test);
     let truth = y.select(Axis(0), &split.test);
     assert_eq!(fit.score(&test, &truth, None, cfg.scoring)?, expected);
+    // A single confidently wrong prediction has a finite clipped loss
+    // even if its unnormalized weighted loss exceeds f64::MAX.
+    let heavy = array![1e307, 0., 0., 0.];
+    assert_eq!(
+        fit.score(&test, &truth, Some(&heavy), cfg.scoring)?,
+        f64::EPSILON.ln()
+    );
     assert_eq!(
         fit.score(&test, &array![0, 1, 0, 1], None, cfg.scoring)?,
         (1. - f64::EPSILON).ln()
