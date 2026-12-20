@@ -122,29 +122,33 @@ impl Deref for FittedForestRegressor {
     }
 }
 
-// Interleave independent paths to hide the dependent loads along a deep
-// branch. When one query reaches a leaf finish the other paths individually.
+// Keep independent paths in flight even when the first row reaches a leaf.
+// A finished lane keeps its leaf id until the whole group is ready to vote.
 fn add_votes(tree: &Tree, queries: &[f64], p: usize, scores: &mut [f64], outputs: usize) {
-    const LANES: usize = 4;
+    const LANES: usize = 8;
     for (rows, dst) in queries
         .chunks(LANES * p)
         .zip(scores.chunks_mut(LANES * outputs))
     {
         let mut ids = [0; LANES];
         if rows.len() == LANES * p {
-            'walk: loop {
+            loop {
+                let mut advanced = false;
                 for (i, id) in ids.iter_mut().enumerate() {
-                    let Node::Split {
+                    if let Node::Split {
                         feature,
                         threshold,
                         missing_left,
                         right,
                     } = tree.nodes[*id]
-                    else {
-                        break 'walk;
-                    };
-                    let left = super::raw_left(rows[i * p + feature], threshold, missing_left);
-                    *id = if left { *id + 1 } else { right };
+                    {
+                        let left = super::raw_left(rows[i * p + feature], threshold, missing_left);
+                        *id = if left { *id + 1 } else { right };
+                        advanced = true;
+                    }
+                }
+                if !advanced {
+                    break;
                 }
             }
         }

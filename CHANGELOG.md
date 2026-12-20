@@ -87,6 +87,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   blocks while preserving the order of every tree's vote.
   [Nine Extra Trees comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md)
   reproduced every prediction with faster median fits and responses.
+- Random Forest and Extra Trees walk eight dense queries together even
+  when one reaches a leaf early. [Six rounds on nine Extra Trees holdouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/forest-lanes.md)
+  used 31% less response CPU at the median than the previous Rust build.
+  All 188,456 predictions and probabilities matched.
 - `IsolationForest` shares the path correction among queries reaching
   the same leaf in batches of 128 rows or more. [Six AnnThyroid and Shuttle splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-paths.md)
   reproduced all 33,789 scores with 72.9% less response time at the median.

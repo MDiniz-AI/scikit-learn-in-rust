@@ -12,6 +12,7 @@ const recordings = {
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
+  lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
@@ -51,6 +52,7 @@ const comparisons = {
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
+  lanes: {file: 'forest-lanes', title: 'Extra Trees · eight queries at a time'},
   paths: {file: 'isolation-paths', title: 'Isolation Forest · six batches of anomaly scores'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
@@ -657,7 +659,7 @@ async function chooseRun(run, requested, reference) {
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
-      run === 'forest' ? rows.find(r => r.name === 'fraud') :
+      run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
       run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'scans' ? rows.find(r => r.name === 'bank') :
       run === 'bins' ? rows.find(r => r.name === 'fraud') :

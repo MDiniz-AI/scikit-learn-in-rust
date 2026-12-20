@@ -343,7 +343,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['lanes',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(el('clocks').hidden!==!['v6','v7'].includes(run) ||
@@ -462,10 +462,12 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==280 ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
-                 if(run==='forest') {
+                 if(run==='forest' || run==='lanes') {
+                     const file=run==='forest'?'extra-trees':'forest-lanes';
                      if(el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
                         el('counts').querySelectorAll('i').length!==36 ||
-                        !el('jsonl').href.endsWith('/research/extra-trees.jsonl'))
+                        !el('jsonl').href.endsWith(`/research/${file}.jsonl`) ||
+                        (run==='lanes' && (el('calls').rows.length!==21 || el('clockControl').hidden)))
                          throw Error('the Extra Trees recheck is missing');
                      el('gaps').open=true;
                      choose('gapMetric','quality');
@@ -4016,6 +4018,9 @@ pub fn live() -> Result<()> {
         "research/benchatlas-v3/screen.jsonl",
         "research/benchatlas-v2/screen.jsonl",
         "research/extra-trees.jsonl",
+        "research/forest-lanes.jsonl",
+        "research/forest-lanes-bike.jsonl",
+        "research/forest-lanes-pilots.jsonl",
         "research/isolation-paths.jsonl",
         "research/isolation-paths-batches.jsonl",
         "research/housing-neighborhood.jsonl",
