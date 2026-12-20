@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Measure weighted binary average precision and ROC AUC in Rust and
+  Python. Select models by `average_precision` or `roc_auc` in either
+  Python search. [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
 - Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
   named metric or a callable. `return_train_score=True` adds training
   scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).

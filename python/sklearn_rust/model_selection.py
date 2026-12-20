@@ -237,6 +237,10 @@ _PREDICTION_METRICS = {
     "neg_mean_poisson_deviance": metrics.mean_poisson_deviance,
     "neg_mean_gamma_deviance": metrics.mean_gamma_deviance,
 }
+_RANKING_METRICS = {
+    "average_precision": metrics.average_precision_score,
+    "roc_auc": metrics.roc_auc_score,
+}
 
 
 def _estimator_score(estimator, X, y=None, **params):
@@ -247,6 +251,22 @@ def _prediction_score(metric, sign, estimator, X, y, *, sample_weight=None):
     return sign * metric(y, estimator.predict(X), sample_weight=sample_weight)
 
 
+def _ranking_score(metric, estimator, X, y, *, sample_weight=None):
+    classes = _label_array(getattr(estimator, "classes_", []))
+    if _estimator_type_of(estimator) != "classifier" or classes.shape != (2,):
+        raise ValueError("Ranking scores require a fitted binary classifier")
+    # AP's default positive label is 1, even when it is classes_[0].
+    if metric is metrics.average_precision_score:
+        pos = metrics._positive_index(classes, 1)
+    else:
+        pos = int(classes[1] > classes[0])
+    for method in ("decision_function", "predict_proba"):
+        if callable(getattr(estimator, method, None)):
+            response = _ThresholdClassifier._scores(estimator, X, method, pos)
+            return metric(y, response, sample_weight=sample_weight)
+    raise AttributeError("Ranking scores require decision_function or predict_proba")
+
+
 def _search_scorer(scoring, estimator):
     if scoring is None:
         if not hasattr(estimator, "score"):
@@ -254,9 +274,11 @@ def _search_scorer(scoring, estimator):
         return _estimator_score
     if callable(scoring):
         return scoring
+    if isinstance(scoring, str) and scoring in _RANKING_METRICS:
+        return partial(_ranking_score, _RANKING_METRICS[scoring])
     if not isinstance(scoring, str) or scoring not in _PREDICTION_METRICS:
         raise ValueError("Expected scoring=None, a scalar scorer or one of "
-                         + ", ".join(_PREDICTION_METRICS))
+                         + ", ".join((*_PREDICTION_METRICS, *_RANKING_METRICS)))
     return partial(_prediction_score, _PREDICTION_METRICS[scoring], -1 if scoring.startswith("neg_") else 1)
 
 
