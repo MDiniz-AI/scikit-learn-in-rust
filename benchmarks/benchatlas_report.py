@@ -2,6 +2,7 @@
 import argparse
 from collections import defaultdict
 import csv
+from hashlib import sha256
 import json
 from math import isclose, isfinite
 from pathlib import Path
@@ -123,6 +124,37 @@ def load(paths):
     return host, rows
 
 
+def verify_replay(host, rows, screen):
+    """Require a complete rerun with unchanged inputs, settings and control outputs."""
+    if host.get("screen_sha256") != sha256(screen.read_bytes()).hexdigest():
+        raise ValueError("recording was not measured against this screen")
+    previous, frozen = load([screen])
+    for field in ("baseline_revision", "threads", "seed", "rounds", "repeats", "check_ridge",
+                  "profile_csr", "sklearn", "numpy", "scipy"):
+        if host[field] != previous[field]:
+            raise ValueError(f"changed replay setting: {field}")
+    cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
+    if len(cases) != len(frozen):
+        raise ValueError("expected unique cases in the reference screen")
+    for row in rows:
+        key = row["name"], row["model"], row["tag"]
+        ref = cases.pop(key, None)
+        if ref is None:
+            raise ValueError(f"unexpected replay case: {key}")
+        for field in ("sha256", "truth_sha256", "shape", "target_shape", "nnz", "seed", "metric",
+                      "estimator", "options", "sklearn_options", "ridge_reference"):
+            if row[field] != ref[field]:
+                raise ValueError(f"{key}: changed {field}")
+        for field in ("revision", "hashes", "split"):
+            if row["source"][field] != ref["source"][field]:
+                raise ValueError(f"{key}: changed dataset {field}")
+        for engine in ("baseline", "sklearn"):
+            if row["quality"][engine] != ref["quality"][engine]:
+                raise ValueError(f"{key}: changed {engine} control results")
+    if cases:
+        raise ValueError(f"missing replay cases: {sorted(cases)}")
+
+
 def title(row, tag=True):
     model = row["estimator"]
     if row["model"] == "calendar":
@@ -153,6 +185,54 @@ def triplet(fn, fmt):
 
 def speed(group, phase):
     return median(timing(r, "baseline", phase) / timing(r, "rust", phase) for r in group)
+
+
+def quality_cost(row, engine):
+    score = round(row["quality"][engine]["score"], 6)
+    return score if row["metric"] in LOWER else -score
+
+
+def comparisons(rows):
+    costs = (("Response", lambda r, e: timing(r, e, "predict"), "ms"),
+             ("Fit", lambda r, e: timing(r, e, "fit"), "ms"),
+             ("Peak worker RSS", peak, "MiB"))
+    yield "## How often did new Rust win?\n"
+    yield ("Counts are **better / tied / worse** for new Rust. Each case counts once, "
+           "including separate folds and seeds. Quality compares the primary score at "
+           "six decimal places in the direction shown below. Costs use unrounded values.\n")
+    yield "| Cases | Measure | vs. scikit-learn | vs. old Rust |"
+    yield "|---|---|---:|---:|"
+    groups = [("All", rows)]
+    original = [r for r in rows if r["name"] != "taxi"]
+    if original and len(original) < len(rows):
+        groups.append(("Without Taxi", original))
+    for label, group in groups:
+        for name, measure, _ in (("Quality", quality_cost, ""), *costs):
+            counts = []
+            for other in ("sklearn", "baseline"):
+                gaps = [measure(r, "rust") - measure(r, other) for r in group]
+                counts.append(f"{sum(d < 0 for d in gaps)} / {gaps.count(0)} / {sum(d > 0 for d in gaps)}")
+            yield f"| {label} ({len(group)}) | {name} | {counts[0]} | {counts[1]} |"
+    losses = [r for r in rows if quality_cost(r, "rust") > quality_cost(r, "sklearn")]
+    if losses:
+        yield "\n### Lower quality than scikit-learn\n"
+        yield "| Case | Metric | New Rust | scikit-learn |"
+        yield "|---|---|---:|---:|"
+        for r in losses:
+            q = r["quality"]
+            yield f"| {title(r)} | {metric(r)} | {q['rust']['score']:.6f} | {q['sklearn']['score']:.6f} |"
+    yield "\n### Largest cost gaps behind scikit-learn\n"
+    yield ("Up to five cases per measure, ranked by absolute excess for the full workload. "
+           "Small differences and single-round results need repeated measurements.\n")
+    yield "| Measure | Case | New Rust | scikit-learn | Excess |"
+    yield "|---|---|---:|---:|---:|"
+    for name, measure, unit in costs:
+        pairs = [(r, measure(r, "rust"), measure(r, "sklearn")) for r in rows]
+        for r, rust, python in sorted(pairs, key=lambda p: p[2] - p[1])[:5]:
+            if rust > python:
+                yield (f"| {name} ({unit}) | {title(r)} | {rust:,.3f} | {python:,.3f} | "
+                       f"{rust - python:,.3f} |")
+    yield "\n## All datasets\n"
 
 
 def summary(rows):
@@ -209,8 +289,10 @@ def render(host, rows, old, new):
     yield (f"{len({r['name'] for r in rows})} local datasets, {len(rows)} scored cases. "
            f"Rust `{old}` and `{new}` are release Python extensions. Python means "
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
-           f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
-           f"one thread requested per engine.\n")
+            f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
+            f"one thread requested per engine.\n")
+    if host.get("benchmark_version", 0) >= 3:
+        yield from comparisons(rows)
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
     sparse_count = len(sparse_rows)
@@ -347,9 +429,13 @@ def main():
     parser.add_argument("reports", nargs="+", type=Path)
     parser.add_argument("--old", help="baseline label; defaults to the recorded source revision")
     parser.add_argument("--new", help="candidate label; defaults to the recorded source revision")
+    parser.add_argument("--verify-replay", type=Path,
+                        help="check every case, setting and both control results against a prior full screen")
     parser.add_argument("--csv", type=Path, help="also write separate per-case rows to a fresh CSV")
     args = parser.parse_args()
     host, rows = load(args.reports)
+    if args.verify_replay:
+        verify_replay(host, rows, args.verify_replay)
     if args.csv:
         with args.csv.open("x", encoding="utf-8", newline="") as stream:
             spreadsheet(rows, stream)
