@@ -11,7 +11,8 @@ const recordings = {
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
-  ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2'
+  ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
+  histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -38,7 +39,8 @@ const comparisons = {
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
-  ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'}
+  ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
+  histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'}
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
@@ -389,6 +391,7 @@ async function chooseRun(run, requested, reference) {
       run === 'v3' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
+      run === 'histogram' ? rows.find(r => r.name === 'housing') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
       versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
     if (!initial) {
