@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css">
-  <script src="benchatlas.js?v=5" defer></script>
+  <script src="benchatlas.js?v=6" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -36,6 +36,7 @@
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
+      <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
     </figure>
   </div>
 
@@ -75,6 +76,7 @@
           <option value="forest">Extra Trees · 9 cases</option>
           <option value="housing">Housing · 2 recipes</option>
           <option value="binary">Binary logistic · 5 cases</option>
+          <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -204,6 +206,27 @@
         <p>Porto fit and Breast Cancer response each split three rounds apiece. In an <a href="../research/binary-logistic-confirm.jsonl" download>eight-round repeat ↓</a>, both datasets had faster fits and responses in seven rounds each.</p>
       </div>
     </div>
+    <div class="two" id="ridge">
+      <div>
+        <h3>M5 · 28 days of sales for 30,490 store-item pairs</h3>
+        <p>Multi-output Ridge now centers the targets in blocks and uses macOS matrix operations for large forecasts. Training was 3.65× faster than the previous Rust build and returning all 853,720 forecasts was 2.63× faster. Both gains held in all eight rounds.</p>
+        <p>Every engine scored 0.749083 on the weighted forecast error. The largest change between Rust predictions was 3.02 × 10⁻¹⁰. On the five Energy folds the two Rust builds returned identical predictions.</p>
+        <p class="key"><a href="?run=ridge&amp;case=m5-ridge#results">Explore M5</a> · <a href="?run=ridge&amp;case=energy-ridge-fold3#results">Check Energy fold 3</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md">Read the study</a></p>
+      </div>
+      <div>
+        <table id="ridge-measures" class="paired">
+          <caption>M5 · median times and highest memory sample</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">scikit-learn</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>9.446</td><td>2.590</td><td>3.460</td></tr>
+            <tr><th scope="row">Response · ms</th><td>2.394</td><td>0.912</td><td>0.863</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>120.4</td><td>113.5</td><td>177.0</td></tr>
+          </tbody>
+        </table>
+        <p>New Rust trained faster and used less peak memory than scikit-learn in every round. Scikit-learn responded faster in seven of eight rounds.</p>
+        <p class="key"><a href="../research/ridge-products.jsonl" download>Eight rounds ↓</a> · <a href="../research/ridge-products-classifiers.jsonl" download>Classifier checks ↓</a></p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
@@ -283,6 +306,7 @@
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
+      <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>

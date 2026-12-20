@@ -9,7 +9,8 @@ const recordings = {
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
-  binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0'
+  binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
+  ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -34,7 +35,8 @@ const comparisons = {
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
-  binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'}
+  binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
+  ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'}
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
@@ -184,6 +186,9 @@ function describe(row) {
     notes.push(row.ridge_reference === 'sparse' ?
       'New Rust and scikit-learn passed the independent sparse solve check (Rust ≤ 10⁻⁸, Python ≤ 10⁻⁷ absolute error).' :
       'The maximum solve error is the largest prediction difference from independent, augmented least squares. Both new Rust and Python passed the 10⁻⁸ limit.');
+    if ('max_rust_output_gap' in row) {
+      notes.push(`Largest change between Rust predictions: ${row.max_rust_output_gap.toExponential(2)}.`);
+    }
   } else if (row.quality.rust.sha256 === row.quality.baseline.sha256) {
     notes.push('Old and new Rust output hashes match.');
   }
@@ -232,7 +237,8 @@ function display(row, host, updateURL) {
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
   const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));
   const width = row.width && row.width !== row.shape[1] ? `${row.width} features from ${p} inputs` : `${p} features`;
-  el('shape').textContent = `${n} training rows · ${width} · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
+  const targets = row.target_shape?.[1] > 1 ? ` · ${row.target_shape[1]} targets` : '';
+  el('shape').textContent = `${n} training rows · ${width}${targets} · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
