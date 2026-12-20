@@ -10,6 +10,7 @@ mod class_scores;
 mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
+mod probability;
 mod regression_stats;
 mod rolling_error_rank;
 mod weighted_ranking;
@@ -34,6 +35,7 @@ pub mod native {
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
         mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
     };
+    pub use super::probability::{ProbabilityLoss, probability_loss};
     pub use super::regression_stats::{
         RegressionMetric, RegressionStats, explained_variance_score,
         mean_absolute_percentage_error, mean_pinball_loss, r2_score,

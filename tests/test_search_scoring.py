@@ -15,6 +15,45 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("scoring", ["neg_log_loss", "neg_brier_score"])
+def test_probability_search_compares_fold_local_training_and_validation_weights(kind, scoring):
+    x = np.arange(30).reshape(-1, 1)
+    y = np.array(["wire", "card", "cash", "card", "card"] * 6)
+    w = np.arange(30) % 7 + 1
+    opts = dict(scoring=scoring, cv=list(ref.KFold(3).split(x)), return_train_score=True)
+    if kind == "RandomizedSearchCV":
+        opts.update(random_state=7, n_iter=2)
+    grid = {"strategy": ["uniform", "prior"]}
+    actual, expected = [getattr(lib, kind)(DummyClassifier(), grid, **opts).fit(x, y, sample_weight=w)
+                        for lib in (rust, ref)]
+    assert actual.best_params_ == expected.best_params_
+    for key, values in expected.cv_results_.items():
+        if key.endswith("_score"):
+            assert_allclose(actual.cv_results_[key], values, atol=1e-14)
+    assert pickle.loads(pickle.dumps(actual)).score(x, y) == pytest.approx(expected.score(x, y))
+
+
+def test_loss_uses_fitted_class_order_even_when_a_fold_has_one_label():
+    class Reversed(DummyClassifier):
+        def fit(self, X, y, sample_weight=None):
+            super().fit(X, y, sample_weight)
+            self.classes_ = self.classes_[::-1]
+            return self
+
+        def predict_proba(self, X):
+            return np.tile([.125, .25, .625], (len(X), 1))
+
+    x = np.arange(6).reshape(-1, 1)
+    folds = [(np.arange(4), np.array([4, 5]))]
+    search = rust.GridSearchCV(Reversed(), {}, scoring="neg_log_loss", cv=folds)
+    search.fit(x, [0, 2, 1, 2, 0, 0])
+    assert search.best_score_ == pytest.approx(np.log(.625))
+    with pytest.raises(ValueError, match="predict_proba"):
+        rust.GridSearchCV(rust.RidgeClassifier(), {}, scoring="neg_brier_score", cv=folds).fit(
+            x, [0, 2, 1, 2, 0, 0])
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
 @pytest.mark.parametrize("scoring", ["balanced_accuracy", "f1_macro", "recall_weighted", "precision_micro"])
 def test_weighted_class_scores_follow_both_sides_of_each_fold(kind, scoring):
     x = np.arange(24).reshape(-1, 1)
