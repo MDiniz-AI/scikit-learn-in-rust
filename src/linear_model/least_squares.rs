@@ -1,5 +1,5 @@
-//! Weighted least squares for full data or a selection of rows. Use one
-//! thin SVD for all dense targets; for CSR, apply the centered design and
+//! Weighted least squares for full data or a selection of rows. Share a
+//! thin SVD across dense targets; for CSR, apply the centered design and
 //! its transpose without storing the centered matrix.
 use super::{LinearModel, SolverStop};
 use crate::{
@@ -7,7 +7,7 @@ use crate::{
     csr::Features,
     sample_weight::{self, Rules},
 };
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, Dyn, linalg::SVD};
 use ndarray::ArrayView2;
 
 mod positive;
@@ -19,6 +19,82 @@ fn weighted_delta(root: f64, value: f64, mean: f64) -> f64 {
     } else {
         root * (value - mean)
     }
+}
+
+fn dense_solve(
+    design: impl Fn() -> DMatrix<f64>,
+    mut b: DMatrix<f64>,
+    tol: f64,
+    damp: f64,
+) -> Result<DMatrix<f64>> {
+    let a = design();
+    if a.iter().chain(b.iter()).any(|v| !v.is_finite()) {
+        return Err("weighted centering overflow");
+    }
+    let (n, p) = a.shape();
+    let svd = a.svd(true, true);
+    let scale = svd.singular_values.max();
+    let solve = |svd: SVD<f64, Dyn, Dyn>, rhs: &DMatrix<f64>| {
+        if damp == 0. {
+            return svd.solve(rhs, tol * scale);
+        }
+        let mut projected = svd.u.unwrap().tr_mul(rhs);
+        for (i, &s) in svd.singular_values.iter().enumerate() {
+            let norm = s.hypot(damp);
+            projected.row_mut(i).scale_mut((s / norm) / norm);
+        }
+        Ok(svd.v_t.unwrap().tr_mul(&projected))
+    };
+    // With dependent columns the bidiagonal SVD can lose accuracy in the
+    // *retained* vectors as it deflates a numerical zero. A small singular
+    // value alone is not a reason to truncate a regularized solution.
+    let roundoff = f64::EPSILON * n.max(p) as f64;
+    let cutoff = if damp == 0. {
+        roundoff.min(tol)
+    } else {
+        roundoff
+    };
+    let rank = svd.rank(scale * cutoff);
+    // Allow the stationarity error from the directions actually dropped
+    // by `solve`. Using the user cutoff itself can hide inaccurate large
+    // singular vectors when only a numerical zero was discarded.
+    let dropped = if damp == 0. {
+        svd.singular_values
+            .iter()
+            .copied()
+            .find(|&s| s <= tol * scale)
+            .unwrap_or(0.)
+    } else {
+        0.
+    };
+    let solution = solve(svd, &b)?;
+    if rank == 0 || rank == n.min(p) {
+        return Ok(solution);
+    }
+    // Rebuild A only after dropping U. Test stationarity in the original
+    // coordinates; for least squares allow for the requested SVD cutoff.
+    let a = design();
+    let gradient = a.tr_mul(&(&a * &solution - &b)) + (&solution * damp) * damp;
+    let bound = 8. * roundoff * scale + dropped;
+    if gradient
+        .column_iter()
+        .zip(b.column_iter())
+        .all(|(g, target)| g.amax() <= bound * target.norm())
+    {
+        return Ok(solution);
+    }
+    // Reduce to R without explicitly forming Q. Drop roundoff rows only
+    // when the penalty already damps directions at that scale.
+    let qr = a.col_piv_qr();
+    qr.q_tr_mul(&mut b);
+    let permutation = qr.p().clone();
+    let mut r = qr.unpack_r();
+    if damp == 0. || damp * f64::EPSILON.sqrt() >= scale * cutoff {
+        r.resize_vertically_mut(rank, 0.);
+    }
+    b.resize_vertically_mut(r.nrows(), 0.);
+    permutation.inv_permute_columns(&mut r);
+    solve(r.svd(true, true), &b)
 }
 
 #[derive(Clone, Debug)]
@@ -262,23 +338,10 @@ impl<'a> RegressionData<'a> {
         let mut reports = Vec::new();
         let coef = match self.x {
             Features::Dense(x) => {
-                let a =
-                    DMatrix::from_fn(n, p, |i, j| weighted_delta(root[i], x[[rows[i], j]], mx[j]));
-                let b = DMatrix::from_fn(n, k, centered);
-                if a.iter().chain(b.iter()).any(|v| !v.is_finite()) {
-                    return Err("weighted centering overflow");
-                }
-                let svd = a.svd(true, true);
-                let solution = if damp == 0. {
-                    svd.solve(&b, tol * svd.singular_values.max())?
-                } else {
-                    let mut projected = svd.u.unwrap().tr_mul(&b);
-                    for (i, &s) in svd.singular_values.iter().enumerate() {
-                        let norm = s.hypot(damp);
-                        projected.row_mut(i).scale_mut((s / norm) / norm);
-                    }
-                    svd.v_t.unwrap().tr_mul(&projected)
+                let design = || {
+                    DMatrix::from_fn(n, p, |i, j| weighted_delta(root[i], x[[rows[i], j]], mx[j]))
                 };
+                let solution = dense_solve(design, DMatrix::from_fn(n, k, centered), tol, damp)?;
                 Matrix::from_shape_fn((k, p), |(i, j)| solution[(j, i)])
             }
             Features::Sparse(x) => {
