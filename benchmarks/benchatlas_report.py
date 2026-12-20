@@ -283,6 +283,23 @@ def repeated_wins(rows, prior):
                f"{len(before - now)} | {len(now - before)} |")
 
 
+def cpu_comparisons(rows):
+    batches = [r for r in rows if r["model"] != "online"]
+    if not batches:
+        return
+    yield (f"How often did new Rust use less time on the {len(batches)} batch cases? "
+           "Both requires lower elapsed and CPU time on the same case. "
+           "Ties count for neither clock. Joint wins above use elapsed time.\n")
+    yield "| Reference | Phase | Lower elapsed | Lower CPU | Both |"
+    yield "|---|---|---:|---:|---:|"
+    for engine, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        for phase, name in (("fit", "Fit"), ("predict", "Response")):
+            wall, cpu = [{i for i, r in enumerate(batches) if measure(r, "rust", phase) < measure(r, engine, phase)}
+                         for measure in (timing, cpu_time)]
+            yield f"| {label} | {name} | {len(wall)} | {len(cpu)} | {len(wall & cpu)} |"
+    yield "\nCPU times in milliseconds, **old Rust / new Rust / Python**.\n"
+
+
 def joint_comparisons(rows, groups):
     yield "\n### Which cases met all four conditions?\n"
     yield ("Each column shows **equal or better quality / also faster fit and response / "
@@ -460,7 +477,8 @@ def render(host, rows, old, new, *, prior=None):
         if version >= 6:
             yield ("The CPU clock brackets the elapsed interval. Its reported resolution is "
                    f"{host['cpu_resolution_s'] * 1e6:g} µs. Very short calls can include appreciable "
-                   "clock overhead. CPU time includes all worker threads and can exceed elapsed time.\n")
+                   "clock overhead. CPU time can exceed elapsed time.\n")
+            yield from cpu_comparisons(rows)
         yield "| Case | Fit CPU ms | Response CPU ms |"
         yield "|---|---:|---:|"
         for row in rows:
