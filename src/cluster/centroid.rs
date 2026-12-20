@@ -353,37 +353,53 @@ impl<'a> Batch<'a> {
     ) -> Result<(Matrix, Vector)> {
         let k = centers.nrows();
         let mut mass = Vector::zeros(k);
-        for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            mass[j] += self.weight(i);
-        }
         let mut sums = Matrix::zeros(centers.dim());
-        if let Some(counts) = previous {
-            for (j, &old) in counts.iter().enumerate() {
-                if mass[j] > 0. {
-                    sums.row_mut(j).scaled_add(old, &centers.row(j));
-                }
-            }
-        }
-        if let Features::Dense(x) = self.x
-            && let Some(data) = x.as_slice()
-            && x.ncols() >= 16
+        let dense = match self.x {
+            Features::Dense(x) if x.ncols() >= 16 => x.as_slice(),
+            _ => None,
+        };
+        let p = centers.ncols();
+        if let Some(data) = dense
+            && self.ids.is_none()
+            && self.weights.is_none()
+            && previous.is_none()
         {
-            let p = x.ncols();
+            // For an unweighted full batch, count and accumulate in one pass.
             let dest = sums.as_slice_mut().unwrap();
-            for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-                let start = self.row(i) * p;
-                let weight = self.weight(i);
-                for (total, &value) in dest[j * p..(j + 1) * p]
-                    .iter_mut()
-                    .zip(&data[start..start + p])
-                {
-                    *total += weight * value;
+            for (&(j, _), row) in assignments.rows.iter().zip(data.chunks_exact(p)) {
+                mass[j] += 1.;
+                for (total, value) in dest[j * p..(j + 1) * p].iter_mut().zip(row) {
+                    *total += value;
                 }
             }
         } else {
             for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-                let w = self.weight(i);
-                self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+                mass[j] += self.weight(i);
+            }
+            if let Some(counts) = previous {
+                for (j, &old) in counts.iter().enumerate() {
+                    if mass[j] > 0. {
+                        sums.row_mut(j).scaled_add(old, &centers.row(j));
+                    }
+                }
+            }
+            if let Some(data) = dense {
+                let dest = sums.as_slice_mut().unwrap();
+                for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                    let start = self.row(i) * p;
+                    let weight = self.weight(i);
+                    for (total, &value) in dest[j * p..(j + 1) * p]
+                        .iter_mut()
+                        .zip(&data[start..start + p])
+                    {
+                        *total += weight * value;
+                    }
+                }
+            } else {
+                for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                    let w = self.weight(i);
+                    self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+                }
             }
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
