@@ -1,5 +1,5 @@
 use super::{Classes, X, Y, invalid, state};
-use numpy::{IntoPyArray, PyArray2, PyReadonlyArray3, PyReadonlyArray4};
+use numpy::{Element, IntoPyArray, PyArray2, PyReadonlyArray1, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
@@ -20,6 +20,44 @@ pub use vocabulary::Vocabulary;
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
     Dense(Matrix),
     Sparse(CsrMatrix<ALLOW_NAN>),
+}
+
+#[derive(FromPyObject)]
+enum CsrIndices<'py> {
+    Native(Classes<'py>),
+    I32(PyReadonlyArray1<'py, i32>),
+    I64(PyReadonlyArray1<'py, i64>),
+}
+
+impl CsrIndices<'_> {
+    fn into_vec(self, upper_bound: usize) -> Vec<usize> {
+        fn widen<T: Element>(
+            values: PyReadonlyArray1<'_, T>,
+            index: impl Fn(&T) -> usize,
+        ) -> Vec<usize> {
+            if let Ok(slice) = values.as_slice() {
+                return slice.iter().map(index).collect();
+            }
+            values.as_array().iter().map(index).collect()
+        }
+
+        // When the bound fits in an isize, a negative cast lands above it.
+        // Use an invalid sentinel when narrowing or checking a wider bound.
+        let ordinary = upper_bound <= isize::MAX as usize;
+        match self {
+            Self::Native(values) => values.as_array().to_vec(),
+            Self::I32(values) if ordinary => widen(values, |&value| value as usize),
+            Self::I64(values) if ordinary && usize::BITS == 64 => {
+                widen(values, |&value| value as usize)
+            }
+            Self::I32(values) => widen(values, |&value| {
+                usize::try_from(value).unwrap_or(usize::MAX)
+            }),
+            Self::I64(values) => widen(values, |&value| {
+                usize::try_from(value).unwrap_or(usize::MAX)
+            }),
+        }
+    }
 }
 
 // PyO3 classes must be concrete. Keep the two constructors distinct:
@@ -53,13 +91,14 @@ macro_rules! input {
             fn csr(
                 py: Python<'_>,
                 shape: (usize, usize),
-                offsets: Classes<'_>,
-                indices: Classes<'_>,
+                offsets: CsrIndices<'_>,
+                indices: CsrIndices<'_>,
                 values: Y<'_>,
             ) -> PyResult<Self> {
-                let offsets = offsets.as_array().to_vec();
-                let indices = indices.as_array().to_vec();
-                let values = values.as_array().to_vec();
+                let values = values.as_array();
+                let offsets = offsets.into_vec(values.len());
+                let indices = indices.into_vec(shape.1);
+                let values = values.to_vec();
                 py.detach(move || CsrMatrix::$constructor(shape, offsets, indices, values))
                     .map(|x| Self(Storage::Sparse(x)))
                     .map_err(invalid)
