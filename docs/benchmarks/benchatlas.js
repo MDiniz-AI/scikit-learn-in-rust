@@ -9,6 +9,7 @@ const recordings = {
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
   v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
+  v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
@@ -40,7 +41,8 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
-  v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn'},
+  v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
+  v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
@@ -112,13 +114,22 @@ function element(name, text, className) {
   return node;
 }
 
+function difference(row, other, key) {
+  const measure = measures[key][1];
+  const oldValue = measure(row, other);
+  const newValue = measure(row, 'rust');
+  const higher = key === 'quality' && metrics[row.metric].endsWith('↑');
+  const gap = higher ? oldValue - newValue : newValue - oldValue;
+  return {row, gap, newValue, oldValue, qualifies: key === 'quality' ? gap <= 0 : gap < 0};
+}
+
 function overview(rows, run) {
   const other = el('versus').value;
   const includeQuality = Object.hasOwn(comparisons, run);
   const losses = {};
   const joint = new Map(rows.map(row => [row, {}]));
   el('counts').replaceChildren();
-  for (const [key, [label, measure]] of Object.entries(measures)) {
+  for (const [key, [label]] of Object.entries(measures)) {
     const quality = key === 'quality';
     if (quality && !includeQuality) continue;
     losses[key] = [];
@@ -128,13 +139,12 @@ function overview(rows, run) {
     tiles.setAttribute('aria-hidden', 'true');
     let lower = 0, equal = 0;
     for (const row of rows) {
-      const oldValue = measure(row, other);
-      const newValue = measure(row, 'rust');
-      const gap = (quality && metrics[row.metric].endsWith('↑') ? -1 : 1) * (newValue - oldValue);
+      const result = difference(row, other, key);
+      const {gap, newValue, oldValue} = result;
       if (gap < 0) lower++;
       if (gap === 0) equal++;
-      if (gap > 0) losses[key].push({row, gap, newValue, oldValue});
-      joint.get(row)[key] = quality ? gap <= 0 : gap < 0;
+      if (gap > 0) losses[key].push(result);
+      joint.get(row)[key] = result.qualifies;
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
       const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
       tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
@@ -153,7 +163,7 @@ function overview(rows, run) {
   legend.hidden = false;
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
-    showJoint(joint, other);
+    showJoint(joint, other, comparisons[run].prior);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -162,7 +172,7 @@ function overview(rows, run) {
   }
 }
 
-function showJoint(joint, other) {
+function showJoint(joint, other, prior) {
   const winners = [];
   const counts = new Map();
   for (const [row, {quality, fit, response, rss}] of joint) {
@@ -187,7 +197,35 @@ function showJoint(joint, other) {
   select.parentElement.hidden = !winners.length;
   select.replaceChildren(new Option('Choose a case…', ''),
     ...winners.map(row => new Option(`${datasets[row.name]} · ${variant(row)}`, caseId(row))));
-  el('joint').hidden = false;
+  const panel = el('joint');
+  const note = el('jointRepeat');
+  note.hidden = !prior;
+  panel.hidden = false;
+  panel.ontoggle = null;
+  if (!prior) return;
+
+  // Only download the previous screen when the comparison is expanded.
+  // Switching recordings or references replaces these particular options.
+  const options = [...select.options].slice(1);
+  const placeholder = select.options[0];
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const {rows} = await recording(prior);
+      if (!placeholder.isConnected) return;
+      const previous = new Set(rows.filter(row =>
+        Object.keys(measures).every(key => difference(row, other, key).qualifies)).map(caseId));
+      const both = options.filter(option => previous.has(option.value));
+      for (const option of both) option.text += ` · also ${prior}`;
+      note.textContent = `${both.length} of the ${previous.size} cases meeting all four conditions in ${prior} did so again against ${referenceName(other)}. ${options.length - both.length} more qualified this time. Each screen used one round.`;
+    } catch (error) {
+      if (placeholder.isConnected) note.textContent = error.message;
+    }
+  };
+  panel.ontoggle = compare;
+  compare();
 }
 
 function showGaps(losses) {
@@ -254,9 +292,14 @@ function drawTable(row, host) {
   tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
   const mib = v => v.toFixed(2);
   tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), mib, true);
-  const memory = comparisons[el('run').value]?.memory;
+  const phases = host.benchmark_version >= 5;
+  const memory = phases ? row.model !== 'online' : comparisons[el('run').value]?.memory;
   if (memory) {
     tableRow('numbers', 'Fit peak · MiB ↓', values(e => peak(row, e, 'fit')), mib);
+    if (phases) {
+      tableRow('numbers', 'Before fit · MiB', values(e => typical(row, e, 'fit', 'baseline_mib')), mib);
+      tableRow('numbers', 'Fit increase · MiB ↓', values(e => typical(row, e, 'fit', 'extra_mib')), mib, true);
+    }
     tableRow('numbers', 'Query peak · MiB ↓', values(e => peak(row, e, 'predict')), mib);
     tableRow('numbers', 'Before query · MiB', values(e => typical(row, e, 'predict', 'baseline_mib')), mib);
     tableRow('numbers', 'Query increase · MiB ↓', values(e => typical(row, e, 'predict', 'extra_mib')), mib, true);
@@ -271,7 +314,7 @@ function drawTable(row, host) {
     : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
     (host.wrappers_only ? ' Both Rust builds use the same native extension. Only the Python wrapper differs.' : '') +
-    (memory ? ' Peaks are maxima. Before query and query increase are medians across rounds. Each increase is measured from that worker’s pre-query RSS.' : '') +
+    (memory ? ' Peaks are maxima. Starting RSS and increases are medians across rounds. Each increase is measured from that worker’s RSS just before the phase.' : '') +
     (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
   const calls = t => t.trials_ms.map(number).join(' · ');
@@ -340,8 +383,7 @@ function change(oldValue, newValue) {
   return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
 }
 
-function caseURL(row) {
-  const run = el('run').value;
+function caseURL(row, run = el('run').value) {
   const other = el('versus').value;
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('run', run);
@@ -354,6 +396,13 @@ function caseURL(row) {
 function display(row, host, updateURL) {
   const url = caseURL(row);
   el('share').href = url;
+  const prior = comparisons[el('run').value]?.prior;
+  const previous = el('previousCase');
+  previous.parentElement.hidden = !prior;
+  if (prior) {
+    previous.href = caseURL(row, prior);
+    previous.textContent = `See this case in ${prior} →`;
+  }
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
   const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));
@@ -374,18 +423,29 @@ function display(row, host, updateURL) {
 }
 
 // Same engine order and units as benchmarks/benchatlas_report.py, one row per engine.
-function spreadsheet(run, rows) {
+function spreadsheet(run, rows, host) {
+  const phases = host.benchmark_version >= 5;
   const lines = ['dataset,model,variant,seed,train,features,queries,metric,engine,score,log_loss,fit_ms,response_ms,us_per_query,fit_peak_MiB,query_peak_MiB,peak_MiB,result_sha256,trees,adjusted_macro_f1'];
   if (run === 'housing') lines[0] += ',fitted_features,seen_rmse,unseen_rmse,fit_cpu_ms,response_cpu_ms';
+  if (phases) lines[0] += ',rss_scope,fit_start_MiB,fit_extra_MiB,query_start_MiB,query_extra_MiB';
   for (const row of rows) {
+    const shared = phases && row.model === 'online';
     for (const [engine, label] of Object.entries(engines)) {
       const q = row.quality[engine];
       const ms = response(row, engine);
       const extra = run === 'housing' ?
         [row.width, q.seen_rmse, q.unseen_rmse, cpuTime(row, engine, 'fit'), cpuTime(row, engine, 'predict')] : [];
+      if (phases) {
+        extra.push(shared ? 'shared_replay' : 'per_phase');
+        for (const phase of ['fit', 'predict']) {
+          for (const field of ['baseline_mib', 'extra_mib']) {
+            extra.push(shared ? '' : typical(row, engine, phase, field));
+          }
+        }
+      }
       lines.push([row.name, row.estimator, row.tag || row.model, row.seed, ...row.shape, row.metric,
         label, q.score, q.log_loss, fit(row, engine), ms, 1000 * ms / row.shape[2],
-        peak(row, engine, 'fit'), peak(row, engine, 'predict'), rss(row, engine),
+        shared ? '' : peak(row, engine, 'fit'), shared ? '' : peak(row, engine, 'predict'), rss(row, engine),
         q.sha256, row.options.n_estimators, q.adjusted_macro_f1, ...extra].join(','));
     }
   }
@@ -458,8 +518,9 @@ async function chooseRun(run, requested, reference) {
       event.target.selectedIndex = 0;
     };
     select.disabled = false;
-    spreadsheet(run, rows);
+    spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
@@ -482,5 +543,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v4');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v5');
 chooseRun(initialRun, params.get('case'), params.get('vs'));

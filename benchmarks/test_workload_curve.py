@@ -11,6 +11,46 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_wrapper_cache_must_be_present_and_match_the_source(self):
+        import py_compile
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from atlas.builds import wrapper_digest
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "__init__.py")
+            path.write_text("version = 1\n")
+            package = SimpleNamespace(__file__=path)
+            digest = wrapper_digest(package)
+            with self.assertRaisesRegex(ValueError, "checked-hash"):
+                wrapper_digest(package, check_bytecode=True)
+            py_compile.compile(str(path), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+            self.assertEqual(wrapper_digest(package, check_bytecode=True), digest)
+            path.write_text("version = 2\n")
+            with self.assertRaisesRegex(ValueError, "checked-hash"):
+                wrapper_digest(package, check_bytecode=True)
+
+    def test_screen_identifies_both_halves_of_each_rust_installation(self):
+        from unittest.mock import patch
+        from atlas.builds import check_builds
+
+        old = dict(extension_sha256="a" * 64, wrapper_sha256="b" * 64)
+        trial = dict(baseline=old, rust=dict(old, extension_sha256="c" * 64))
+        builds = {}
+        check_builds(trial, builds, False)  # Native-only change, same wrapper.
+        with patch.dict(old, wrapper_sha256="d" * 64):
+            with self.assertRaisesRegex(ValueError, "mixed baseline builds"):
+                check_builds(trial, builds, False)
+        for field, bad in (("wrapper", "x" * 64), ("extension", None)):
+            with patch.dict(old, {f"{field}_sha256": bad}):
+                with self.assertRaisesRegex(ValueError, f"baseline {field} digest"):
+                    check_builds(trial, {}, False)
+        del old["wrapper_sha256"]
+        check_builds(trial, {}, False, legacy=True)
+        with self.assertRaisesRegex(ValueError, "baseline wrapper digest"):
+            check_builds(trial, {}, False)
+
     def test_wrapper_study_requires_different_sources_and_the_same_extension(self):
         from unittest.mock import patch
         from atlas.builds import check_builds
@@ -101,6 +141,33 @@ class WorkloadControls(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "margin comparison"):
                     validate_quality(row, host, row["name"])
 
+    def test_phase_memory_uses_paired_increases_and_does_not_split_streams(self):
+        import csv
+        from io import StringIO
+        from benchatlas_report import ENGINES, load, spreadsheet
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v4/screen.jsonl"
+        _, rows = load([frozen])
+        batch = next(r for r in rows if r["name"] == "santander")
+        stream = next(r for r in rows if r["model"] == "online")
+        trial, = batch["trials"]
+        # Median increase 10, despite the highest peak being 221 and median start 200.
+        batch["trials"] = [
+            {e: dict(trial[e], predict=dict(trial[e]["predict"], baseline_mib=start,
+                                            peak_mib=start + delta, extra_mib=delta)) for e in ENGINES}
+            for start, delta in [(100, 100), (200, 10), (220, 1)]
+        ]
+        out = StringIO()
+        spreadsheet([batch, stream], out, phase_rss=True)
+        data = list(csv.DictReader(out.getvalue().splitlines()))
+        self.assertEqual(data[0]["query_peak_MiB"], "221")
+        self.assertEqual(data[0]["query_extra_MiB"], "10")
+        self.assertEqual(data[-1]["rss_scope"], "shared_replay")
+        self.assertTrue(data[-1]["peak_MiB"])
+        for phase in ("fit", "query"):
+            for measure in ("peak", "start", "extra"):
+                self.assertEqual(data[-1][f"{phase}_{measure}_MiB"], "")
+
     def test_joint_counts_do_not_combine_wins_on_different_cases(self):
         from benchatlas_report import joint_counts
 
@@ -116,6 +183,15 @@ class WorkloadControls(unittest.TestCase):
                 case("accuracy", 0.55, 1, 2, 1), case("mae", 0.48, 3, 1, 1),
                 case("mae", 0.49, 1, 1, 2), case("accuracy", 0.4999999, 1, 1, 1)]
         self.assertEqual(joint_counts(rows, "sklearn"), (4, 2, 1))
+
+    def test_repeated_wins_match_cases_by_variant_not_table_position(self):
+        from benchatlas_report import load, repeated_wins, verify_replay
+
+        docs = Path(__file__).resolve().parents[1] / "docs/research"
+        host, current = load([docs / "benchatlas-v4/screen.jsonl"])
+        prior = verify_replay(host, current, docs / "benchatlas-v3/screen.jsonl")
+        self.assertIn("| scikit-learn | 25 | 24 | 20 | 5 | 4 |",
+                      list(repeated_wins(current, prior[::-1])))
 
     def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
         from forest_gap import housing

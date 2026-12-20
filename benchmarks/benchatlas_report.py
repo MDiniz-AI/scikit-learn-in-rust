@@ -120,7 +120,8 @@ def load(paths):
                             trial["baseline"].get(k) != trial["rust"].get(k)
                             for k in ("iterations", "inertia", "centers_sha256")):
                         raise ValueError(f"different Rust Lloyd fits for {key}")
-                    check_builds(trial, builds, host.get("wrappers_only", False))
+                    check_builds(trial, builds, host.get("wrappers_only", False),
+                                 legacy=host.get("benchmark_version", 0) < 5)
                 rows.append(row)
     if not rows:
         raise ValueError("no benchmark cases")
@@ -139,6 +140,8 @@ def verify_replay(host, rows, screen):
     # Version 2 sampled RSS but did not record the sampler's version.
     if previous.get("psutil") and host.get("psutil") != previous["psutil"]:
         raise ValueError("changed replay setting: psutil")
+    if previous.get("check_bytecode") and not host.get("check_bytecode"):
+        raise ValueError("missing replay bytecode check")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
     if len(cases) != len(frozen):
         raise ValueError("expected unique cases in the reference screen")
@@ -168,10 +171,14 @@ def verify_replay(host, rows, screen):
             for trial, original in zip(row["trials"], ref["trials"], strict=True):
                 if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
                     raise ValueError(f"{key}: changed historical Rust extension")
+                wrapper = original["baseline"].get("wrapper_sha256")
+                if wrapper and trial["baseline"].get("wrapper_sha256") != wrapper:
+                    raise ValueError(f"{key}: changed historical Rust wrapper")
                 if trial["rust"]["warnings"] != original["rust"]["warnings"]:
                     raise ValueError(f"{key}: changed candidate warnings")
     if cases:
         raise ValueError(f"missing replay cases: {sorted(cases)}")
+    return frozen
 
 
 def title(row, tag=True):
@@ -198,6 +205,28 @@ def peak(row, engine, phases=("fit", "predict")):
     return max(t[engine][p]["peak_mib"] for t in row["trials"] for p in phases)
 
 
+def typical_rss(row, engine, phase, field):
+    return median(t[engine][phase][field] for t in row["trials"])
+
+
+def phase_memory(rows):
+    yield "\n## Memory above the start of each phase\n"
+    yield ("MiB, **old Rust / new Rust / Python**. Peak is the largest sampled worker RSS. "
+           "Increase is the median of each round’s peak minus its own starting RSS. "
+           "Query starts after fitting, so retained memory can reduce the apparent increase. "
+           "Short peaks can escape sampling. Online updates and predictions share one replay "
+           "and have no separate phase measurements.\n")
+    yield "| Case | Fit peak | Fit increase | Query peak | Query increase |"
+    yield "|---|---:|---:|---:|---:|"
+    for row in rows:
+        if row["model"] != "online":
+            cells = []
+            for phase in ("fit", "predict"):
+                cells.append(triplet(lambda e: peak(row, e, [phase]), ".2f"))
+                cells.append(triplet(lambda e: typical_rss(row, e, phase, "extra_mib"), ".2f"))
+            yield f"| {title(row)} | " + " | ".join(cells) + " |"
+
+
 def triplet(fn, fmt):
     return " / ".join(format(fn(e), fmt) for e in ENGINES)
 
@@ -211,12 +240,34 @@ def quality_cost(row, engine):
     return score if row["metric"] in LOWER else -score
 
 
-def joint_counts(rows, other):
+def joint_level(row, other):
     """Require all earlier conditions on the very same case."""
-    matched = [r for r in rows if quality_cost(r, "rust") <= quality_cost(r, other)]
-    faster = [r for r in matched if all(timing(r, "rust", p) < timing(r, other, p)
-                                        for p in ("fit", "predict"))]
-    return len(matched), len(faster), sum(peak(r, "rust") < peak(r, other) for r in faster)
+    if quality_cost(row, "rust") > quality_cost(row, other):
+        return 0
+    if any(timing(row, "rust", p) >= timing(row, other, p) for p in ("fit", "predict")):
+        return 1
+    return 3 if peak(row, "rust") < peak(row, other) else 2
+
+
+def joint_counts(rows, other):
+    levels = [joint_level(r, other) for r in rows]
+    return tuple(sum(level >= k for level in levels) for k in (1, 2, 3))
+
+
+def repeated_wins(rows, prior):
+    yield "\n### Which joint wins repeated?\n"
+    yield ("Each screen compares its own candidate with the named reference. "
+           "Both means the same dataset, model and variant met all four conditions "
+           "in both screens. Timing variation can change membership.\n")
+    yield "| Reference | Prior | Current | Both | Prior only | Current only |"
+    yield "|---|---:|---:|---:|---:|---:|"
+    for other, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        before, now = [
+            {(r["name"], r["model"], r["tag"]) for r in screen if joint_level(r, other) == 3}
+            for screen in (prior, rows)
+        ]
+        yield (f"| {label} | {len(before)} | {len(now)} | {len(before & now)} | "
+               f"{len(before - now)} | {len(now - before)} |")
 
 
 def joint_comparisons(rows, groups):
@@ -276,7 +327,6 @@ def comparisons(rows, *, joint=False):
             if rust > python:
                 yield (f"| {name} ({unit}) | {title(r)} | {rust:,.3f} | {python:,.3f} | "
                        f"{rust - python:,.3f} |")
-    yield "\n## All datasets\n"
 
 
 def summary(rows):
@@ -301,11 +351,13 @@ def spread(row, engine, phase):
     return f"{timing(row, engine, phase):,.3f} ({min(calls):,.3f}–{max(calls):,.3f})"
 
 
-def spreadsheet(rows, stream):
+def spreadsheet(rows, stream, *, phase_rss=False):
     """One case per engine, keeping seeds and folds separate."""
     table = csv.writer(stream)
     housing = any("seen_rmse" in row["quality"]["rust"] for row in rows)
     extra = ["fitted_features", "seen_rmse", "unseen_rmse", "fit_cpu_ms", "response_cpu_ms"] if housing else []
+    if phase_rss:
+        extra += ["rss_scope", "fit_start_MiB", "fit_extra_MiB", "query_start_MiB", "query_extra_MiB"]
     table.writerow(["dataset", "model", "variant", "seed", "train", "features", "queries", "metric",
                     "engine", "score", "log_loss", "fit_ms", "response_ms", "us_per_query",
                     "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256",
@@ -320,15 +372,24 @@ def spreadsheet(rows, stream):
                 for p in ("fit", "predict"):
                     stats = [t[engine][p] for t in row["trials"]]
                     values.append(median(s["cpu_median_ms"] for s in stats) if "cpu_median_ms" in stats[0] else "")
+            peaks = [peak(row, engine, [p]) for p in ("fit", "predict")]
+            if phase_rss:
+                if row["model"] == "online":
+                    peaks = ["", ""]
+                    values.extend(["shared_replay", "", "", "", ""])
+                else:
+                    values.append("per_phase")
+                    values.extend(typical_rss(row, engine, p, field)
+                                  for p in ("fit", "predict") for field in ("baseline_mib", "extra_mib"))
             table.writerow([row["name"], row["estimator"], row["tag"] or row["model"], row["seed"],
                             *row["shape"], row["metric"], label, q["score"], q.get("log_loss", ""),
                             timing(row, engine, "fit"), response, 1000 * response / row["shape"][2],
-                            peak(row, engine, ["fit"]), peak(row, engine, ["predict"]),
+                            *peaks,
                             peak(row, engine), q["sha256"], row["options"].get("n_estimators", ""),
                             q.get("adjusted_macro_f1", ""), *values])
 
 
-def render(host, rows, old, new):
+def render(host, rows, old, new, *, prior=None):
     yield "# BenchAtlas: old Rust / new Rust / Python\n"
     builds = ("use different Python wrappers with one identical release extension"
               if host.get("wrappers_only") else "are release Python extensions")
@@ -338,8 +399,13 @@ def render(host, rows, old, new):
             f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
             f"one thread requested per engine.\n")
     version = host.get("benchmark_version", 0)
+    if host.get("check_bytecode"):
+        yield "Workers disabled bytecode writes and verified checked-hash caches for both Rust wrappers.\n"
     if version >= 3:
         yield from comparisons(rows, joint=version >= 4)
+        if version >= 5 and prior is not None:
+            yield from repeated_wins(rows, prior)
+        yield "\n## All datasets\n"
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
     sparse_count = len(sparse_rows)
@@ -365,6 +431,8 @@ def render(host, rows, old, new):
            "median times and speedups, maximum sampled RSS. These are local measurements. "
            "Seeds in different libraries do not necessarily produce the same trees.\n")
     yield from summary(rows)
+    if version >= 5:
+        yield from phase_memory(rows)
     if "cpu_timer" in host:
         yield "\n## Worker CPU time\n"
         yield ("Process CPU time across all worker threads during the same calls, "
@@ -440,10 +508,11 @@ def render(host, rows, old, new):
     for row in rows:
         n, p, q = row["shape"]
         for label, e in zip(LABELS, ENGINES):
+            memory = (f"shared {peak(row, e):.1f} | —" if version >= 5 and row["model"] == "online"
+                      else f"{peak(row, e, ['fit']):.1f} | {peak(row, e, ['predict']):.1f}")
             yield (f"| {title(row)} | {n:,} / {q:,} × {p:,} | {label} | {row['quality'][e]['score']:.6f} | "
                    f"{spread(row, e, 'fit')} | {spread(row, e, 'predict')} | "
-                   f"{1000 * timing(row, e, 'predict') / q:.3f} | {peak(row, e, ['fit']):.1f} | "
-                   f"{peak(row, e, ['predict']):.1f} |")
+                   f"{1000 * timing(row, e, 'predict') / q:.3f} | {memory} |")
     profiled = [r for r in rows if "csr_conversion" in r["trials"][0]["rust"]]
     if profiled:
         yield "\n## CSR conversion in isolation\n"
@@ -481,14 +550,13 @@ def main():
     parser.add_argument("--csv", type=Path, help="also write separate per-case rows to a fresh CSV")
     args = parser.parse_args()
     host, rows = load(args.reports)
-    if args.verify_replay:
-        verify_replay(host, rows, args.verify_replay)
+    prior = verify_replay(host, rows, args.verify_replay) if args.verify_replay else None
     if args.csv:
         with args.csv.open("x", encoding="utf-8", newline="") as stream:
-            spreadsheet(rows, stream)
+            spreadsheet(rows, stream, phase_rss=host.get("benchmark_version", 0) >= 5)
     old = args.old or host.get("baseline_revision") or "baseline"
     new = args.new or host.get("candidate_revision") or "candidate"
-    print("\n".join(render(host, rows, old, new)))
+    print("\n".join(render(host, rows, old, new, prior=prior)))
 
 
 if __name__ == "__main__":

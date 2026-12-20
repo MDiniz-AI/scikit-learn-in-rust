@@ -165,10 +165,10 @@ def run(engine, config, baseline=None):
     if conversion:
         result["csr_conversion"] = conversion
     if engine != "sklearn":
+        # Both identities are collected outside the timed calls and RSS sample.
+        from .builds import wrapper_digest
         result["extension_sha256"] = sha256(Path(api._native.__file__).read_bytes()).hexdigest()
-        if config.get("wrappers_only"):
-            from .builds import wrapper_digest
-            result["wrapper_sha256"] = wrapper_digest(api)
+        result["wrapper_sha256"] = wrapper_digest(api, check_bytecode=config.get("check_bytecode", False))
     if model == "LogisticRegression":
         result["iterations"] = int(estimator.n_iter_[0])
     if model == "QuantileRegressor":
