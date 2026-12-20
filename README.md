@@ -894,6 +894,24 @@ Pass the fitted count vectorizer's `get_feature_names_out()` to
 `TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
 [Check the vocabulary order →](tests/test_text.py)
 
+For repeated searches, **index the document counts once**. This Rust
+extension to `TfidfTransformer` returns only the requested scores and
+document rows, in descending score order. Earlier rows win ties.
+
+```python
+from sklearn_rust import CountVectorizer, TfidfTransformer
+
+counts = CountVectorizer(sparse_output=True)
+docs = counts.fit_transform(["rose soil", "rose garden", "goal ball"])
+index = TfidfTransformer(sublinear_tf=True).fit_index(docs)
+scores, rows = index.top_k(counts.transform(["rose", "unseen"]), k=2)
+print(rows.tolist())  # [[0, 1], [0, 1]]
+```
+
+The second query has no matches, so both scores are zero. Keep the
+fitted vectorizer with the index. See [the SciFact comparison](docs/research/scifact-postings.md)
+for build time, memory and a partial-sort baseline.
+
 `TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
 sparse inputs directly. Discrete Bayes models use nonnegative scalar
 smoothing. [See how a tiny floor can change the winner](docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner).
