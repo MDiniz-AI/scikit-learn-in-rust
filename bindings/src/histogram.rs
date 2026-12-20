@@ -7,7 +7,7 @@ use sklearn_rust::Matrix;
 use sklearn_rust::ensemble::{
     FittedHistGradientBoostingClassifier, FittedHistGradientBoostingRegressor, HistBoostedTrees,
     HistBoostingOptions, HistBoostingSeeds, HistGradientBoostingClassifier,
-    HistGradientBoostingRegressor,
+    HistGradientBoostingRegressor, HistRegressionLoss,
 };
 
 #[derive(FromPyObject)]
@@ -138,19 +138,30 @@ impl HistBoost {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, w, loss="squared_error", quantile=None))]
     fn regressor(
         py: Python<'_>,
         x: X<'_>,
         y: Y<'_>,
         settings: (Tree<'_>, Stopping),
         w: Option<Y<'_>>,
+        loss: &str,
+        quantile: Option<f64>,
     ) -> PyResult<Self> {
         let (options, seeds) = options(settings, x.as_array().nrows(), Some(&y), w.as_ref())?;
         let cfg = HistGradientBoostingRegressor { options };
+        let loss = match loss {
+            "squared_error" => HistRegressionLoss::SquaredError,
+            "absolute_error" => HistRegressionLoss::AbsoluteError,
+            "quantile" => HistRegressionLoss::Quantile(
+                quantile.ok_or_else(|| invalid("loss='quantile' requires a quantile"))?,
+            ),
+            _ => return Err(invalid("unsupported histogram regression loss")),
+        };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = w.map(|v| v.as_array().to_owned());
-        py.detach(|| cfg.fit_with_seeds(&x, &y, w.as_ref(), seeds))
+        py.detach(|| cfg.fit_with_loss_and_seeds(&x, &y, w.as_ref(), loss, seeds))
             .map(|m| Self(Model::Number(m)))
             .map_err(invalid)
     }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -24,15 +25,10 @@ def _target(y: ArrayLike, rows: int) -> NDArray[Any]:
 
 class _Histogram(_Estimator):
     _allow_nan = True
-    _params: tuple[str, ...] = (
-        "loss", "learning_rate", "max_iter", "max_leaf_nodes", "max_depth",
-        "min_samples_leaf", "l2_regularization", "max_features", "max_bins",
-        "early_stopping", "scoring", "validation_fraction", "n_iter_no_change",
-        "tol", "random_state",
-    )
-    _loss = "squared_error"
+    _losses: tuple[str, ...] = ("squared_error", "absolute_error", "quantile")
 
-    def __init__(self, *, loss: str = "squared_error", learning_rate: float = 0.1,
+    def __init__(self, loss: str = "squared_error", *, quantile: float | None = None,
+                 learning_rate: float = 0.1,
                  max_iter: int = 100, max_leaf_nodes: int | None = 31,
                  max_depth: int | None = None, min_samples_leaf: int = 20,
                  l2_regularization: float = 0., max_features: float = 1., max_bins: int = 255,
@@ -40,6 +36,8 @@ class _Histogram(_Estimator):
                  validation_fraction: float | int | None = 0.1, n_iter_no_change: int = 10,
                  tol: float = 1e-7, random_state: int | np.random.RandomState | None = None) -> None:
         self.loss, self.learning_rate, self.max_iter = loss, learning_rate, max_iter
+        if "quantile" in self._params:
+            self.quantile = quantile
         self.max_leaf_nodes, self.max_depth = max_leaf_nodes, max_depth
         self.min_samples_leaf, self.l2_regularization = min_samples_leaf, l2_regularization
         self.max_features, self.max_bins = max_features, max_bins
@@ -50,8 +48,8 @@ class _Histogram(_Estimator):
     def _settings(self, x: NDArray[np.float64]) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         if x.ndim != 2 or not x.size:
             raise ValueError("Expected a nonempty dense matrix")
-        if self.loss != self._loss or self.scoring != "loss":
-            raise ValueError(f"Expected loss='{self._loss}' and scoring='loss'")
+        if self.loss not in self._losses or self.scoring != "loss":
+            raise ValueError(f"Expected loss in {self._losses} and scoring='loss'")
         if not isinstance(self.max_features, (float, np.floating)):
             raise ValueError("max_features must be a fraction in (0, 1]")
         if self.early_stopping == "auto":
@@ -86,13 +84,24 @@ class _Histogram(_Estimator):
 
 
 class HistGradientBoostingRegressor(_Regressor, _Histogram):
-    """Fit half squared error on numeric features, with learned NaN directions."""
+    """Fit numeric features with learned NaN directions.
+
+    ``loss="squared_error"`` estimates a conditional mean. Use
+    ``"absolute_error"`` for a median, or ``"quantile"`` with a
+    ``quantile`` strictly between zero and one for pinball loss.
+    Explicit sample weights select inverse-CDF ranks, even for unit weights.
+    """
+
+    quantile: float | None = None  # Also covers estimators saved before this option.
 
     def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> HistGradientBoostingRegressor:
         x = _array(X)
         settings = self._settings(x)
+        q = self.quantile
+        if q is not None and (not isinstance(q, Real) or not 0. <= q <= 1.):
+            raise ValueError("quantile must be a real number in [0, 1] or None")
         w = _weight_vector(sample_weight, len(x), preserve_unit=True)
-        model = _native.HistBoost.regressor(x, _array(_target(y, len(x))), settings, w)
+        model = _native.HistBoost.regressor(x, _array(_target(y, len(x))), settings, w, self.loss, q)
         self._finish(model, x)
         return self
 
@@ -107,8 +116,7 @@ class HistGradientBoostingClassifier(_Classifier, _Histogram):
     ``y``. Their factors multiply any supplied sample weights.
     """
 
-    _loss = "log_loss"
-    _params = _Histogram._params + ("class_weight",)
+    _losses = ("log_loss",)
     classes_: NDArray[Any]
 
     def __init__(self, *, loss: str = "log_loss", learning_rate: float = 0.1,
