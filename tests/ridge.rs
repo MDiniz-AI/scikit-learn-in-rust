@@ -1,9 +1,42 @@
 use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
     csr::{CsrMatrix, Features},
-    linear_model::{Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV},
+    linear_model::{
+        MultiLinearModel, Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision,
+    },
     model_selection::Split,
 };
+
+#[test]
+fn large_dense_ridge_responses_keep_class_order_and_agree_with_fallbacks() -> Result<()> {
+    let x = Matrix::from_shape_fn((1024, 128), |(i, j)| ((i + j) % 7) as f64 / 8.);
+    let coef = Matrix::from_shape_fn(
+        (16, 128),
+        |(k, j)| {
+            if k < 2 { (j % 3) as f64 / 8. } else { -1. }
+        },
+    );
+    let fit = RidgeDecision {
+        model: MultiLinearModel {
+            coef,
+            intercept: Vector::zeros(16),
+        },
+        classes: (10..26).collect(),
+    };
+    let want = fit.model.predict(&x)?;
+    assert_eq!(fit.decision_function(&x)?, want);
+    assert!(fit.predict(&x)?.iter().all(|&label| label == 10));
+
+    let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+    assert_eq!(fit.decision_function(&column_major)?, want);
+    let small = x.slice(ndarray::s![..32, ..]).to_owned();
+    let sparse = Features::from(&small).to_csr()?;
+    assert_eq!(
+        fit.decision_function(&sparse)?,
+        want.slice(ndarray::s![..32, ..])
+    );
+    Ok(())
+}
 
 #[test]
 fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<()> {

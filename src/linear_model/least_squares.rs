@@ -136,12 +136,21 @@ impl MultiLinearModel {
 }
 
 pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Result<Matrix> {
+    predict_using(x, coef, intercept, |rows, weights| rows.dot(&weights.t()))
+}
+
+pub(super) fn predict_using(
+    x: Features<'_>,
+    coef: &Matrix,
+    intercept: &Vector,
+    dense_product: impl FnOnce(&Matrix, &Matrix) -> Matrix,
+) -> Result<Matrix> {
     if x.shape().1 != coef.ncols() || intercept.len() != coef.nrows() {
         return Err("feature or response count mismatch");
     }
     x.validate(|_| true)?;
     let mut z = match x {
-        Features::Dense(a) => a.dot(&coef.t()),
+        Features::Dense(a) => dense_product(a, coef),
         Features::Sparse(a) => a.dot_transposed(coef),
     };
     z += intercept;
