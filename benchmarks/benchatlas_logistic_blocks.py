@@ -34,9 +34,11 @@ def worker(name, kib, repeats):
     batch = kib * 1024 // (8 * p) if kib else n
 
     def query():
-        if not kib:
-            return model.predict_proba(q)
         rows = model._checked_matrix(q, model.n_features_in_)
+        # Newer public wrappers already block large queries. Keep zero
+        # as an independent full-input control on every installed wheel.
+        if not kib:
+            return native.scores(_features(rows), "probability")
         out = np.empty((n, classes))
         for i in range(0, n, batch):
             out[i:i + batch] = native.scores(_features(rows[i:i + batch]), "probability")
