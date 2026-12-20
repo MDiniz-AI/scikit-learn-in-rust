@@ -5,7 +5,8 @@ const engines = {baseline: 'Old Rust', rust: 'New Rust', sklearn: 'Python'};
 const recordings = {
   screen: 'd6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693',
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
-  quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946'
+  quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
+  v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -17,7 +18,7 @@ const datasets = {
   ieee: 'IEEE-CIS Fraud', imdb: 'IMDb Reviews', m5: 'M5 Forecasting', mnist: 'MNIST',
   mol: 'OGBG-MolHIV', movies: 'MovieLens 100K', news: '20 Newsgroups', olist: 'Olist',
   porto: 'Porto Seguro', rossmann: 'Rossmann Store Sales', santander: 'Santander Transactions',
-  shuttle: 'Shuttle', thyroid: 'AnnThyroid', veterans: 'Veterans Lung Cancer'
+  shuttle: 'Shuttle', taxi: 'NYC Yellow Taxi', thyroid: 'AnnThyroid', veterans: 'Veterans Lung Cancer'
 };
 const metrics = {
   accuracy: 'Accuracy ↑', anomaly_ap: 'Average precision ↑', ari: 'Adjusted Rand index ↑',
@@ -26,7 +27,8 @@ const metrics = {
   mae: 'MAE ↓', ndcg10: 'NDCG@10 ↑', rmse: 'RMSE ↓', rmspe: 'RMSPE ↓',
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
-const file = run => `../research/benchatlas-746357ff/${run}.jsonl`;
+const file = run => run === 'v2' ? '../research/benchatlas-v2/screen.jsonl' :
+  `../research/benchatlas-746357ff/${run}.jsonl`;
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
   r.estimator, r.model === 'calendar' && 'calendar',
@@ -57,7 +59,7 @@ function recording(run) {
   return cache.get(run);
 }
 
-// A paired case has four round medians; each round has three timed calls.
+// Aggregate per-round medians; repeats are recorded in the header.
 function time(row, engine, phase) {
   const values = row.trials.map(t => t[engine][phase].median_ms).sort((a,b) => a-b);
   const mid = Math.floor(values.length / 2);
@@ -75,29 +77,40 @@ function element(name, text, className) {
   return node;
 }
 
-function overview(rows) {
+function overview(rows, versionTwo) {
   const other = el('versus').value;
+  const facets = [['Fit time', fit], ['Response time', response], ['Peak memory', rss]];
+  if (versionTwo) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
   el('counts').replaceChildren();
-  for (const [label, measure] of [['Fit time', fit], ['Response time', response], ['Peak memory', rss]]) {
+  for (const [label, measure] of facets) {
+    const quality = label === 'Prediction quality';
     const group = element('div', '', 'count');
     const tiles = element('div', '', 'tiles');
     tiles.setAttribute('aria-hidden', 'true');
     let lower = 0, equal = 0;
     for (const row of rows) {
-      const gap = measure(row, 'rust') - measure(row, other);
+      const oldValue = measure(row, other);
+      const newValue = measure(row, 'rust');
+      const gap = (quality && metrics[row.metric].endsWith('↑') ? -1 : 1) * (newValue - oldValue);
       if (gap < 0) lower++;
       if (gap === 0) equal++;
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
-      tile.title = `${datasets[row.name]} · ${variant(row)}: ${change(measure(row, other), measure(row, 'rust'))}`;
+      const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
+      tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
       tiles.append(tile);
     }
     const line = element('div', label, 'line');
-    line.append(element('b', `${lower} / ${rows.length} lower`),
-      element('span', `${rows.length - lower - equal} higher, ${equal} equal`, 'sr-only'));
+    line.append(element('b', `${lower} / ${rows.length} ${quality ? 'better' : 'lower'}`),
+      element('span', `${rows.length - lower - equal} ${quality ? 'worse' : 'higher'}, ${equal} equal`, 'sr-only'));
     group.append(line, tiles);
     el('counts').append(group);
   }
-  el('legend').hidden = false;
+  const legend = el('legend');
+  const [better, worse] = legend.querySelectorAll('span');
+  better.textContent = versionTwo ? 'Better' : 'Lower';
+  worse.textContent = versionTwo ? 'Worse' : 'Higher';
+  legend.hidden = false;
+  el('v2OverviewNote').hidden = !versionTwo;
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -132,7 +145,9 @@ function drawTable(row, host) {
   tableRow('numbers', 'Fit · ms ↓', values(e => fit(row, e)), number, true);
   tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
   tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), v => v.toFixed(2), true);
-  el('measure').textContent = `${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.`;
+  const builds = host.baseline_revision && host.candidate_revision ?
+    `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. ` : '';
+  el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.`;
   el('calls').replaceChildren();
   const calls = t => t.trials_ms.map(number).join(' · ');
   trials.forEach((trial, i) => {
@@ -151,7 +166,9 @@ function drawTable(row, host) {
 function describe(row) {
   const notes = [];
   if (row.ridge_errors) {
-    notes.push('The maximum solve error is the largest prediction difference from independent, augmented least squares. Both new Rust and Python passed the 10⁻⁸ limit.');
+    notes.push(row.ridge_reference === 'sparse' ?
+      'New Rust and scikit-learn passed the independent sparse solve check (Rust ≤ 10⁻⁸, Python ≤ 10⁻⁷ absolute error).' :
+      'The maximum solve error is the largest prediction difference from independent, augmented least squares. Both new Rust and Python passed the 10⁻⁸ limit.');
   } else if (row.quality.rust.sha256 === row.quality.baseline.sha256) {
     notes.push('Old and new Rust output hashes match.');
   }
@@ -164,7 +181,11 @@ function describe(row) {
     'All three sampled rows with replacement. Different libraries still draw different trees.' :
     'Rust sampled rows with replacement. Python used its default without replacement. See the quality follow-up for matched sampling.');
   if ('adjusted_macro_f1' in row.quality.rust) notes.push('Adjusted decisions divide probabilities by the square root of each training class count before choosing a label, outside the timer.');
-  if (row.naive != null) notes.push(`Control score: ${row.naive.toFixed(6)}.`);
+  if (row.name === 'taxi') {
+    notes.push(`Training-only pickup-zone median: ${row.naive.toFixed(4)} min MAE. Adding pickup hour and weekend improved it to ${row.source.pickup_time_median_mae.toFixed(4)} min.`);
+  } else if (row.naive != null) {
+    notes.push(`Control score: ${row.naive.toFixed(6)}.`);
+  }
   return notes.join(' ');
 }
 
@@ -184,7 +205,7 @@ function display(row, host, updateURL) {
   el('share').href = url;
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
-  const [n, p, q] = row.shape.map(number);
+  const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));
   el('shape').textContent = `${n} training rows · ${p} features · ${q} queries · ${row.nnz.length ? 'sparse CSR' : 'dense'}`;
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
@@ -226,6 +247,19 @@ function unavailable(message) {
 
 async function chooseRun(run, requested) {
   el('run').value = run;
+  const versionTwo = run === 'v2';
+  el('versus').disabled = true;
+  el('v2OverviewNote').hidden = true;
+  recording(versionTwo ? 'v2' : 'screen').then(({rows}) => {
+    if (el('run').value !== run) return;
+    const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
+    el('overviewTitle').textContent = versionTwo ? 'Version 2 on the original 70 cases' : 'Where did new Rust use less?';
+    el('versus').disabled = false;
+    el('versus').onchange = () => overview(comparable, versionTwo);
+    overview(comparable, versionTwo);
+  }).catch(error => {
+    if (el('run').value === run) el('counts').textContent = error.message;
+  });
   el('result').hidden = el('unavailable').hidden = true;
   el('status').textContent = 'Checking the recording…';
   for (const id of ['dataset', 'variant']) {
@@ -251,7 +285,8 @@ async function chooseRun(run, requested) {
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
-      run === 'screen' ? rows.find(r => r.name === 'fashion') : rows[0];
+      run === 'screen' ? rows.find(r => r.name === 'fashion') :
+      versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
     if (!initial) {
       select.selectedIndex = -1;
       unavailable('This case is not in the recording. Choose a dataset.');
@@ -263,12 +298,6 @@ async function chooseRun(run, requested) {
     if (!el('run').value || el('run').value === run) unavailable(error.message);
   }
 }
-
-recording('screen').then(({rows}) => {
-  el('versus').disabled = false;
-  el('versus').onchange = () => overview(rows);
-  overview(rows);
-}).catch(error => { el('counts').textContent = error.message; });
 
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
