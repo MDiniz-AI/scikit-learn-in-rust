@@ -3,7 +3,7 @@
 use super::{DiscreteModel, DiscreteOptions, Likelihood};
 use crate::naive_bayes::EMPTY_LIKELIHOOD;
 use crate::{Axis, Matrix, Result, Vector};
-use ndarray::{ArrayViewMut1, Zip};
+use ndarray::{ArrayViewMut1, ShapeBuilder, Zip};
 
 const OVERFLOW: &str = "discrete likelihood overflow; rescale counts or smoothing";
 
@@ -77,10 +77,11 @@ pub(super) fn tables(
     };
 
     // All fallible checks must finish before reusing either fitted table.
+    let packed = matches!(kind, Likelihood::Counts) && counts.nrows() > 1;
     let (mut weights, mut odds) = match previous {
         Some(m) => (std::mem::take(&mut m.feature_log_prob), m.log_odds.take()),
         None => (
-            Matrix::zeros(counts.dim()),
+            Matrix::zeros(counts.dim().set_f(packed)),
             matches!(kind, Likelihood::Binary(_)).then(|| Matrix::zeros(counts.dim())),
         ),
     };
@@ -146,22 +147,32 @@ pub(super) fn tables(
                 *value = (i as f64 + alpha).ln();
             }
         }
+        let log_prob = |k: usize, n: f64| {
+            let i = n as usize;
+            let log = if wide && i < CACHE && n == i as f64 {
+                cache[i]
+            } else {
+                (n + alpha).ln()
+            };
+            log - denom[k]
+        };
+        if packed {
+            let entries = Zip::indexed(&mut weights).and(counts);
+            let terms = |(k, _), w: &mut f64, &n: &f64| *w = log_prob(k, n);
+            if parallel {
+                entries.par_for_each(terms);
+            } else {
+                entries.for_each(terms);
+            }
+            return Ok((weights, odds));
+        }
         let rows = Zip::indexed(weights.rows_mut());
         let terms = |k: usize, mut row: ArrayViewMut1<f64>| {
-            let log_prob = |n: f64| {
-                let i = n as usize;
-                let log = if wide && i < CACHE && n == i as f64 {
-                    cache[i]
-                } else {
-                    (n + alpha).ln()
-                };
-                log - denom[k]
-            };
             if let Some(all) = &totals {
                 Zip::from(&mut row)
                     .and(counts.row(k))
                     .and(all)
-                    .for_each(|w, &n, &t| *w = log_prob(t - n));
+                    .for_each(|w, &n, &t| *w = log_prob(k, t - n));
                 let divisor = if matches!(kind, Likelihood::Complement(true)) {
                     row.sum()
                 } else {
@@ -171,7 +182,7 @@ pub(super) fn tables(
             } else {
                 Zip::from(&mut row)
                     .and(counts.row(k))
-                    .for_each(|w, &n| *w = log_prob(n));
+                    .for_each(|w, &n| *w = log_prob(k, n));
             }
         };
         if parallel {

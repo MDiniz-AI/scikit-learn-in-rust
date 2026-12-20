@@ -93,6 +93,18 @@ def test_a_zero_count_is_not_an_impossible_fit(name):
         assert_array_equal(loaded.predict(q.toarray()), loaded.predict(q))
 
 
+def test_unsmoothed_multinomial_skips_explicit_zero_counts():
+    model = rust.MultinomialNB(alpha=0.).fit([[2., 0.], [0., 3.]], [7, 41])
+    q = sparse.csr_array(
+        ([1., 0., -0., 0., 3.], [0, 1, 0, 0, 1], [0, 2, 3, 5]),
+        shape=(3, 2),
+    )
+    expected = [[1., 0.], [.5, .5], [0., 1.]]
+    assert_array_equal(model.predict_proba(q), expected)
+    assert_array_equal(model.predict_proba(q.toarray()), expected)
+    assert_array_equal(model.predict(q), [7, 7, 41])
+
+
 @pytest.mark.parametrize("name", MODELS)
 def test_a_bad_smoothing_update_preserves_the_last_fit(name):
     x, y = [[1, 0], [0, 1]], [7, 41]
