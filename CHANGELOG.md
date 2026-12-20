@@ -94,6 +94,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   now scores four rows together during training and prediction on wide,
   row-major inputs. Each score still adds features in order, and each
   gradient still adds samples in order.
+- Python logistic models copy large dense queries in 4 MiB blocks and
+  Rust checks wide dense inputs while scoring them. On [Santander](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/logistic-query.md)
+  the median extra memory for 40,000 predictions fell from 61.39 to 4.77 MiB.
 
 ### Fixed
 

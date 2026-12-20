@@ -11,6 +11,26 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_wrapper_study_requires_different_sources_and_the_same_extension(self):
+        from unittest.mock import patch
+        from atlas.builds import check_builds
+
+        old = dict(extension_sha256="a" * 64, wrapper_sha256="b" * 64)
+        new = dict(old, wrapper_sha256="c" * 64)
+        trial = dict(rust=new, baseline=old)
+        builds = {}
+        check_builds(trial, builds, True)
+        with self.assertRaisesRegex(ValueError, "distinct Rust builds"):
+            check_builds(trial, {}, False)
+        for change in (dict(extension_sha256="d" * 64), dict(wrapper_sha256=old["wrapper_sha256"]),
+                       dict(wrapper_sha256=None)):
+            with self.subTest(change=change), patch.dict(new, change):
+                with self.assertRaisesRegex(ValueError, "wrapper"):
+                    check_builds(trial, {}, True)
+        with patch.dict(new, wrapper_sha256="d" * 64):
+            with self.assertRaisesRegex(ValueError, "mixed rust builds"):
+                check_builds(trial, builds, True)
+
     def test_taxi_cannot_bypass_a_frozen_holdout(self):
         import json
         from tempfile import TemporaryDirectory

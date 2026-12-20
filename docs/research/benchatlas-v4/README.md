@@ -65,6 +65,9 @@ Each pair below is **new Rust / scikit-learn** for the same inputs.
   Rust peaks. The largest differences were Santander (252 MiB) and
   Porto Seguro (206 MiB). Rust owns a dense copy before releasing the
   Python GIL. RSS includes the interpreter and original input as well.
+  [Bounding query copies](../logistic-query.md) later reduced the extra
+  memory for prediction by about 90% on both datasets. Training still
+  takes a full snapshot.
 - **Quality.** Five logistic, five Extra Trees and three Isolation Forest
   cases scored lower. The same random seed does not imply identical
   trees. Even matching scikit-learn can leave room for improvement:

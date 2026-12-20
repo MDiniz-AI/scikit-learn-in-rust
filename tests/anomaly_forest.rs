@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    Matrix, Result, array,
+    Axis, Matrix, Result, array,
     csr::CsrMatrix,
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
@@ -147,6 +147,30 @@ fn preserve_finite_python_isolation_scores_and_offset_ties() -> Result<()> {
                     new.predict(data)?.mapv(|v| v as isize)
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn isolation_subspace_matches_training_on_the_selected_columns() -> Result<()> {
+    let x = Matrix::from_shape_fn((101, 7), |(i, j)| ((i * (j + 2)) % 31) as f64);
+    let config = IsolationForest::new()
+        .with_n_estimators(1)
+        .with_max_samples(Some(51))
+        .with_random_state(42);
+    for bootstrap in [false, true] {
+        let fit = config.fit_with_options(&x, bootstrap, Some(3))?;
+        let ids = &fit.feature_subsets().unwrap()[0];
+        assert_eq!(ids, &[5, 6, 0]);
+        let selected = x.select(Axis(1), ids);
+        let direct = config.fit_with_options(&selected, bootstrap, None)?;
+        assert_eq!(fit.score_samples(&x)?, direct.score_samples(&selected)?);
+        let full = config.fit_with_options(&x, bootstrap, Some(7))?;
+        assert!(full.feature_subsets().is_none());
+        assert_eq!(full.n_estimators(), 1);
+        for count in [0, 8] {
+            assert!(config.fit_with_options(&x, bootstrap, Some(count)).is_err());
         }
     }
     Ok(())

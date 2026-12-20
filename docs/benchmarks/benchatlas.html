@@ -39,6 +39,8 @@
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
+      <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
+      <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
       <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
@@ -115,6 +117,8 @@
           <option value="housing">Housing · 2 recipes</option>
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="softmax">Multiclass logistic · 2 cases</option>
+          <option value="query">Logistic query memory · 5 cases</option>
+          <option value="blocks">Copying in blocks only · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="histogram">Histogram boosting · 7 cases</option>
           <option value="lloyd">K-means · 5 cases</option>
@@ -244,6 +248,29 @@
         </table>
         <p>Peak worker memory rose by 3.4 MiB on CoverType and 4.3 MiB on HAR. The first prototype slowed down short queries, so inputs with fewer than 24 features keep the earlier scoring loop.</p>
         <p class="key"><a href="../research/softmax-tiles-phases.jsonl" download>Native phases ↓</a> · <a href="../research/softmax-tiles-rejected.jsonl" download>First prototype ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="query">
+      <div>
+        <h3>Logistic regression · what did 40,000 queries add?</h3>
+        <p>On Santander, copying in 4 MiB blocks cut the extra memory for prediction from 61.39 to 4.77 MiB. The whole worker peaked at 636.2 MiB, down from 694.0 MiB. Training still copies the full input.</p>
+        <p id="blocks">With the same native scorer, blocking cost 9–13% in response time on the four large holdouts. When Rust also checked inputs while scoring, the combined changes won 19 of 24 response pairs against previous Rust. Scikit-learn was faster in 23 of 24.</p>
+        <p class="key"><a href="?run=query#results">Explore both changes</a> · <a href="?run=blocks#results">Isolate copying costs</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/logistic-query.md">Methods and timing ranges</a></p>
+      </div>
+      <div>
+        <table id="query-measures" class="paired">
+          <caption>Extra RSS during prediction · median MiB across six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=query&amp;case=santander-linear#results">Santander</a></th><td>61.39</td><td>4.77</td><td>0.08</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=porto-linear#results">Porto Seguro</a></th><td>53.40</td><td>5.69</td><td>2.02</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=adult-linear#results">Adult</a></th><td>13.67</td><td>4.95</td><td>0.03</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=fraud-linear#results">Fraud</a></th><td>13.30</td><td>4.99</td><td>0.33</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=cancer-linear#results">Breast Cancer</a></th><td>0.27</td><td>0.29</td><td>0.03</td></tr>
+          </tbody>
+        </table>
+        <p>All 464,800 Rust probabilities matched. Breast Cancer fits in one block. Sampling may miss short memory peaks.</p>
+        <p class="key"><a href="../research/logistic-blocks-python.jsonl" download>Block size trials ↓</a></p>
       </div>
     </div>
     <div class="two" id="binary">
@@ -458,6 +485,8 @@
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/softmax-tiles.jsonl" download>Multiclass logistic ↓</a>
+      <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
+      <a href="../research/logistic-query-wrappers.jsonl" download>Copying in blocks only ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
       <a href="../research/lloyd-tiles.jsonl" download>K-means ↓</a>

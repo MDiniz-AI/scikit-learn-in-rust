@@ -1,4 +1,5 @@
 use super::{Node, Tree};
+use std::collections::HashSet;
 
 impl Tree {
     pub(in crate::ensemble) fn validate(
@@ -6,9 +7,16 @@ impl Tree {
         width: usize,
         samples: usize,
         depth_limit: usize,
+        subset: Option<&[usize]>,
     ) -> crate::Result<()> {
         if self.nodes.is_empty() {
             return Err("empty partition");
+        }
+        let mut allowed = HashSet::new();
+        if let Some(ids) = subset
+            && ids.iter().any(|&j| j >= width || !allowed.insert(j))
+        {
+            return Err("invalid partition feature subset");
         }
         // Check that each subtree consumes its complete range. Neither
         // the claimed depth nor an input index controls allocation.
@@ -31,6 +39,7 @@ impl Tree {
                     ..
                 } => {
                     if feature >= width
+                        || (subset.is_some() && !allowed.contains(&feature))
                         || !threshold.is_finite()
                         || depth >= depth_limit
                         || right <= i + 1
