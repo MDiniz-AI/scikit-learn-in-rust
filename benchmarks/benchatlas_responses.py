@@ -1,4 +1,4 @@
-"""Compare full probability batches without a long fit between responses."""
+"""Compare full prediction batches without a long fit between responses."""
 import argparse
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
@@ -36,18 +36,22 @@ def serve(pipe, engine, baseline, row, payload):
     x, y, q = worker.unpack(BytesIO(payload), dict(row, targets=row["target_shape"]))
     del payload
     options = row["sklearn_options"] if engine == "sklearn" else row["options"]
-    model = getattr(api, row["estimator"])(**options).fit(x, y.astype(np.int64))
-    np.testing.assert_array_equal(model.classes_, np.unique(y))
-    predict = model.predict_proba
+    regression = row["estimator"].endswith("Regressor")
+    model = getattr(api, row["estimator"])(**options).fit(x, y if regression else y.astype(np.int64))
+    if regression:
+        predict, shape = model.predict, (len(q), *y.shape[1:])
+    else:
+        np.testing.assert_array_equal(model.classes_, np.unique(y))
+        predict, shape = model.predict_proba, (len(q), len(model.classes_))
     del x, y
     expected = row["quality"][engine]["sha256"]
 
-    def check(probabilities):
+    def check(output):
         # Multiclass outputs can be Fortran-contiguous. The original worker
         # serialized in row order, independent of the result's strides.
-        values = np.ascontiguousarray(probabilities, dtype="<f8")
-        if values.shape != (len(q), len(model.classes_)) or sha256(values).hexdigest() != expected:
-            raise ValueError(f"{engine} returned different probabilities")
+        values = np.ascontiguousarray(output, dtype="<f8")
+        if values.shape != shape or sha256(values).hexdigest() != expected:
+            raise ValueError(f"{engine} returned different predictions")
 
     check(predict(q))
     pipe.send(identity)
@@ -57,12 +61,12 @@ def serve(pipe, engine, baseline, row, payload):
         for _ in range(repeats):
             start_cpu = time.process_time_ns()
             start = time.perf_counter_ns()
-            probabilities = predict(q)
+            output = predict(q)
             end = time.perf_counter_ns()
             cpu.append(time.process_time_ns() - start_cpu)
             elapsed.append(end - start)
-            check(probabilities)
-            del probabilities
+            check(output)
+            del output
         pipe.send(dict(elapsed_ns=elapsed, cpu_ns=cpu))
 
 
@@ -126,8 +130,11 @@ def main():
         print(json.dumps(metadata), file=out)
         for name in args.datasets:
             row, = (r for r in cases_in_study if r["name"] == name)
-            if row["estimator"] not in ("HistGradientBoostingClassifier", "LogisticRegression") or row["nnz"]:
-                raise ValueError("expected one dense classifier per dataset")
+            if row["nnz"] or row["estimator"] not in (
+                "HistGradientBoostingClassifier", "HistGradientBoostingRegressor",
+                "ExtraTreesClassifier", "ExtraTreesRegressor", "LogisticRegression",
+            ):
+                raise ValueError("expected one supported dense estimator per dataset")
             case, = cases(args.atlas, name, [row["model"]])
             payload, _ = worker.pack(case)
             if sha256(payload).hexdigest() != row["sha256"]:

@@ -294,10 +294,27 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
 
+def _rank_values(raw):
+    """Return float64 ranking keys and, for ordinal keys, the original scores."""
+    from ._base import _real_array, _wide_id
+
+    # Casting 2**63 and 2**63 + 1 to float first would turn a win into a tie.
+    # Only wide integer inputs need the extra sort. A mixed signed/unsigned
+    # sequence may have been boxed by _label_array to keep the original keys.
+    wide = (raw.dtype.kind in "iu" and (raw.max() > 2**53 or raw.min() < -(2**53)))
+    if raw.dtype.kind == "O" and any(map(_wide_id, raw)):
+        wide = all(isinstance(v, Real) and (not isinstance(v, float) or np.isfinite(v)) for v in raw)
+    if wide:
+        levels, ranks = np.unique(raw, return_inverse=True)
+        return ranks.astype(float), levels
+    return _real_array(raw), None
+
+
 def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
     from ._base import _Classifier, _label_array, _real_array
 
-    y, scores = _vectors(_vector(_label_array(y_true)), _vector(_real_array(y_score)))
+    y, raw = _vectors(_vector(_label_array(y_true)), _vector(_label_array(y_score)))
+    scores, _ = _rank_values(raw)
     classes, codes = _Classifier._labels(y)
     if classes.size > 2:
         raise ValueError("Expected binary class labels")
@@ -339,6 +356,109 @@ def average_precision_score(y_true, y_score, *, pos_label=1, sample_weight=None)
 def roc_auc_score(y_true, y_score, *, sample_weight=None):
     """Binary ROC AUC for scores of the larger label, giving half credit for ties."""
     return _ranking("roc_auc", y_true, y_score, sample_weight)
+
+
+def _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate=False):
+    from ._base import _Classifier, _label_array, _label_pair, _real_array
+
+    if not isinstance(drop_intermediate, (bool, np.bool_)):
+        raise ValueError("drop_intermediate must be a boolean")
+    y, raw = _vectors(_vector(_label_array(y_true)), _vector(_label_array(y_score)))
+    classes, codes = _Classifier._labels(y)
+    if pos_label is None:
+        if not (set(classes) <= {0, 1} or set(classes) <= {-1, 1}):
+            raise ValueError("Specify pos_label for labels other than {0, 1} or {-1, 1}")
+        pos_label = 1
+    # An explicit positive label also defines a one-vs-rest problem.
+    classes, positive = _label_pair(classes, _label_array(pos_label))
+    if positive.ndim:
+        raise ValueError("Expected a single positive label")
+    labels = (classes == positive)[codes].astype(np.uintp)
+    weights = None if sample_weight is None else _vector(_real_array(sample_weight))
+    if weights is not None and weights.shape != y.shape:
+        raise ValueError("Expected one weight per observation")
+
+    scores, levels = _rank_values(raw)
+    fp, tp, thresholds = _native.threshold_counts(labels, scores, weights)
+    if levels is not None:
+        thresholds = levels[thresholds.astype(np.intp)]
+    elif raw.dtype.kind in "iuf":
+        thresholds = thresholds.astype(raw.dtype, copy=False)
+    if weights is None and raw.dtype.kind == "f":
+        fp, tp = fp.astype(raw.dtype, copy=False), tp.astype(raw.dtype, copy=False)
+    return fp, tp, thresholds, len(classes)
+
+
+def confusion_matrix_at_thresholds(y_true, y_score, *, pos_label=None, sample_weight=None):
+    """Return TN, FP, FN, TP and descending cutoffs for score >= cutoff.
+
+    A group of tied scores enters together. A cutoff observed only on
+    zero-weight rows is omitted. Counts are weighted when weights are supplied.
+    """
+    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight)
+    return fp[-1] - fp, fp, tp[-1] - tp, tp, cuts
+
+
+def _prune(fp, tp, cuts, *, roc=False):
+    if len(tp) <= 2:
+        return fp, tp, cuts
+    if roc:
+        # Keep corners where the step in either count changes.
+        keep = (np.diff(fp, 2) != 0) | (np.diff(tp, 2) != 0)
+    else:
+        # Keep both ends of a run at constant recall.
+        keep = tp[:-2] != tp[2:]
+    mask = np.r_[True, keep, True]
+    return fp[mask], tp[mask], cuts[mask]
+
+
+def precision_recall_curve(y_true, y_score, *, pos_label=None, sample_weight=None,
+                           drop_intermediate=False):
+    """Precision and recall at increasing cutoffs, then (1, 0) without a cutoff."""
+    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    if drop_intermediate:
+        fp, tp, cuts = _prune(fp, tp, cuts)
+    precision = tp / (tp + fp)
+    if tp[-1] == 0:
+        warnings.warn("No positive class found in y_true, recall is set to one for all thresholds.",
+                      UserWarning, stacklevel=2)
+        recall = np.ones(len(tp))
+    else:
+        recall = tp / tp[-1]
+    return np.r_[precision[::-1], [1.]], np.r_[recall[::-1], [0.]], cuts[::-1]
+
+
+def _rate(counts, missing, rate):
+    if counts[-1]:
+        return counts / counts[-1]
+    _undefined(f"No {missing} samples in y_true, {rate} value should be meaningless")
+    return np.full(len(counts), np.nan)
+
+
+def roc_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_intermediate=True):
+    """False and true positive rates at decreasing cutoffs, starting at infinity."""
+    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    if drop_intermediate:
+        fp, tp, cuts = _prune(fp, tp, cuts, roc=True)
+    fpr = _rate(np.r_[[0.], fp], "negative", "false positive")
+    tpr = _rate(np.r_[[0.], tp], "positive", "true positive")
+    return fpr, tpr, np.r_[np.inf, cuts.astype(float, copy=False)]
+
+
+def det_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_intermediate=False):
+    """False positive and false negative rates between the two zero-error endpoints."""
+    fp, tp, cuts, n = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    if n != 2:
+        raise ValueError("Detection error tradeoff requires exactly two classes in y_true")
+    fp, tp, cuts = np.r_[[0.], fp], np.r_[[0.], tp], np.r_[np.inf, cuts.astype(float, copy=False)]
+    if drop_intermediate:
+        fp, tp, cuts = _prune(fp, tp, cuts)
+    # Last threshold with no false positives through first with no misses.
+    start = np.searchsorted(fp, 0., side="right") - 1
+    end = np.searchsorted(tp, tp[-1]) + 1
+    selected = slice(start, end)
+    return (fp[selected][::-1] / fp[-1], (tp[-1] - tp[selected][::-1]) / tp[-1],
+            cuts[selected][::-1])
 
 
 def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):

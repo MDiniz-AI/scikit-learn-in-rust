@@ -4,6 +4,51 @@ use crate::{
     sample_weight::{self, Rules},
 };
 
+/// Cumulative counts for predicting class 1 at or above each observed score.
+/// The final entries are the negative and positive class totals, respectively.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BinaryThresholdCounts {
+    /// Distinct scores in descending order, excluding zero-weight rows.
+    pub thresholds: Vector,
+    pub false_positives: Vector,
+    pub true_positives: Vector,
+}
+
+/// Sweep finite scores for 0/1 labels in O(n log n) time and O(n) space.
+/// Weights must be nonnegative with positive, finite total mass. Unlike
+/// ROC AUC, the counts are defined even if only one class has mass.
+pub fn binary_threshold_counts(
+    actual: &Labels,
+    scores: &Vector,
+    weights: Option<&Vector>,
+) -> Result<BinaryThresholdCounts> {
+    super::average_precision::validate(actual, scores)?;
+    sample_weight::check(weights, actual.len(), Rules::FINITE_MASS)?;
+    let weight = |i: usize| weights.map_or(1., |w| w[i]);
+    let mut order: Vec<_> = (0..actual.len()).filter(|&i| weight(i) > 0.).collect();
+    // Preserve input order within ties, including +/-0. Rounding in weighted
+    // cumulative sums can affect which points lie on a straight segment.
+    order.sort_by(|&i, &j| scores[j].partial_cmp(&scores[i]).unwrap());
+    let (mut thresholds, mut fp, mut tp) = (Vec::new(), Vec::new(), Vec::new());
+    let mut count = [0.; 2];
+    for group in order.chunk_by(|&i, &j| scores[i] == scores[j]) {
+        for &i in group {
+            count[actual[i]] += weight(i);
+        }
+        thresholds.push(scores[group[group.len() - 1]]);
+        fp.push(count[0]);
+        tp.push(count[1]);
+    }
+    if !count[0].is_finite() || !count[1].is_finite() {
+        return Err("threshold count overflow");
+    }
+    Ok(BinaryThresholdCounts {
+        thresholds: thresholds.into(),
+        false_positives: fp.into(),
+        true_positives: tp.into(),
+    })
+}
+
 struct Ranking {
     rows: Vec<(f64, usize, f64)>,
     scale: [f64; 2],

@@ -14,6 +14,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Inspect weighted binary decisions with `confusion_matrix_at_thresholds`,
+  `precision_recall_curve`, `roc_curve` and `det_curve`. Rust exposes
+  `metrics::native::binary_threshold_counts`.
+  [Choose a cutoff under a false alarm budget](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - Compare weighted binary and multiclass probabilities with log loss or
   Brier loss. Select classifiers with `neg_log_loss` or `neg_brier_score`
   in `LogisticRegressionCV` or either Python parameter search.
@@ -25,7 +29,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
 - Measure weighted binary average precision and ROC AUC in Rust and
   Python. Select models by `average_precision` or `roc_auc` in either
-  Python search. [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
+  Python search. Adjacent integer scores above 2⁵³ retain their order.
+  [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
 - Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
   named metric or a callable. `return_train_score=True` adds training
   scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).
@@ -64,6 +69,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Changed
 
+- The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
+  includes both clocks and repeated predictions from resident models.
+  The candidate saved 7.39% training CPU on Fraud but increased response
+  CPU on HAR and Concrete, so we kept the existing implementation.
 - Histogram boosting skips cuts that cannot produce a large enough
   right child and handles binary columns together. Fits on Bike, Housing
   and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)

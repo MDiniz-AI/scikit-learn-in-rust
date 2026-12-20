@@ -1,0 +1,93 @@
+"""Threshold decisions, endpoints and pruning for binary classification."""
+import numpy as np
+import pytest
+from sklearn import metrics
+from sklearn.exceptions import UndefinedMetricWarning
+
+from sklearn_rust import metrics as rust
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_curves_keep_ties_and_prune_only_redundant_points(dtype, weighted):
+    scores = np.array([0., -0., .4, .5, .9, .5, .1, .2, .8, .6, .55], dtype=dtype)[::-1]
+    labels = np.array(["alert", "normal"])[[0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0]][::-1]
+    weights = np.array([3., .1, .7, 1., 0., .4, 1., 1., .3, 0., 0.])[::-1] if weighted else None
+    for positive in ["alert", "normal"]:
+        opts = dict(pos_label=positive, sample_weight=weights)
+        def compare(name, **kw):
+            expected = getattr(metrics, name)(labels, scores, **opts, **kw)
+            got = getattr(rust, name)(labels[:, None], scores[:, None], **opts, **kw)
+            for actual, ref in zip(got, expected, strict=True):
+                np.testing.assert_array_equal(actual, ref, strict=True)
+
+        compare("confusion_matrix_at_thresholds")
+        for name in ("roc_curve", "precision_recall_curve", "det_curve"):
+            for drop in (False, True):
+                compare(name, drop_intermediate=drop)
+
+
+def test_only_complete_tie_groups_contribute_to_precision_and_roc_area():
+    y = [-1, 1, -1, 1, 1]
+    scores = [.3, .8, .4, .4, 10.]
+    w = [1., 1., 2., 1., 0.]
+    precision, recall, cuts = rust.precision_recall_curve(y, scores, sample_weight=w)
+    np.testing.assert_array_equal(cuts, [.3, .4, .8])
+    np.testing.assert_array_equal(precision, [.4, .5, 1., 1.])
+    np.testing.assert_array_equal(recall, [1., 1., .5, 0.])
+    assert -np.diff(recall) @ precision[:-1] == rust.average_precision_score(y, scores, sample_weight=w)
+    fpr, tpr, thresholds = rust.roc_curve(y, scores, sample_weight=w, drop_intermediate=False)
+    np.testing.assert_array_equal(thresholds, [np.inf, .8, .4, .3])
+    area = np.diff(fpr) @ (tpr[1:] + tpr[:-1]) / 2
+    assert area == pytest.approx(rust.roc_auc_score(y, scores, sample_weight=w))
+
+
+def test_one_vs_rest_and_wide_integer_cutoffs_do_not_merge_neighbors():
+    high = 2**63 + 1
+    y = np.array([high, 4, 7, high], dtype=np.uint64)
+    scores = np.array([high, high - 1, 4, 4], dtype=np.uint64)
+    tn, fp, fn, tp, cuts = rust.confusion_matrix_at_thresholds(y, scores, pos_label=high)
+    np.testing.assert_array_equal(cuts, scores[:3], strict=True)
+    thresholds = rust.precision_recall_curve(y, scores, pos_label=high)[2]
+    np.testing.assert_array_equal(thresholds, cuts[::-1], strict=True)
+    for i, threshold in enumerate(cuts):
+        selected = scores >= threshold
+        truth = y == high
+        assert (tn[i], fp[i], fn[i], tp[i]) == tuple(
+            np.count_nonzero(a & b) for a in (~truth, truth) for b in (~selected, selected)
+        )
+    with pytest.raises(ValueError, match="pos_label"):
+        rust.roc_curve(y, scores)
+
+
+def test_absent_classes_have_distinct_curve_policies():
+    with pytest.warns(UserWarning, match="No positive"):
+        precision, recall, cuts = rust.precision_recall_curve([0, 1], [1., 2.], sample_weight=[1., 0.])
+    np.testing.assert_array_equal(precision, [0., 1.])
+    np.testing.assert_array_equal(recall, [1., 0.])
+    np.testing.assert_array_equal(cuts, [1.])
+    with pytest.warns(UndefinedMetricWarning, match="No negative"):
+        fpr, tpr, thresholds = rust.roc_curve([1, 1], [.2, .2])
+    assert np.isnan(fpr).all()
+    np.testing.assert_array_equal(tpr, [0., 1.])
+    np.testing.assert_array_equal(thresholds, [np.inf, .2])
+    with pytest.raises(ValueError, match="two classes"):
+        rust.det_curve([1, 1], [1., 1.])
+    # An imperfect ranking needs the all-negative sentinel, a perfect one does not.
+    np.testing.assert_array_equal(rust.det_curve([0, 1], [.8, .6])[2], [.6, .8, np.inf])
+    np.testing.assert_array_equal(rust.det_curve([0, 1], [.6, .8])[2], [.8])
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"sample_weight": [-1., 1.]}, {"sample_weight": [0., 0.]},
+    {"sample_weight": [np.inf, 0.]}, {"sample_weight": [1.]},
+    {"pos_label": [1]}, {"drop_intermediate": "yes"},
+])
+def test_curve_inputs_are_validated_before_filtering(kwargs):
+    with pytest.raises(ValueError):
+        rust.roc_curve([0, 1], [1., 2.], **kwargs)
+
+
+def test_zero_weight_does_not_mask_nonfinite_scores():
+    with pytest.raises(ValueError):
+        rust.roc_curve([0, 1], [np.inf, 2.], sample_weight=[0., 1.])
