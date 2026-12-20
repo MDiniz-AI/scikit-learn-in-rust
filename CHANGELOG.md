@@ -53,6 +53,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Histogram boosting skips cuts that cannot produce a large enough
+  right child and handles binary columns together. Fits on Bike, Housing
+  and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)
+  with identical Rust predictions.
 - `QuantileRegressor` can fit disjoint one-hot groups independently on
   dense or CSR data. Disable the intercept and use at most one unit
   entry per row. Sample weights and the L1 penalty still apply.
