@@ -109,6 +109,30 @@
   <section id="insights" aria-labelledby="insightsTitle">
     <p class="eyebrow">02 / Follow-ups</p>
     <h2 id="insightsTitle">Which differences held up?</h2>
+    <div class="two" id="follow-ups">
+      <div>
+        <h3>Bike Sharing · a better hourly forecast</h3>
+        <p>Ridge learned how each season and year shifted demand at different hours. This calendar won all three validation windows inside training. On the next 3,476 hours, mean absolute error fell from <b>85.13 to 58.15 rentals per hour</b> in both Rust builds and scikit-learn.</p>
+        <table id="bike-measures" class="paired">
+          <caption>Same Rust wheel · eight rounds including feature preparation</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col">Calendar</th><th scope="col">Hourly + lookup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">MAE · rentals/h</th><td>85.13</td><td>58.15</td></tr>
+            <tr><th scope="row">Fit · ms</th><td>10.764</td><td>2.018</td></tr>
+            <tr><th scope="row">Response · ms</th><td>1.055</td><td>0.203</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>140.5</td><td>129.6</td></tr>
+          </tbody>
+        </table>
+        <p>The sparse lookup reproduced every prediction of the hourly model. It beat the dense calendar on fit, response and memory in all eight rounds. With the same lookup, scikit-learn used less memory than Rust.</p>
+        <p class="key"><a href="?run=v2&amp;case=bike-calendar#results">Original calendar case</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md">Training windows and replay</a> · <a href="../research/bike-calendar-lookup.jsonl" download>Bike trials ↓</a></p>
+      </div>
+      <div>
+        <h3>Same predictions, lower costs</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md">Faster classification on macOS.</a> In eight rounds, median response fell from 16.70 to 8.77 ms on Fashion-MNIST and from 17.68 to 9.10 ms on Arxiv. All 58,603 labels matched. Training times varied widely; scikit-learn still responded faster.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md">Lower peak memory.</a> Passing large sparse indices straight to Rust cut peak worker RSS from 344 to 296 MiB on Rossmann and from 223 to 195 MiB on IMDb. Predictions matched byte for byte. Fit and response changes varied across rounds.</p>
+        <p class="key">Both changes compare with the version 2 Rust wheel. <a href="../research/dense-ridge-response-confirm.jsonl" download>Ridge trials ↓</a> · <a href="../research/csr-input-buffers.jsonl" download>CSR trials ↓</a></p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
