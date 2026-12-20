@@ -474,6 +474,27 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         choose('variant',variant.value);
                         const key=new URL(el('share').href).searchParams.get('case');
                         const {host,row}=JSON.parse(el('raw').textContent);
+                        if(el('clockControl').hidden===Boolean(host.cpu_timer))
+                            throw Error(`wrong clock control visibility for ${key}`);
+                        if(host.cpu_timer) {
+                            el('spread').open=true;
+                            const online=row.model==='online';
+                            for(const clock of ['cpu','elapsed']) {
+                                choose('clock',clock);
+                                const cpu=clock==='cpu';
+                                const phases=cpu && online ? ['replay'] : ['fit','predict'];
+                                const field=cpu?'cpu_trials_ms':'trials_ms';
+                                const show=v=>v.toLocaleString('en-US',{maximumSignificantDigits:6});
+                                const calls=row.trials.flatMap(t=>Object.values(t).map(v=>
+                                    phases.map(p=>v[p][field].map(show).join(' · '))));
+                                if(el('callColumns').cells.length!==phases.length+1 ||
+                                   !calls.every((values,i)=>values.every((v,j)=>
+                                      el('calls').rows[i].cells[j+1].textContent===v)) ||
+                                   document.documentElement.scrollWidth>innerWidth)
+                                    throw Error(`wrong ${clock} trials for ${key}`);
+                            }
+                            el('spread').open=false;
+                        }
                         if(host.benchmark_version>=5) {
                             const online=row.model==='online';
                             const rows=[...el('numbers').rows];

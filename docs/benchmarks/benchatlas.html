@@ -7,7 +7,7 @@
   <meta name="description" content="Inspect two Rust builds and scikit-learn on 36 BenchAtlas datasets. Compare prediction quality, fit and response time, and peak memory on each split. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css?v=3">
+  <link rel="stylesheet" href="benchatlas.css?v=4">
   <script src="benchatlas.js?v=10" defer></script>
 </head>
 <body>
@@ -153,8 +153,14 @@
         <p class="key" hidden><a id="previousCase"></a></p>
         <details id="spread">
           <summary>All timed calls, ranges and worker order</summary>
+          <label id="clockControl" hidden>Show times in
+            <select id="clock">
+              <option value="elapsed">Elapsed milliseconds</option>
+              <option value="cpu">Process CPU milliseconds</option>
+            </select>
+          </label>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Individual trial timings">
-            <table><thead><tr><th scope="col">Round · engine</th><th scope="col">Fit calls (ms)</th><th scope="col">Response calls (ms)</th></tr></thead><tbody id="calls"></tbody></table>
+            <table><thead><tr id="callColumns"></tr></thead><tbody id="calls"></tbody></table>
           </div>
         </details>
         <details id="evidence">
