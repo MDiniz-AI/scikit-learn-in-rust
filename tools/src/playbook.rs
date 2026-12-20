@@ -340,7 +340,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
             choose('versus','sklearn');
             if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v2',71],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v2',71],['forest',9],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(run==='v2' &&
@@ -351,6 +351,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==280 ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
+                 if(run==='forest' &&
+                    (el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
+                     el('counts').querySelectorAll('i').length!==36 ||
+                     !el('jsonl').href.endsWith('/research/extra-trees.jsonl')))
+                     throw Error('the Extra Trees recheck is missing');
                 const cases=new Set();
                 for(const dataset of el('dataset').options) {
                     choose('dataset',dataset.value);
@@ -387,7 +392,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "the shared News link lost its paired trials"
     );
-    println!("Verified 158 BenchAtlas cases at 1280 and 320 px and the four-round permalink");
+    println!("Verified 167 BenchAtlas cases at 1280 and 320 px and the four-round permalink");
     Ok(())
 }
 
@@ -3758,6 +3763,7 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas.js",
         "research/benchatlas-v2/screen.jsonl",
+        "research/extra-trees.jsonl",
         "research/bike-calendar.jsonl",
         "research/bike-calendar-lookup.jsonl",
         "research/csr-input-buffers.jsonl",
