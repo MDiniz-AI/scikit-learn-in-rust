@@ -121,7 +121,7 @@
             <tr><th scope="row"><a href="?run=paired&amp;case=imdb-nb#results">IMDb · response</a></th><td>15.70</td><td>15.38</td><td>2 / 4</td></tr>
           </tbody>
         </table>
-        <p class="key">¹ Rounds in which the candidate beat old Rust. IMDb changed direction. Rossmann and News warrant profiling. These timings compare whole builds and cannot identify the cause.</p>
+        <p class="key">¹ Rounds in which the candidate beat old Rust. IMDb changed direction. Rossmann and News led to the solver and prediction studies below.</p>
       </div>
       <div>
         <h3>Change the experiment</h3>
@@ -129,6 +129,20 @@
         <p><a href="?run=quality&amp;case=ecg-extra#results">ECG5000.</a> A training-count adjustment raised Rust macro F1 from 0.542 to 0.587. It found 5 of 22 rare beats instead of zero, at the cost of class 2 recall (95.1% → 88.7%). This exploratory split doesn’t separate patients.</p>
         <p><a href="?run=quality&amp;case=thyroid-isolation-seed42-256#results">AnnThyroid.</a> With row sampling matched, 64 → 256 trees raised mean Rust average precision from 0.308 to 0.328 over three seeds. Median response rose from 2.53 to 11.18 ms. <a href="?run=quality&amp;case=thyroid-isolation-seed44-256#results">Seed 44</a> scored worse.</p>
         <p class="key">These changes helped both Rust builds. They measure the effects of inputs, decision rules and tree budgets.</p>
+      </div>
+    </div>
+    <div class="two" id="merged">
+      <div>
+        <h3>Faster fits on main</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md">Fashion-MNIST.</a> A shared factor and the symmetric macOS kernel cut RidgeClassifier fit from 43.09 s to 237 ms (<b>182×</b>) in four paired rounds. All 10,000 labels matched; peak worker memory went from 1,638 to 922 MiB. scikit-learn fit in 230 ms and responded in 3.24 ms, versus Rust’s 10.26 ms.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md">Rossmann.</a> Sparse Ridge fit went from 1,016 to 54 ms (<b>18.8×</b>) with the same 0.187606 RMSPE.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md">MNIST pixels.</a> K-means fit went from 20.30 to 6.28 s (<b>3.23×</b>) with the same centers and assignments. scikit-learn fit in 1.79 s.</p>
+      </div>
+      <div>
+        <h3>Response and quality checks</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb’s response was essentially flat.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/pull/597">Energy Efficiency.</a> The dependent-column fix reduced fold 3’s maximum prediction error against independent least squares to 3.55e-14.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-sampling.md">IsolationForest.</a> Python can now select sampling without replacement. Both modes were replayed on the same AnnThyroid and Shuttle splits.</p>
       </div>
     </div>
   </section>
