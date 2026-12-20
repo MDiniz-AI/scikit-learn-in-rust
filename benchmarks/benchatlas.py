@@ -149,11 +149,15 @@ def compare(case, args, rng, frozen=None):
     reference = "sklearn" if "sklearn" in engines else "baseline"
     gap = float(np.max(abs(predictions["rust"] - predictions[reference])))
     margin_gap = {k: float(np.max(abs(v - margins["rust"]))) for k, v in margins.items() if k != "rust"}
-    return dict(**identity, source=case.source, estimator=model, options=options,
-                sklearn_options=sklearn_options,
-                target_shape=config["targets"],
-                margin_gap=margin_gap, naive=case.naive, quality=scores, max_output_gap=gap,
-                ridge_errors=ridge_errors, ridge_reference="sparse" if sparse else None, trials=trials)
+    row = dict(**identity, source=case.source, estimator=model, options=options,
+               sklearn_options=sklearn_options, target_shape=config["targets"],
+               margin_gap=margin_gap, naive=case.naive, quality=scores, max_output_gap=gap,
+               ridge_errors=ridge_errors, ridge_reference="sparse" if sparse else None, trials=trials)
+    # The three-way gap above compares Rust with scikit-learn. An independent
+    # Ridge reference permits changes between Rust builds, so quantify those too.
+    if ridge_errors is not None:
+        row["max_rust_output_gap"] = float(np.max(abs(predictions["rust"] - predictions["baseline"])))
+    return row
 
 
 def main():

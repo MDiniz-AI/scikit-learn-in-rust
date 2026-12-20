@@ -68,6 +68,11 @@ def validate_quality(row, host, key):
                 or errors["rust"] > 1e-8
                 or errors["sklearn"] > (1e-7 if sparse_reference else 1e-8)):
             raise ValueError(f"invalid independent Ridge check for {key}")
+        if "max_rust_output_gap" in row:
+            gap = row["max_rust_output_gap"]
+            bound = errors["baseline"] + errors["rust"]
+            if not (isfinite(gap) and 0 <= gap and (gap <= bound or isclose(gap, bound))):
+                raise ValueError(f"inconsistent Rust prediction gap for {key}")
     elif errors is not None or quality["baseline"] != quality["rust"]:
         raise ValueError(f"different Rust results or unexpected Ridge check for {key}")
 
@@ -268,6 +273,8 @@ def render(host, rows, old, new):
             reference = "sparse" if r.get("ridge_reference") == "sparse" else "augmented"
             notes.append(f"max absolute error vs {reference} solve " +
                          triplet(lambda e: r["ridge_errors"][e], ".3g"))
+            if "max_rust_output_gap" in r:
+                notes.append(f"max absolute old/new prediction difference {r['max_rust_output_gap']:.3g}")
         if "reconstruction_mse" in r["source"]:
             notes.append(f"PCA reconstruction MSE {r['source']['reconstruction_mse']:.6f}")
         if "shared_pca_ms" in r["source"]:
