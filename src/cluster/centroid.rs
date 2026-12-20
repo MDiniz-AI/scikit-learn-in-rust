@@ -644,7 +644,12 @@ impl<'a> Distances<'a> {
 // Prediction needs no per-row distance storage. Keep the inertia overflow
 // check with a bounded number of partial sums merged in input order.
 pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels> {
-    x.validate(|_| true)?;
+    // Every dense distance visits every coordinate. With finite centers, a
+    // NaN or infinity leaves the row's best distance at infinity. Let the
+    // inertia check catch it instead of reading the entire query twice.
+    if !matches!(x, Features::Dense(a) if !a.is_empty() && a.ncols() == centers.ncols()) {
+        x.validate(|_| true)?;
+    }
     let metric = Distances::for_search(x, centers, x.shape().0)?;
     let mut labels = vec![0; x.shape().0];
     let size = 1024.max(labels.len().div_ceil(64));
@@ -662,6 +667,7 @@ pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels
         })
         .collect();
     if !sums.into_iter().sum::<f64>().is_finite() {
+        x.validate(|_| true)?;
         return Err("inertia overflow; rescale X or weights");
     }
     Ok(Labels::from_vec(labels))

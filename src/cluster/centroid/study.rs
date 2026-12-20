@@ -71,6 +71,20 @@ fn dense_assignment_keeps_near_ties_and_the_last_unpadded_center() -> Result<()>
 }
 
 #[test]
+fn nonfinite_queries_and_distance_overflow_remain_distinct() {
+    for (p, k) in [(1, 2), (3, 4), (15, 3), (257, 10)] {
+        let centers = Matrix::zeros((k, p));
+        let mut x = Matrix::zeros((1025, p));
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            x[[1024, p - 1]] = bad;
+            let err = nearest_labels((&x).into(), &centers).unwrap_err();
+            assert!(err.contains(if bad.is_finite() { "overflow" } else { "NaN" }));
+        }
+        assert!(nearest_labels((&Matrix::zeros((0, p))).into(), &centers).is_err());
+    }
+}
+
+#[test]
 fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> {
     for p in [32, 784] {
         for k in 7..=10 {
