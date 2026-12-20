@@ -38,7 +38,8 @@ def test_only_complete_tie_groups_contribute_to_precision_and_roc_area():
     assert -np.diff(recall) @ precision[:-1] == rust.average_precision_score(y, scores, sample_weight=w)
     fpr, tpr, thresholds = rust.roc_curve(y, scores, sample_weight=w, drop_intermediate=False)
     np.testing.assert_array_equal(thresholds, [np.inf, .8, .4, .3])
-    assert np.trapezoid(tpr, fpr) == pytest.approx(rust.roc_auc_score(y, scores, sample_weight=w))
+    area = np.diff(fpr) @ (tpr[1:] + tpr[:-1]) / 2
+    assert area == pytest.approx(rust.roc_auc_score(y, scores, sample_weight=w))
 
 
 def test_one_vs_rest_and_wide_integer_cutoffs_do_not_merge_neighbors():
@@ -47,6 +48,8 @@ def test_one_vs_rest_and_wide_integer_cutoffs_do_not_merge_neighbors():
     scores = np.array([high, high - 1, 4, 4], dtype=np.uint64)
     tn, fp, fn, tp, cuts = rust.confusion_matrix_at_thresholds(y, scores, pos_label=high)
     np.testing.assert_array_equal(cuts, scores[:3], strict=True)
+    thresholds = rust.precision_recall_curve(y, scores, pos_label=high)[2]
+    np.testing.assert_array_equal(thresholds, cuts[::-1], strict=True)
     for i, threshold in enumerate(cuts):
         selected = scores >= threshold
         truth = y == high
