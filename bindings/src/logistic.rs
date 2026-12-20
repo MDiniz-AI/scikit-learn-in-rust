@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, folds::Cv, invalid, state};
+use super::{Classes, X, Y, features::Input, folds::Cv, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray5};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
@@ -40,7 +40,7 @@ impl Logit {
     }
 
     #[new]
-    #[pyo3(signature = (x, y, settings, weights, l1_ratio=0.))]
+    #[pyo3(signature = (x, y, settings, weights, l1_ratio=0., start=None))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -48,6 +48,7 @@ impl Logit {
         settings: (f64, bool, usize, f64, bool),
         weights: Option<Y<'_>>,
         l1_ratio: f64,
+        start: Option<(X<'_>, Y<'_>)>,
     ) -> PyResult<Self> {
         let (alpha, fit_intercept, max_iter, tol, balanced) = settings;
         let cfg = LogisticRegression {
@@ -59,9 +60,13 @@ impl Logit {
         };
         let y = y.as_array().to_owned();
         let weights = weights.map(|v| v.as_array().to_owned());
-        py.detach(|| cfg.fit_elastic(x.view(), &y, weights.as_ref(), l1_ratio))
-            .map(Self)
-            .map_err(invalid)
+        let start = start.map(|(w, b)| (w.as_array().to_owned(), b.as_array().to_owned()));
+        py.detach(|| {
+            let init = start.as_ref().map(|(w, b)| (w, b));
+            cfg.fit_from(x.view(), &y, weights.as_ref(), l1_ratio, init)
+        })
+        .map(Self)
+        .map_err(invalid)
     }
     #[staticmethod]
     fn grid(count: usize) -> Vec<f64> {

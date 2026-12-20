@@ -485,15 +485,16 @@ def test_logistic_reload_before_and_after_elastic_net(restore):
     labels = Y > 0.
     original = rust.LogisticRegression().fit(X, labels)
     # Simulate the prior wrapper around the same native model format.
-    del original.l1_ratio, original.solver, original.solver_
+    del original.l1_ratio, original.solver, original.solver_, original.warm_start
     loaded = restore(original)
     assert loaded.get_params() == rust.LogisticRegression().get_params()
     assert loaded.solver_ == "lbfgs"
     assert_array_equal(loaded.predict_proba(QUERY), original.predict_proba(QUERY))
-    loaded.set_params(l1_ratio=.5).fit(X, labels)
+    loaded.set_params(l1_ratio=.5, warm_start=True).fit(X, labels)
     mixed = restore(loaded)
     assert mixed.solver_ == "owl-qn" and mixed.l1_ratio == .5
     assert_array_equal(mixed.decision_function(QUERY), loaded.decision_function(QUERY))
+    assert mixed.warm_start and mixed.fit(X, labels).n_iter_[0] == 0
 
 
 def test_grid_with_frozen_preprocessing_keeps_the_trained_winner(restore):

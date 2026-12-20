@@ -120,7 +120,11 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   need one margin; multiclass decisions need one per class.
   Python `LogisticRegression` pickles from before `l1_ratio` reload with
   `l1_ratio=0` and `solver="auto"`; previously fitted models report
-  `solver_="lbfgs"`.
+  `solver_="lbfgs"`. Pickles without a `warm_start` setting default to
+  `False`. With `warm_start=True`, a refit reads the public coefficient
+  rows and the enabled intercept. It can finish in zero steps if the
+  initial gradient already meets `tol`. It rechecks the data and penalty
+  even in that case. [Try a refit after reload](../tests/test_fitted_state.py).
 - Python [LinearSVR](svm.md#can-a-zero-weight-row-overflow) and
   [LinearSVC](svm.md#which-class-wins-a-tie) save the fitted coefficients,
   intercepts and stopping diagnostics. The classifier also keeps the class
