@@ -462,7 +462,6 @@ fn train(
     let mut importance = Vector::zeros(x.ncols());
     let mut stopped_early = false;
     for iter in 0..cfg.max_iter {
-        let first = trees.len();
         for j in 0..init.len() {
             if j > 0 {
                 let col = grad.later.column(j - 1);
@@ -470,7 +469,20 @@ fn train(
                     grad.current[i] = weighted_logit(col[i], weight(weights, i));
                 }
             }
-            let tree = tree::grow(&bins, &rows, &grad.current, cfg, &mut features)?;
+            // Every class derivative was frozen before this stage. Training
+            // rows can take their step as their leaves become final.
+            let mut column = scores.column_mut(j);
+            let tree = tree::grow(
+                &bins,
+                &rows,
+                &grad.current,
+                cfg,
+                &mut features,
+                column.view_mut(),
+            )?;
+            for &i in &held {
+                column[i] += tree.leaf(x.row(i)).1;
+            }
             for node in tree.nodes() {
                 if let HistNode::Split { feature, gain, .. } = node {
                     importance[*feature] += *gain;
@@ -478,7 +490,6 @@ fn train(
             }
             trees.push(tree);
         }
-        update(x, &mut scores, &trees[first..]);
         train_loss.push(y.evaluate(&rows, weights, &scores, &mut grad)?);
         if let Some(loss) = &mut validation_loss {
             loss.push(y.evaluate(&held, weights, &scores, &mut grad)?);
