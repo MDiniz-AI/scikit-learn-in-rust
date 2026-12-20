@@ -323,6 +323,71 @@ fn zero_mass_binary_prior_is_clipped_and_holdout_needs_two_contributing_sets() -
 }
 
 #[test]
+fn indicator_blocks_keep_light_children_zero_mass_rows_and_first_ties() -> Result<()> {
+    // The final two rows meet the count limit, but only one has curvature.
+    // Subtracting the larger child's curvature from the parent loses it.
+    for n in [255, 256, 513] {
+        for width in 4..=7 {
+            let x = Matrix::from_shape_fn((n, width), |(i, j)| {
+                if j == 3 || j == width - 1 {
+                    f64::from(i >= n - 2)
+                } else {
+                    f64::from(i % (j + 2) == 0)
+                }
+            });
+            let mut y = Vector::zeros(n);
+            y[n - 1] = 9.;
+            let mut w = Vector::from_elem(n, 1e18);
+            w[n - 2] = 0.;
+            w[n - 1] = 1.;
+            let fit = regressor()
+                .with_min_samples_leaf(2)
+                .with_max_leaf_nodes(Some(2))
+                .fit_with_sample_weight(&x, &y, &w)?;
+            assert!(matches!(
+                fit.trees()[0].nodes(),
+                [
+                    HistNode::Split {
+                        feature: 3,
+                        missing_left: true,
+                        ..
+                    },
+                    HistNode::Leaf { .. },
+                    HistNode::Leaf { count: 2, .. }
+                ]
+            ));
+            close(fit.predict(&x)?[n - 2], 9.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_two_bin_column_with_missing_values_needs_a_separate_count() -> Result<()> {
+    for width in 1..=7 {
+        let x = Matrix::from_shape_fn((300, width), |(i, j)| {
+            if j == width - 1 && i >= 297 {
+                f64::NAN
+            } else {
+                (i % 2) as f64
+            }
+        });
+        let y = Vector::from_shape_fn(300, |i| if i >= 297 { 10. } else { 0. });
+        let fit = regressor()
+            .with_min_samples_leaf(3)
+            .with_max_leaf_nodes(Some(2))
+            .fit(&x, &y)?;
+        assert!(matches!(
+            fit.trees()[0].nodes()[0],
+            HistNode::Split { feature, threshold, missing_left: false, .. }
+                if feature == width - 1 && threshold == f64::INFINITY
+        ));
+        close(fit.predict(&x)?[299], 10.);
+    }
+    Ok(())
+}
+
+#[test]
 fn blocked_scans_keep_feature_order_and_rare_curvature() -> Result<()> {
     // The best column and its duplicate are in different blocks. The last
     // row has enough curvature for a leaf, but adding it to 1e18 erases it.
