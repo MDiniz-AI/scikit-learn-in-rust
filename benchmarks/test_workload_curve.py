@@ -121,6 +121,33 @@ class WorkloadControls(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "margin comparison"):
                     validate_quality(row, host, row["name"])
 
+    def test_phase_memory_uses_paired_increases_and_does_not_split_streams(self):
+        import csv
+        from io import StringIO
+        from benchatlas_report import ENGINES, load, spreadsheet
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v4/screen.jsonl"
+        _, rows = load([frozen])
+        batch = next(r for r in rows if r["name"] == "santander")
+        stream = next(r for r in rows if r["model"] == "online")
+        trial, = batch["trials"]
+        # Median increase 10, despite the highest peak being 221 and median start 200.
+        batch["trials"] = [
+            {e: dict(trial[e], predict=dict(trial[e]["predict"], baseline_mib=start,
+                                            peak_mib=start + delta, extra_mib=delta)) for e in ENGINES}
+            for start, delta in [(100, 100), (200, 10), (220, 1)]
+        ]
+        out = StringIO()
+        spreadsheet([batch, stream], out, phase_rss=True)
+        data = list(csv.DictReader(out.getvalue().splitlines()))
+        self.assertEqual(data[0]["query_peak_MiB"], "221")
+        self.assertEqual(data[0]["query_extra_MiB"], "10")
+        self.assertEqual(data[-1]["rss_scope"], "shared_replay")
+        self.assertTrue(data[-1]["peak_MiB"])
+        for phase in ("fit", "query"):
+            for measure in ("peak", "start", "extra"):
+                self.assertEqual(data[-1][f"{phase}_{measure}_MiB"], "")
+
     def test_joint_counts_do_not_combine_wins_on_different_cases(self):
         from benchatlas_report import joint_counts
 
