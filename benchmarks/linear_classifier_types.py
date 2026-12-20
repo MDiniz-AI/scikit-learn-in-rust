@@ -61,8 +61,9 @@ def check_classifiers() -> None:
     assert_type(deleted.cv_results_, NDArray[np.float64])
     assert_type(deleted.predict(rows), NDArray[Any])
 
-    logit = Odds().set_params(fit_intercept=False).fit(rows, labels)
+    logit = Odds(l1_ratio=.25, solver="auto").set_params(fit_intercept=False).fit(rows, labels)
     assert_type(logit, Odds)
+    assert_type(logit.solver_, str)
     assert_type(logit.classes_, NDArray[Any])
     assert_type(logit.coef_, NDArray[np.float64])
     assert_type(logit.intercept_, NDArray[np.float64])

@@ -91,7 +91,8 @@ def test_logistic_weighted_binary(balanced, intercept):
     ref = linear_model.LogisticRegression(**params, solver="lbfgs").fit(x, y, sample_weight=w)
     query = rng.normal(size=(40, 8))
     assert model.converged_ and model.gradient_norm_ <= params["tol"]
-    assert clone(model).get_params() == params | {"C": ref.get_params()["C"]}
+    assert clone(model).get_params() == params | {"C": ref.C, "l1_ratio": 0., "solver": "auto"}
+    assert model.solver_ == "lbfgs"
     assert_allclose(model.coef_, ref.coef_, atol=2e-6)
     assert_allclose(model.intercept_, ref.intercept_, atol=2e-6)
     assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
@@ -111,6 +112,71 @@ def test_multinomial_logistic_on_held_out_iris():
     assert_allclose(model.predict_log_proba(test), ref.predict_log_proba(test), atol=2e-5)
     assert model.score(test, truth) == ref.score(test, truth) > 0.9
     np.testing.assert_array_equal(model.predict(test), ref.predict(test))
+
+
+@pytest.mark.parametrize("ratio,intercept", [(.4, True), (1., False)])
+@pytest.mark.parametrize("multiclass", [False, True])
+def test_logistic_sparse_penalties_match_weighted_optimum(ratio, intercept, multiclass):
+    rng = np.random.default_rng(624)
+    x = rng.normal(size=(180, 24))[:, ::2]
+    x[abs(x) < .6] = 0.
+    w = rng.uniform(.3, 2., len(x))
+    y = np.where(x[:, 0] + rng.normal(size=len(x)) > .5, "olive", "blue")
+    if multiclass:
+        y[x[:, 1] < -1.] = "red"
+    query = rng.normal(size=(32, x.shape[1]))
+    opts = dict(alpha=12., l1_ratio=ratio, fit_intercept=intercept, class_weight="balanced",
+                max_iter=500, tol=1e-8)
+    ref = linear_model.LogisticRegression(**opts).fit(x, y, sample_weight=w)
+    for design in (x, sparse.csr_array(x)):
+        model = rust.LogisticRegression(**opts).fit(design, y, sample_weight=w)
+        assert model.converged_ and model.gradient_norm_ <= opts["tol"]
+        assert model.solver_ == "owl-qn"
+        assert 0 < np.count_nonzero(model.coef_) < model.coef_.size
+        np.testing.assert_array_equal(model.classes_, ref.classes_)
+        assert_allclose(model.predict_proba(query), ref.predict_proba(query), atol=2e-5)
+
+        # Check stationarity independently of the reference optimizer. Binary
+        # fits store only the positive-class slope, multinomial fits store all.
+        classes, ids = np.unique(y, return_inverse=True)
+        mass = np.bincount(ids, weights=w)
+        weights = w * w.sum() / (len(classes) * mass[ids])
+        error = model.predict_proba(x) - (y[:, None] == classes)
+        coef = model.coef_
+        residual = weights[:, None] * error[:, -len(coef):]
+        grad = residual.T @ x + opts["alpha"] * (1 - ratio) * coef
+        limit = opts["alpha"] * ratio
+        active = coef != 0
+        nll = -weights @ model.predict_log_proba(x)[np.arange(len(x)), ids]
+        penalty = limit * abs(coef).sum() + .5 * opts["alpha"] * (1 - ratio) * (coef**2).sum()
+        assert_allclose(model.loss_, (nll + penalty) / weights.sum(), rtol=1e-12)
+        assert_allclose(grad[active], -limit * np.sign(coef[active]), atol=3e-6)
+        assert np.all(abs(grad[~active]) <= limit + 3e-6)
+        if intercept:
+            assert_allclose(residual.sum(axis=0), 0., atol=3e-6)
+        else:
+            assert not model.intercept_.any()
+
+
+def test_logistic_solver_selection_and_invalid_refit():
+    x = [[-2.], [-1.], [1.], [2.]]
+    y = [0, 1, 0, 1]
+    model = rust.LogisticRegression(C=.5, l1_ratio=.25).fit(x, y)
+    assert clone(model).get_params() == model.get_params()
+    expected = rust.LogisticRegression(alpha=2., l1_ratio=.25).fit(x, y).predict_proba(x)
+    for ratio, solver in [(-.1, "auto"), (1.1, "auto"), (np.nan, "auto"), (None, "auto"),
+                          (.5, "lbfgs"), (0., "unknown")]:
+        with pytest.raises(ValueError, match="solver|l1_ratio"):
+            model.set_params(l1_ratio=ratio, solver=solver).fit(x, y)
+        np.testing.assert_array_equal(model.predict_proba(x), expected)
+        assert model.solver_ == "owl-qn"
+    model.set_params(C=np.inf, l1_ratio=1., solver="lbfgs").fit(x, y)
+    assert model.solver_ == "lbfgs"
+    unpenalized = rust.LogisticRegression(alpha=0.).fit(x, y)
+    np.testing.assert_array_equal(model.coef_, unpenalized.coef_)
+    with pytest.warns(RuntimeWarning, match="OWL-QN"):
+        model.set_params(C=2., solver="auto", max_iter=1, tol=1e-10).fit(x, y)
+    assert not model.converged_ and model.n_iter_[0] == 1
 
 
 def test_logistic_invalid_refit_and_iteration_limit():

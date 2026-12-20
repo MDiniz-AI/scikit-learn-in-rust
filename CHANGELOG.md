@@ -12,6 +12,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fit Python `LogisticRegression` with `l1_ratio=1` for L1 or a fraction
+  for elastic net. `solver="auto"` uses orthant-wise L-BFGS for a positive
+  L1 penalty and L-BFGS otherwise. [Compare weighted predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_model.py)
+  with scikit-learn, which can use a different solver and iteration count.
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
   replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.

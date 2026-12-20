@@ -40,12 +40,14 @@ impl Logit {
     }
 
     #[new]
+    #[pyo3(signature = (x, y, settings, weights, l1_ratio=0.))]
     fn new(
         py: Python<'_>,
         x: &Input,
         y: Classes<'_>,
         settings: (f64, bool, usize, f64, bool),
         weights: Option<Y<'_>>,
+        l1_ratio: f64,
     ) -> PyResult<Self> {
         let (alpha, fit_intercept, max_iter, tol, balanced) = settings;
         let cfg = LogisticRegression {
@@ -57,12 +59,9 @@ impl Logit {
         };
         let y = y.as_array().to_owned();
         let weights = weights.map(|v| v.as_array().to_owned());
-        py.detach(|| match weights {
-            Some(ref w) => cfg.fit_with_sample_weight(x.view(), &y, w),
-            None => cfg.fit(x.view(), &y),
-        })
-        .map(Self)
-        .map_err(invalid)
+        py.detach(|| cfg.fit_elastic(x.view(), &y, weights.as_ref(), l1_ratio))
+            .map(Self)
+            .map_err(invalid)
     }
     #[staticmethod]
     fn grid(count: usize) -> Vec<f64> {
