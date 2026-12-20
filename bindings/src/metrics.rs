@@ -1,5 +1,5 @@
 use super::{Classes, X, Y, invalid};
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::metrics::native::*;
 
@@ -156,6 +156,33 @@ pub fn probability_score(
     let w = sample_weight.map(|v| v.as_array().to_owned());
     py.detach(|| probability_loss(&y, &p, w.as_ref(), loss))
         .map_err(invalid)
+}
+
+type Counts<'py> = (
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+);
+
+#[pyfunction]
+#[pyo3(signature = (labels, scores, sample_weight=None))]
+pub fn threshold_counts<'py>(
+    py: Python<'py>,
+    labels: Classes<'_>,
+    scores: Y<'_>,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<Counts<'py>> {
+    let labels = labels.as_array().to_owned();
+    let scores = scores.as_array().to_owned();
+    let weights = sample_weight.map(|w| w.as_array().to_owned());
+    let counts = py
+        .detach(|| binary_threshold_counts(&labels, &scores, weights.as_ref()))
+        .map_err(invalid)?;
+    Ok((
+        counts.false_positives.into_pyarray(py),
+        counts.true_positives.into_pyarray(py),
+        counts.thresholds.into_pyarray(py),
+    ))
 }
 
 #[pyfunction]

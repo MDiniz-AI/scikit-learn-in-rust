@@ -26,7 +26,7 @@ pub(super) fn validate(actual: &Labels, scores: &Vector) -> Result<()> {
         return Err("expected binary labels 0 or 1");
     }
     if scores.iter().any(|score| !score.is_finite()) {
-        return Err("average precision requires finite scores");
+        return Err("binary ranking requires finite scores");
     }
 
     Ok(())

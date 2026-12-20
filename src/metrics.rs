@@ -42,7 +42,8 @@ pub mod native {
     };
     pub use super::rolling_error_rank::RollingErrorRank;
     pub use super::weighted_ranking::{
-        average_precision_score_with_sample_weight, roc_auc_score_with_sample_weight,
+        BinaryThresholdCounts, average_precision_score_with_sample_weight, binary_threshold_counts,
+        roc_auc_score_with_sample_weight,
     };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;

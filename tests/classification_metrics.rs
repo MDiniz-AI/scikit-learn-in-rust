@@ -140,6 +140,46 @@ fn auc_matches_all_pairs_including_ties_signed_zeros_and_reversed_rankings() {
 }
 
 #[test]
+fn threshold_counts_match_direct_decisions_including_ties_and_zero_mass() {
+    use native::binary_threshold_counts;
+    let y = array![1, 0, 0, 1, 1, 0, 0];
+    let scores = array![0., 2., -1., 2., 10., -0., -1.];
+    let w = array![2., 1.5, 0., 3., 0., 0.5, 4.];
+    for weights in [None, Some(&w)] {
+        let curve = binary_threshold_counts(&y, &scores, weights).unwrap();
+        let expected = if weights.is_some() {
+            array![2., 0., -1.]
+        } else {
+            array![10., 2., 0., -1.]
+        };
+        assert_eq!(curve.thresholds, expected);
+        for (i, &cut) in expected.iter().enumerate() {
+            let mass = |class| {
+                (0..y.len())
+                    .filter(|&j| y[j] == class && scores[j] >= cut)
+                    .map(|j| weights.map_or(1., |v| v[j]))
+                    .sum::<f64>()
+            };
+            assert_eq!(curve.false_positives[i], mass(0));
+            assert_eq!(curve.true_positives[i], mass(1));
+        }
+    }
+    let only = binary_threshold_counts(&Labels::ones(7), &scores, Some(&w)).unwrap();
+    assert_eq!(only.true_positives, array![4.5, 7., 11.]);
+    assert_eq!(only.false_positives, Vector::zeros(3));
+    for bad in [
+        Vector::zeros(7),
+        Vector::ones(6),
+        Vector::from_elem(7, f64::MAX),
+    ] {
+        assert!(binary_threshold_counts(&y, &scores, Some(&bad)).is_err());
+    }
+    let mut invalid = scores;
+    invalid[4] = f64::NAN;
+    assert!(binary_threshold_counts(&y, &invalid, Some(&w)).is_err());
+}
+
+#[test]
 fn weighted_rankings_match_replication_with_ties_and_ignored_rows() {
     use native::{
         average_precision_score_with_sample_weight as ap, roc_auc_score_with_sample_weight as auc,
