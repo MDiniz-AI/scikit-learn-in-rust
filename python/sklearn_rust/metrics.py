@@ -294,6 +294,32 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
 
+def auc(x, y):
+    """Trapezoidal area through ordered points, with increasing or decreasing x.
+
+    Repeated x coordinates contribute zero width. For average precision use
+    average_precision_score instead: it does not interpolate between cutoffs.
+    """
+    from ._base import _label_array, _real_array
+
+    x, y = _vectors(_vector(_label_array(x)), _vector(_real_array(y)))
+    if x.size < 2:
+        raise ValueError("At least 2 points are needed to compute area under curve")
+    # Subtract wide integers before converting to float. Python integers
+    # also avoid unsigned wrap on descending axes and signed overflow.
+    if x.dtype.kind in "iu" and (x.min() < -(2**53) or x.max() > 2**53):
+        x = x.astype(object)
+    elif x.dtype.kind != "O" or not all(isinstance(v, int) for v in x):
+        x = _real_array(x)
+    widths = np.diff(x)
+    if (widths < 0).any():
+        if (widths > 0).any():
+            raise ValueError("x is neither increasing nor decreasing")
+        widths = -widths
+    half = y * 0.5
+    return float(np.sum(widths.astype(float, copy=False) * (half[:-1] + half[1:])))
+
+
 def _rank_values(raw):
     """Return float64 ranking keys and, for ordinal keys, the original scores."""
     from ._base import _real_array, _wide_id
