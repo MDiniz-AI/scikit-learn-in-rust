@@ -83,13 +83,13 @@ Run `python -m pytest -q tests/test_isolation_forest.py` to reproduce
 the [storage comparison](../tests/test_isolation_forest.py).
 
 Rust's `fit` and `fit_sparse` shuffle rows and features without replacement.
-Python uses `fit_with_replacement` or `fit_sparse_with_replacement`:
-draw exactly `max_samples_` rows with replacement and try up to twice
-the width in feature draws at each split. Both use Rust's `StdRng`.
-Python keeps the original `ferrolearn-tree` 0.5.0 sampling and score
-rounding on finite inputs. Its `max_samples` takes `"auto"` or a positive
-integer, capped at the training size. Unlike Python here, scikit-learn
-defaults to sampling **without** replacement. Equal seeds need not select
+Python uses those paths with `bootstrap=False`. The default `bootstrap=True`
+draws exactly `max_samples_` rows with replacement and tries up to twice the
+width in feature draws at each split. It preserves seeded Python fits and
+is the default for older pickles. Both paths use Rust's `StdRng`.
+Python accepts `"auto"` or a positive integer for `max_samples`, capped at
+the training size with either option. Set `bootstrap=False` to use the same
+row sampling policy as scikit-learn's default. Equal seeds need not select
 the same rows or splits.
 
 CSR lookup uses sorted row indices. The feature draws still include

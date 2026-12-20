@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Set `bootstrap=False` on Python `IsolationForest` to sample without
+  replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
+  keep the existing sampling with replacement.
 - [Explore the BenchAtlas study](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html)
   on 35 datasets. Compare two Rust builds and scikit-learn by score,
   training time, response time and peak worker memory. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff)
