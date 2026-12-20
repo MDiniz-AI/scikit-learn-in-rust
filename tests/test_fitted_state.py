@@ -481,6 +481,21 @@ def test_decision_columns_keep_their_class_order(restore, estimator, cuts):
         assert_array_equal(restored.predict_proba(QUERY), model.predict_proba(QUERY))
 
 
+def test_logistic_reload_before_and_after_elastic_net(restore):
+    labels = Y > 0.
+    original = rust.LogisticRegression().fit(X, labels)
+    # Simulate the prior wrapper around the same native model format.
+    del original.l1_ratio, original.solver, original.solver_
+    loaded = restore(original)
+    assert loaded.get_params() == rust.LogisticRegression().get_params()
+    assert loaded.solver_ == "lbfgs"
+    assert_array_equal(loaded.predict_proba(QUERY), original.predict_proba(QUERY))
+    loaded.set_params(l1_ratio=.5).fit(X, labels)
+    mixed = restore(loaded)
+    assert mixed.solver_ == "owl-qn" and mixed.l1_ratio == .5
+    assert_array_equal(mixed.decision_function(QUERY), loaded.decision_function(QUERY))
+
+
 def test_grid_with_frozen_preprocessing_keeps_the_trained_winner(restore):
     scaler = rust.StandardScaler().fit(X + 1.)
     pipeline = rust.Pipeline([("scale", rust.FrozenEstimator(scaler)), ("line", rust.Ridge())])
