@@ -466,6 +466,8 @@ class IsolationForest(_Estimator):
     ``bootstrap=True`` preserves the historical Rust draws with replacement.
     Choose ``bootstrap=False`` to sample rows without replacement. Stored
     NaNs take a fitted route; unstored entries count as observed zeros.
+    A fractional ``max_samples`` selects ``int(max_samples * n_samples)``
+    rows per tree and must select at least one row.
     """
     _estimator_type = "outlier_detector"
     _allow_nan = True
@@ -489,9 +491,14 @@ class IsolationForest(_Estimator):
         if not isinstance(self.bootstrap, (bool, np.bool_)):
             raise ValueError("bootstrap must be a boolean")
         x = self._input(X)
-        ms = None if self.max_samples == "auto" else min(
-            _integer(self.max_samples, "max_samples", 1), x.shape[0]
-        )
+        if isinstance(self.max_samples, float):
+            if not 0 < self.max_samples <= 1:
+                raise ValueError("Fractional max_samples must be in (0, 1]")
+            ms = _integer(int(self.max_samples * x.shape[0]), "max_samples", 1)
+        elif self.max_samples == "auto":
+            ms = None
+        else:
+            ms = min(_integer(self.max_samples, "max_samples", 1), x.shape[0])
         cont = None if self.contamination == "auto" else float(self.contamination)
         model = _native.Isolation(
             x, _integer(self.n_estimators, "n_estimators", 1), ms, cont,

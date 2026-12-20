@@ -66,6 +66,22 @@ def test_full_sample_size_with_and_without_replacement(restore):
                       .fit(x).score_samples(x)) == 0. for seed in range(12))
 
 
+@pytest.mark.parametrize("bootstrap", [False, True])
+@pytest.mark.parametrize("fraction", [np.float64(.25), .7, 1.])
+def test_fractional_samples_use_the_reference_count_and_preserve_seeded_rows(bootstrap, fraction):
+    x = np.arange(69.).reshape(23, 3)
+    options = dict(bootstrap=bootstrap, random_state=11, n_estimators=7)
+    count = Reference(max_samples=fraction, **options).fit(x).max_samples_
+    model = IsolationForest(max_samples=fraction, **options).fit(x)
+    assert model.max_samples_ == count
+    integer = clone(model).set_params(max_samples=count).fit(x)
+    assert_array_equal(model.score_samples(x), integer.score_samples(x))
+    for bad in (0., .01, 1.1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="max_samples"):
+            model.set_params(max_samples=bad).fit(x)
+    assert_array_equal(model.score_samples(x), integer.score_samples(x))
+
+
 def test_bootstrap_default_when_loading_a_model_without_the_parameter():
     x = [[np.nan], [0.], [0.], [0.]]
     model = IsolationForest(n_estimators=1, random_state=0).fit(x)
