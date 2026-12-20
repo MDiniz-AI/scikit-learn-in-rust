@@ -18,7 +18,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Explore the BenchAtlas study](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html)
   on 36 datasets. Compare two Rust builds and scikit-learn by score,
   training time, response time and peak worker memory. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2)
-  or [try the hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md).
+  or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
+  and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
   models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
   to see why precomputed predictions can differ from scikit-learn.

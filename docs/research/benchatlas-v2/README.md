@@ -82,8 +82,10 @@ After this screen, [large CSR inputs](../csr-input-buffers.md) used
 less peak memory on Rossmann and IMDb, and [macOS RidgeClassifier](../dense-ridge-response.md)
 returned the same labels faster on Fashion-MNIST and Arxiv. A separate
 [Bike Sharing experiment](../bike-calendar.md) tested calendar features
-chosen on earlier training windows. The screen above keeps the original
-inputs, models and measurements.
+chosen on earlier training windows. On [California Housing](../housing-neighborhood.md),
+a smaller forest with neighborhood prices learned outside each training
+fold reduced RMSE from $56,490 to $45,224. The screen above keeps the
+original inputs, models and measurements.
 
 - [Dense multiclass logistic regression](../dense-logistic-batches.md)
   landed in [#606](https://github.com/dmoliveira/scikit-learn-in-rust/pull/606).
