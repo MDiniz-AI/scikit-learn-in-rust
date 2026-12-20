@@ -9,7 +9,7 @@ use nalgebra::DMatrix;
 use ndarray::{Array3, Zip, linalg::general_mat_mul, s};
 
 #[cfg(target_os = "macos")]
-mod accelerate;
+use super::accelerate;
 
 fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
     Matrix::from_shape_fn(data.y.dim(), |(i, t)| {
