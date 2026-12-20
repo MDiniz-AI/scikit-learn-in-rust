@@ -114,6 +114,49 @@ pub(super) struct Bins {
     pub has_missing: Vec<bool>,
 }
 
+fn assign(cuts: &[f64], rows: &[usize], column: &[f64], bins: &mut [u8]) -> bool {
+    let mut missing = false;
+    let mut filled = 0;
+    if cuts.len() >= 16 {
+        // Search eight rows together to overlap independent cut lookups.
+        // Each lane starts with cuts.len() + 1 possible insertion points.
+        for (ids, values) in rows
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(column.as_chunks::<8>().0)
+        {
+            let mut lo = [0; 8];
+            let mut len = cuts.len() + 1;
+            while len > 1 {
+                let step = len / 2;
+                len -= step;
+                for k in 0..8 {
+                    if cuts[lo[k] + step - 1] < values[k] {
+                        lo[k] += step;
+                    }
+                }
+            }
+            for k in 0..8 {
+                if values[k].is_nan() {
+                    missing = true;
+                } else {
+                    bins[ids[k]] = lo[k] as u8;
+                }
+            }
+            filled += 8;
+        }
+    }
+    for (&i, &v) in rows[filled..].iter().zip(&column[filled..]) {
+        if v.is_nan() {
+            missing = true;
+        } else {
+            bins[i] = cuts.partition_point(|&c| c < v) as u8;
+        }
+    }
+    missing
+}
+
 impl Bins {
     pub fn fit(
         x: &Matrix,
@@ -175,13 +218,7 @@ impl Bins {
                     column.clear();
                     column.extend(ids.iter().map(|&i| col[i]));
                 }
-                for (&i, &v) in ids.iter().zip(&column) {
-                    if v.is_nan() {
-                        missing = true;
-                    } else {
-                        bins[i] = cuts.partition_point(|&c| c < v) as u8;
-                    }
-                }
+                missing |= assign(&cuts, ids, &column, &mut bins);
             }
             edges.push(cuts);
             columns.push(bins);
@@ -198,6 +235,29 @@ impl Bins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assignment_preserves_equality_missing_and_remainder_rows_for_every_cut_count() {
+        for n in 1..=254 {
+            let cuts: Vec<_> = (0..n).map(|i| i as f64).collect();
+            let mut values = vec![f64::NEG_INFINITY, f64::NAN, f64::INFINITY];
+            for &cut in &cuts {
+                values.extend([cut, cut.next_up()]);
+            }
+            let rows: Vec<_> = (1..=values.len()).rev().collect();
+            let mut bins = vec![MISSING; values.len() + 1];
+            assert!(assign(&cuts, &rows, &values, &mut bins));
+            assert_eq!(bins[0], MISSING);
+            for (&i, &v) in rows.iter().zip(&values) {
+                let expected = if v.is_nan() {
+                    MISSING
+                } else {
+                    cuts.partition_point(|&cut| cut < v) as u8
+                };
+                assert_eq!(bins[i], expected, "{n} cuts, value {v}");
+            }
+        }
+    }
 
     #[test]
     fn cuts_follow_exact_ranks_and_keep_late_values_outside_the_prefix() {
