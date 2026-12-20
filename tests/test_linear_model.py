@@ -91,7 +91,8 @@ def test_logistic_weighted_binary(balanced, intercept):
     ref = linear_model.LogisticRegression(**params, solver="lbfgs").fit(x, y, sample_weight=w)
     query = rng.normal(size=(40, 8))
     assert model.converged_ and model.gradient_norm_ <= params["tol"]
-    assert clone(model).get_params() == params | {"C": ref.C, "l1_ratio": 0., "solver": "auto"}
+    assert clone(model).get_params() == params | {
+        "C": ref.C, "l1_ratio": 0., "solver": "auto", "warm_start": False}
     assert model.solver_ == "lbfgs"
     assert_allclose(model.coef_, ref.coef_, atol=2e-6)
     assert_allclose(model.intercept_, ref.intercept_, atol=2e-6)
@@ -156,6 +157,69 @@ def test_logistic_sparse_penalties_match_weighted_optimum(ratio, intercept, mult
             assert_allclose(residual.sum(axis=0), 0., atol=3e-6)
         else:
             assert not model.intercept_.any()
+
+
+@pytest.mark.parametrize("classes", [2, 4])
+def test_logistic_warm_start_reuses_rows_but_recomputes_the_problem(classes):
+    rng = np.random.default_rng(638)
+    x = rng.normal(size=(211, 15))[:, ::2]
+    x[abs(x) < .5] = 0.
+    y = rng.integers(classes, size=len(x)) * 11 - 3
+    w = rng.uniform(.25, 2., len(x))
+    w[::11] = 0.
+    csr = sparse.csr_array(x)
+    model = rust.LogisticRegression(warm_start=np.bool_(True), max_iter=500, tol=1e-8,
+                                    class_weight="balanced", alpha=4.).fit(x, y, sample_weight=w)
+    assert model.n_iter_[0] > 0
+    original = model.predict_proba(x)
+    initial = model.loss_, model.gradient_norm_
+    # The sorted label names may change; each coefficient row keeps its position.
+    model.fit(csr, y + 100, sample_weight=w)
+    assert model.converged_ and model.n_iter_[0] == 0
+    assert initial == (model.loss_, model.gradient_norm_)
+    np.testing.assert_array_equal(model.classes_, np.unique(y) + 100)
+    np.testing.assert_array_equal(model.predict_proba(x), original)
+    cold = clone(model)
+    assert cold.warm_start and not hasattr(cold, "coef_")
+    assert cold.fit(x, y, sample_weight=w).n_iter_[0] > 0
+
+    # Recompute class masses, the penalty and convergence after dropping the bias.
+    model.set_params(fit_intercept=False, l1_ratio=.35, alpha=6.).fit(csr, y, sample_weight=w[::-1])
+    assert model.solver_ == "owl-qn" and model.converged_ and model.n_iter_[0] > 0
+    assert not model.intercept_.any()
+    reference = linear_model.LogisticRegression(**model.get_params()).fit(x, y, sample_weight=w[::-1])
+    assert_allclose(model.predict_proba(x), reference.predict_proba(x), atol=2e-5)
+    model.set_params(fit_intercept=True, l1_ratio=0.).fit(x, y)
+    assert model.solver_ == "lbfgs" and model.n_iter_[0] > 0
+    assert_allclose(model.predict_proba(csr), clone(model).fit(x, y).predict_proba(x), atol=2e-6)
+
+
+def test_logistic_warm_start_checks_public_parameters_and_preserves_last_fit():
+    x = np.arange(36.).reshape(12, 3) / 13
+    y = np.arange(len(x)) % 2
+    model = rust.LogisticRegression(warm_start=True, tol=1e-8).fit(x, y)
+    expected = model.predict_proba(x)
+    steps = model.n_iter_[0]
+    for design, labels in [(x[:, :-1], y), (x, np.arange(len(x)) % 3)]:
+        with pytest.raises(ValueError, match="coefficient shape"):
+            model.fit(design, labels)
+        np.testing.assert_array_equal(model.predict_proba(x), expected)
+    coef, bias = model.coef_, model.intercept_
+    for bad, offset in [(coef.ravel(), bias), (coef, bias[:0]), (coef, [np.inf]), (coef * np.nan, bias)]:
+        model.coef_, model.intercept_ = bad, offset
+        with pytest.raises(ValueError, match="coefficient|intercept"):
+            model.fit(x, y)
+        np.testing.assert_array_equal(model.predict_proba(x), expected)
+    # An explicit zero initialization must repeat the cold trajectory.
+    model.coef_, model.intercept_ = np.zeros_like(coef), np.zeros_like(bias)
+    model.fit(x, y)
+    assert model.n_iter_[0] == steps > 0
+    np.testing.assert_array_equal(model.predict_proba(x), expected)
+    with pytest.raises(ValueError, match="warm_start"):
+        model.set_params(warm_start=1).fit(x, y)
+    model.set_params(warm_start=False).fit(x, y)
+    assert model.n_iter_[0] == steps
+    np.testing.assert_array_equal(model.predict_proba(x), expected)
 
 
 def test_logistic_solver_selection_and_invalid_refit():
