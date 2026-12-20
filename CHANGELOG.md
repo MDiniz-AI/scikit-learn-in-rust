@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Compare weighted binary and multiclass probabilities with log loss or
+  Brier loss. Select classifiers with `neg_log_loss` or `neg_brier_score`
+  in either Python search. [Try two models with the same ranking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-much-should-you-trust-a-probability).
 - Score single-label predictions with weighted precision, recall, F-beta
   and adjusted balanced accuracy. Both Python searches accept `f1_macro`
   and related scores. [See how missing a class affects each score](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost).
