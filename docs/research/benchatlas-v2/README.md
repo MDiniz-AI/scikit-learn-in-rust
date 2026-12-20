@@ -71,6 +71,13 @@ Different libraries still draw different trees.
 
 ## Paired implementation checks
 
+[Multi-output Ridge](../ridge-products.md) trained 3.65× faster and
+returned 853,720 M5 forecasts 2.63× faster than the previous wheel on
+macOS. Peak worker RSS fell from 120.4 to 113.5 MiB. Scikit-learn
+trained slower but still returned forecasts faster. All five Energy
+folds reproduced the previous Rust predictions.
+[Compare M5 and Energy](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=ridge#results).
+
 [Binary logistic regression](../binary-logistic.md) returned identical
 probabilities across 232,400 queries. Santander fit improved 2.39× and
 response 1.63×; Adult improved 2.03× and 1.76×. Both phases improved in

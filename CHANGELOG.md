@@ -62,6 +62,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
   responses were about 1.9× faster in an eight-round repeat with the same
   labels. Rounding can affect nearly tied scores.
+- Tall dense `Ridge` fits center multiple targets in blocks. On macOS,
+  large multi-output linear predictions also use Accelerate. In the
+  [M5 forecast](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md),
+  fit fell from 9.45 to 2.59 ms and peak worker RSS from 120.4 to
+  113.5 MiB. Each forecast agreed with an independent solve within 10⁻⁸.
 - Tall, unweighted sparse `Ridge` fits with indicator columns can count
   column co-occurrences once instead of revisiting the training rows
   at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)
