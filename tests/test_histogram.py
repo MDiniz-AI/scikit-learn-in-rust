@@ -333,6 +333,31 @@ def test_invalid_histogram_quantile_preserves_reference_draw_order(q):
     assert next_draw(rust) == next_draw(ensemble)
 
 
+@pytest.mark.parametrize("loss, q", [("absolute_error", None), ("quantile", .5)])
+def test_histogram_equal_gain_prefers_missing_right_before_a_smaller_cut(loss, q):
+    # Either 0 + NaNs or 0 + 1 gives a three-row left child with two
+    # overpredictions. Only the latter sends missing values to the right.
+    x = np.array([0., 1., 1., 2., np.nan, np.nan])[:, None]
+    y = np.array([0., 1., 4., 5., 2., 3.])
+    for module in (ensemble, rust):
+        fit = module.HistGradientBoostingRegressor(
+            loss=loss, quantile=q, learning_rate=1., min_samples_leaf=3, max_iter=1, random_state=42,
+        ).fit(x, y)
+        assert_array_equal(fit.predict(x), [1., 1., 1., 3., 3., 3.])
+
+
+def test_histogram_median_missing_fallback_uses_all_training_rows():
+    x = np.column_stack((np.repeat([0., 1.], 5), [0., 0., 0., 0., 1., 0., 0., 0., 1., np.nan]))
+    y = np.array([0., 1., 2., 3., 9., 5., 6., 7., 4., 8.])
+    for seen, expected in [(np.nan, 9.), (0., 1.5)]:
+        x[-1, 1] = seen
+        for module in (ensemble, rust):
+            fit = module.HistGradientBoostingRegressor(
+                loss="absolute_error", min_samples_leaf=1, learning_rate=1., max_iter=1, random_state=42,
+            ).fit(x, y)
+            assert fit.predict([[0., np.nan]])[0] == expected
+
+
 def test_histogram_quantile_refit_and_loss_monitoring_without_splits():
     x = np.zeros((10, 2))
     y = np.arange(10.)

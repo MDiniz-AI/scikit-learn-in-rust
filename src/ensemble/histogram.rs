@@ -1,7 +1,8 @@
 //! Best-first histogram boosting on numeric columns. Only training rows
 //! determine the cuts, initial prediction and leaf steps. NaNs occupy a
-//! dedicated bin; when none reached a split, new NaNs follow the larger
-//! child (right on a tie). Infinite features are ordered observations.
+//! dedicated bin. Unseen NaNs follow the larger child (right on a tie);
+//! median and quantile trees check for prior NaNs across the training
+//! column, other trees at that node. Infinite features are ordered observations.
 mod batch;
 mod bins;
 mod features;
@@ -472,6 +473,7 @@ fn train(
     let mut features = features::Features::new(x.ncols(), cfg.max_features, seeds.features);
     let mut importance = Vector::zeros(x.ncols());
     let mut stopped_early = false;
+    let residual_leaves = residuals.is_some();
     for iter in 0..cfg.max_iter {
         for j in 0..init.len() {
             if j > 0 {
@@ -495,7 +497,15 @@ fn train(
                 }
                 Ok(())
             };
-            let tree = tree::grow(&bins, &rows, &grad.current, cfg, &mut features, apply)?;
+            let tree = tree::grow(
+                &bins,
+                &rows,
+                &grad.current,
+                cfg,
+                &mut features,
+                residual_leaves,
+                apply,
+            )?;
             for &i in &held {
                 column[i] += tree.leaf(x.row(i)).1;
             }

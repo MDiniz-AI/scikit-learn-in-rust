@@ -129,6 +129,7 @@ struct Search<'a> {
     bins: &'a Bins,
     derivatives: &'a [(f64, f64)],
     options: HistBoostingOptions,
+    residual_leaves: bool,
 }
 
 impl Search<'_> {
@@ -214,6 +215,11 @@ impl Search<'_> {
             suffix[j] = hist[j].add(suffix[j + 1]);
         }
         let missing = hist[MISSING as usize];
+        // Discrete gradients tie often. For median and quantile trees,
+        // match the reference's pass over all missing-right cuts first.
+        // Its fallback uses the training column, not just this node.
+        // Keep the established node-local routing of the smooth losses.
+        let right_first = self.residual_leaves && self.bins.has_missing[feature];
         let mut prefix = Stats::default();
         for j in 0..n {
             prefix = prefix.add(hist[j]);
@@ -237,13 +243,19 @@ impl Search<'_> {
                 if !gain.is_finite() {
                     return Err("histogram split gain overflow");
                 }
-                if gain > best.as_ref().map_or(0., |s| s.gain) {
+                if gain > best.as_ref().map_or(0., |s| s.gain)
+                    || (right_first
+                        && !move_missing
+                        && best.as_ref().is_some_and(|s| {
+                            s.feature == feature && s.missing_left && s.gain == gain
+                        }))
+                {
                     *best = Some(Split {
                         feature,
                         // If no larger observed bin exists, this is
                         // a pure missingness test, even on new values.
                         bin: if right.count == 0 { n - 1 } else { j },
-                        missing_left: if missing.count == 0 {
+                        missing_left: if missing.count == 0 && !right_first {
                             a.count > b.count
                         } else {
                             move_missing
@@ -264,12 +276,14 @@ pub(super) fn grow(
     derivatives: &[(f64, f64)],
     options: HistBoostingOptions,
     features: &mut Features,
+    residual_leaves: bool,
     mut apply: impl FnMut(&[usize], &mut f64) -> Result<()>,
 ) -> Result<HistTree> {
     let search = Search {
         bins,
         derivatives,
         options,
+        residual_leaves,
     };
     let mut root = Stats::default();
     for &i in train {
