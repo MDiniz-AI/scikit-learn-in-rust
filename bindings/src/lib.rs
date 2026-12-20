@@ -480,6 +480,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<features::MissingInput>()?;
     m.add_class::<features::Vocabulary>()?;
     m.add_class::<features::Tfidf>()?;
+    m.add_class::<features::TfidfPostings>()?;
     m.add_class::<features::DictVec>()?;
     m.add_function(wrap_pyfunction!(features::hash_features, m)?)?;
     m.add_class::<features::TextWindows>()?;

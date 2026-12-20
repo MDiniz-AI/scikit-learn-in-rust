@@ -337,6 +337,27 @@ normalization. The fitted IDF stays the same. In Rust, call
 For the scikit-learn comparison, use its `CountVectorizer()` without
 `sparse_output`: it already returns sparse counts.
 
+### Can I search a saved corpus?
+
+`TfidfTransformer.fit_index(counts)` fits the weights and returns a
+separate search index. To search another collection with those same
+weights, use `transformer.index(other_counts)`. Both accept raw counts
+in the original column order. Refitting the transformer or editing the
+source counts later does not change either index.
+
+Keep the fitted count vectorizer and index together when saving text
+search state. The index stores the term weights and postings, not the
+words or document labels. Save the labels in corpus order if you need
+them. `index.top_k(query_counts, k)` returns two arrays of shape
+`(n_queries, k)`: dot products and zero-based document indices. With
+L2 normalization, nonempty rows use cosine similarity. Empty rows score
+zero. Choose `1 <= k <= index.n_documents`.
+
+The [Rust equivalent](../src/feature_extraction/retrieval.rs) is
+`TfidfTransformer::fit(&docs)?.index(&docs)?`. Dense or CSR inputs
+work independently of how the counts were fitted. [Restart checks](../tests/text_state.rs)
+include a 100-million-column hashed vocabulary with IDF disabled.
+
 ### What crosses the process boundary?
 
 The [worker tests](../tests/test_text_restart.py) save a text projection

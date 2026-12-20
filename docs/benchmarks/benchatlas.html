@@ -264,6 +264,27 @@
         <p class="key"><a href="../research/ridge-products.jsonl" download>Eight rounds ↓</a> · <a href="../research/ridge-products-classifiers.jsonl" download>Classifier checks ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md#a-second-change-we-dropped">Why we dropped a second change</a></p>
       </div>
     </div>
+    <div class="two" id="scifact">
+      <div>
+        <h3>SciFact · ten results per query</h3>
+        <p>All four methods returned the same <b>3,000 document IDs in order</b>. The Rust index searches lists of documents for each term and keeps one score buffer. The full sorts materialize 1,554,900 scores.</p>
+        <p>Against Python’s faster partial selection, Rust saved 86.2% of response time at the median of six pairs. Indexing cost more than the full-sort setup. TF-IDF still scored below BM25 on NDCG@10 (0.629 vs 0.660).</p>
+        <p class="key"><a href="?run=v3&amp;case=beir-retrieve#results">Original full sort</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/scifact-postings.md">Study and replay</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-i-search-a-saved-corpus">Use the index</a></p>
+      </div>
+      <div>
+        <table class="paired" id="scifact-measures">
+          <caption>5,183 documents · response for all 300 queries · six rounds</caption>
+          <thead><tr><th scope="col">Pipeline</th><th scope="col">Index ms</th><th scope="col">Query ms</th><th scope="col">Peak MiB</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Rust full sort</th><td>6.70</td><td>82.79</td><td>145.9</td></tr>
+            <tr><th scope="row">Python full sort</th><td>6.26</td><td>95.11</td><td>182.5</td></tr>
+            <tr><th scope="row">Python partial</th><td>8.02</td><td>29.60</td><td>158.9</td></tr>
+            <tr><th scope="row">Rust index</th><td>7.72</td><td>3.87</td><td>99.5</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/scifact-postings.jsonl" download>All four methods ↓</a> · <a href="../research/scifact-postings-first.jsonl" download>First index ↓</a></p>
+      </div>
+    </div>
     <div class="two" id="histogram">
       <div>
         <h3>Histogram boosting · reuse the rows in each leaf</h3>

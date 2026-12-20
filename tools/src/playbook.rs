@@ -3867,6 +3867,8 @@ pub fn live() -> Result<()> {
         "research/bike-losses.jsonl",
         "research/bike-losses-initial.jsonl",
         "research/bike-losses-slopes.jsonl",
+        "research/scifact-postings.jsonl",
+        "research/scifact-postings-first.jsonl",
         "research/csr-input-buffers.jsonl",
         "research/dense-ridge-response-paired.jsonl",
         "research/dense-ridge-response-confirm.jsonl",
