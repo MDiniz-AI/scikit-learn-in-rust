@@ -66,13 +66,70 @@ def test_full_sample_size_with_and_without_replacement(restore):
                       .fit(x).score_samples(x)) == 0. for seed in range(12))
 
 
+@pytest.mark.parametrize("bootstrap", [False, True])
+@pytest.mark.parametrize("fraction", [np.float64(.25), .7, 1.])
+def test_fractional_samples_use_the_reference_count_and_preserve_seeded_rows(bootstrap, fraction):
+    x = np.arange(69.).reshape(23, 3)
+    options = dict(bootstrap=bootstrap, random_state=11, n_estimators=7)
+    count = Reference(max_samples=fraction, **options).fit(x).max_samples_
+    model = IsolationForest(max_samples=fraction, **options).fit(x)
+    assert model.max_samples_ == count
+    integer = clone(model).set_params(max_samples=count).fit(x)
+    assert_array_equal(model.score_samples(x), integer.score_samples(x))
+    for bad in (0., .01, 1.1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="max_samples"):
+            model.set_params(max_samples=bad).fit(x)
+    assert_array_equal(model.score_samples(x), integer.score_samples(x))
+
+
+@pytest.mark.parametrize("bootstrap", [True, False])
+@pytest.mark.parametrize("columns", [1, 3, .4, 1e-5, .99, 1., 100])
+def test_feature_draws_match_reference_and_survive_reload(bootstrap, columns):
+    x = np.random.default_rng(644).normal(size=(127, 100))
+    options = dict(max_features=columns, bootstrap=bootstrap, max_samples=.8,
+                   n_estimators=9, random_state=42)
+    ref = Reference(**options).fit(x)
+    model = IsolationForest(**options).fit(x)
+    assert_array_equal(model.estimators_features_, ref.estimators_features_)
+    score = model.score_samples(x)
+    restored = pickle.loads(pickle.dumps(model))
+    restored.set_params(n_estimators=1, max_features=2)
+    restored.estimators_features_[0][0] = -1
+    assert_array_equal(restored.estimators_features_, ref.estimators_features_)
+    assert_array_equal(restored.score_samples(x), score)
+    assert_array_equal(clone(model).fit(sparse.csr_array(x)).score_samples(x), score)
+    if len(ref.estimators_features_[0]) == x.shape[1]:
+        assert_array_equal(model.set_params(max_features=1.).fit(x).score_samples(x), score)
+
+
+@pytest.mark.parametrize("bootstrap", [True, False])
+def test_an_isolation_tree_ignores_excluded_features_at_fit_and_prediction(bootstrap):
+    rng = np.random.default_rng(644)
+    x = rng.choice([0., 0., -1., 2., np.nan], (101, 17))
+    model = IsolationForest(bootstrap=bootstrap, max_features=5, random_state=7,
+                            n_estimators=1, contamination=.2).fit(x)
+    columns, = model.estimators_features_
+    changed = rng.normal(size=x.shape)
+    changed[:, columns] = x[:, columns]
+    refit = clone(model).fit(sparse.csr_matrix(changed))
+    assert model.offset_ == refit.offset_
+    assert_array_equal(model.decision_function(x), refit.decision_function(changed))
+    assert_array_equal(model.predict(changed), model.predict(x))
+    for bad in (0, 18, 0., 1.1, np.nan, np.inf, None, "sqrt"):
+        with pytest.raises(ValueError, match="max_features"):
+            refit.set_params(max_features=bad).fit(x)
+    assert_array_equal(model.score_samples(x), refit.score_samples(x))
+
+
 def test_bootstrap_default_when_loading_a_model_without_the_parameter():
     x = [[np.nan], [0.], [0.], [0.]]
     model = IsolationForest(n_estimators=1, random_state=0).fit(x)
     scores = model.score_samples(x)
     del model.bootstrap  # The Python state of a pickle saved before this parameter.
+    del model.max_features
     old = pickle.loads(pickle.dumps(model))
     assert old.get_params()["bootstrap"] is True
+    assert old.get_params()["max_features"] == 1.
     assert clone(old).bootstrap is True
     assert_array_equal(old.score_samples(x), scores)
     with pytest.raises(ValueError, match="bootstrap must be a boolean"):
