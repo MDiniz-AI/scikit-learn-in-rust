@@ -16,7 +16,7 @@ METRICS = {"average_precision": "AP", "anomaly_ap": "AP", "roc_auc": "ROC AUC",
            "load_rmse": "Mean load RMSE", "log_rmse": "Log RMSE", "accuracy": "Accuracy"}
 
 
-def validate_trial(trial, repeats):
+def validate_trial(trial, repeats, cpu=False):
     if set(trial) != set(ENGINES):
         raise ValueError("missing engine measurements")
     for engine, run in trial.items():
@@ -31,6 +31,11 @@ def validate_trial(trial, repeats):
             if (len(calls) != repeats or not all(isfinite(v) and v > 0 for v in calls)
                     or not isclose(median(calls), stats["median_ms"])):
                 raise ValueError(f"inconsistent {engine} {phase} timing")
+            if cpu:
+                times = stats["cpu_trials_ms"]
+                if (len(times) != repeats or not all(isfinite(v) and v > 0 for v in times)
+                        or not isclose(median(times), stats["cpu_median_ms"])):
+                    raise ValueError(f"inconsistent {engine} {phase} CPU timing")
             start, peak = stats["baseline_mib"], stats["peak_mib"]
             if not (0 < start <= peak and isfinite(peak) and isclose(peak - start, stats["extra_mib"])):
                 raise ValueError(f"inconsistent {engine} {phase} RSS")
@@ -42,6 +47,14 @@ def validate_quality(row, host, key):
         raise ValueError("use --three-way with --baseline")
     if not all(isfinite(q["score"]) for q in quality.values()):
         raise ValueError(f"non-finite score for {key}")
+    if "seen_coordinates" in host:
+        seen, unseen = host["seen_coordinates"], host["unseen_coordinates"]
+        if seen + unseen != row["shape"][2] or min(seen, unseen) <= 0 or row["metric"] != "rmse":
+            raise ValueError(f"invalid coordinate groups for {key}")
+        for q in quality.values():
+            total = seen * q["seen_rmse"] ** 2 + unseen * q["unseen_rmse"] ** 2
+            if not isclose(total / (seen + unseen), q["score"] ** 2):
+                raise ValueError(f"coordinate errors do not recover overall RMSE for {key}")
     shape = row.get("target_shape") or []
     sparse_reference = row.get("ridge_reference") == "sparse"
     independent = host.get("check_ridge") and row["estimator"] == "Ridge" and (
@@ -85,7 +98,7 @@ def load(paths):
                 if len(row["trials"]) != host["rounds"]:
                     raise ValueError(f"missing rounds for {key}")
                 for trial in row["trials"]:
-                    validate_trial(trial, host["repeats"])
+                    validate_trial(trial, host["repeats"], "cpu_timer" in host)
                     if row["estimator"] == "KMeans" and any(
                             trial["baseline"].get(k) != trial["rust"].get(k)
                             for k in ("iterations", "inertia", "centers_sha256")):
@@ -205,7 +218,21 @@ def render(host, rows, old, new):
            "median times and speedups, maximum sampled RSS. These are local measurements. "
            "Seeds in different libraries do not necessarily produce the same trees.\n")
     yield from summary(rows)
+    if "cpu_timer" in host:
+        yield "\n## Worker CPU time\n"
+        yield ("Process CPU time across all worker threads during the same calls, "
+               "excluding warm-up. The main table uses elapsed time.\n")
+        yield "| Case | Fit CPU ms | Response CPU ms |"
+        yield "|---|---:|---:|"
+        for row in rows:
+            times = [triplet(lambda e: median(t[e][p]["cpu_median_ms"] for t in row["trials"]), ",.3f")
+                     for p in ("fit", "predict")]
+            yield f"| {title(row)} | {times[0]} | {times[1]} |"
     yield "\n## Checks and task-specific results\n"
+    if "seen_coordinates" in host:
+        yield (f"Test rows at coordinates present / absent in training: "
+               f"{host['seen_coordinates']:,} / {host['unseen_coordinates']:,}. "
+               "Shape reports the shared input width before the timed transformations.\n")
     if any("adjusted_macro_f1" in r["quality"]["rust"] for r in rows):
         yield ("For ECG, adjusted decisions divide each probability by the square root of its "
                "class's training count before taking the argmax. This is a scoring diagnostic "
@@ -233,6 +260,10 @@ def render(host, rows, old, new):
         if "shared_pca_ms" in r["source"]:
             notes.append(f"shared PCA fit and transforms {r['source']['shared_pca_ms']:,.1f} ms (one run)")
         q = r["quality"]
+        if "seen_coordinates" in host:
+            notes.append(f"{r['width']} fitted features")
+            for group in ("seen", "unseen"):
+                notes.append(group + " coordinates RMSE " + triplet(lambda e: q[e][group + "_rmse"], ",.2f"))
         if "log_loss" in q["rust"]:
             notes.append(f"max absolute new Rust/Python probability gap {r['max_output_gap']:.4g}")
         for key in ("log_loss", "macro_f1", "adjusted_macro_f1", "heating", "cooling",
