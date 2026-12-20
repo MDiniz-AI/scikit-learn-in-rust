@@ -34,21 +34,29 @@ fn dense_solve(
     let (n, p) = a.shape();
     let svd = a.svd(true, true);
     let scale = svd.singular_values.max();
+    let roundoff = f64::EPSILON * n.max(p) as f64;
+    // A computed numerical zero can otherwise produce an arbitrary null
+    // component when damping is small. Omit it only if Ridge would retain
+    // at most a roundoff fraction of its signal (s² / (s² + damp²)).
+    let negligible = (scale * roundoff).min(damp * roundoff.sqrt());
     let solve = |svd: SVD<f64, Dyn, Dyn>, rhs: &DMatrix<f64>| {
         if damp == 0. {
             return svd.solve(rhs, tol * scale);
         }
         let mut projected = svd.u.unwrap().tr_mul(rhs);
         for (i, &s) in svd.singular_values.iter().enumerate() {
-            let norm = s.hypot(damp);
-            projected.row_mut(i).scale_mut((s / norm) / norm);
+            if s <= negligible {
+                projected.row_mut(i).fill(0.);
+            } else {
+                let norm = s.hypot(damp);
+                projected.row_mut(i).scale_mut((s / norm) / norm);
+            }
         }
         Ok(svd.v_t.unwrap().tr_mul(&projected))
     };
     // With dependent columns the bidiagonal SVD can lose accuracy in the
     // *retained* vectors as it deflates a numerical zero. A small singular
     // value alone is not a reason to truncate a regularized solution.
-    let roundoff = f64::EPSILON * n.max(p) as f64;
     let cutoff = if damp == 0. {
         roundoff.min(tol)
     } else {
@@ -89,7 +97,7 @@ fn dense_solve(
     qr.q_tr_mul(&mut b);
     let permutation = qr.p().clone();
     let mut r = qr.unpack_r();
-    if damp == 0. || damp * f64::EPSILON.sqrt() >= scale * cutoff {
+    if damp == 0. || negligible >= scale * cutoff {
         r.resize_vertically_mut(rank, 0.);
     }
     b.resize_vertically_mut(r.nrows(), 0.);

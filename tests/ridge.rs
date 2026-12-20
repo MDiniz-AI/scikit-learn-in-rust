@@ -6,6 +6,82 @@ use sklearn_rust::{
 };
 
 #[test]
+fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<()> {
+    // Two identical columns, a constant and a partial final block. The
+    // single-response fits take the dense SVD path independently.
+    let x = Matrix::from_shape_fn((523, 9), |(i, j)| match j {
+        0 | 1 => (i % 13) as f64,
+        2 => 1.,
+        _ => ((i * j) as f64).sin(),
+    });
+    let y = sklearn_rust::Labels::from_shape_fn(x.nrows(), |i| [4, 19, 51][i % 3]);
+    let signed = Matrix::from_shape_fn((x.nrows(), 3), |(i, j)| if i % 3 == j { 1. } else { -1. });
+    let weights = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64 / 3.);
+    for intercept in [true, false] {
+        for alpha in [2., 1e-12, 0.] {
+            let fit = RidgeClassifier {
+                fit_intercept: intercept,
+                ..RidgeClassifier::new(alpha)
+            }
+            .fit_with_sample_weight(&x, &y, &weights)?;
+            let cfg = Ridge::new(alpha);
+            let joint = cfg.solve(&x, signed.view(), Some(&weights), intercept)?;
+            if alpha < 1e-10 {
+                assert_eq!(
+                    fit.model.coef, joint.coef,
+                    "alpha={alpha}, intercept={intercept}"
+                );
+            }
+            let margins = fit.decision_function(&x)?;
+            for (j, target) in signed.columns().into_iter().enumerate() {
+                let control =
+                    cfg.solve(&x, target.insert_axis(Axis(1)), Some(&weights), intercept)?;
+                let gap = &margins.column(j) - &control.predict(&x)?.column(0);
+                assert!(gap.iter().all(|v| v.abs() < 1e-10));
+                let slope = &joint.coef.row(j) - &control.coef.row(0);
+                assert!(
+                    slope.iter().all(|v| v.abs() < 1e-10),
+                    "alpha={alpha}, intercept={intercept}, target={j}: {slope:?}"
+                );
+                assert!((joint.coef[[j, 0]] - joint.coef[[j, 1]]).abs() < 1e-10);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tall_weighted_blocks_match_the_diagonal_ridge_solution() -> Result<()> {
+    let p = 128;
+    let n = 4 * p + 1;
+    let sign = |i: usize| if i.is_multiple_of(2) { 1. } else { -1. };
+    let x = Matrix::from_shape_fn((p, n), |(j, i)| {
+        1024. + if i / 4 == j { sign(i) } else { 0. }
+    })
+    .reversed_axes();
+    let w = Vector::from_shape_fn(n, |i| if i % 4 < 2 { 1. } else { 2. });
+    let slopes = Matrix::from_shape_fn((2, p), |(k, j)| ((j + 3 * k) % 7) as f64 - 3.);
+    let y = Matrix::from_shape_fn((n, 2), |(i, k)| {
+        let signal = if i < 4 * p {
+            sign(i) * slopes[[k, i / 4]]
+        } else {
+            0.
+        };
+        8. + k as f64 + signal
+    });
+    // After weighted centering the columns are orthogonal with norm² = 6.
+    // With alpha=2, each slope is shrunk by 6/(6+2). The last row has no
+    // centered predictors and forces a partial final block.
+    let model = Ridge::new(2.).solve(&x, y.view(), Some(&w), true)?;
+    let delta = &model.coef - &(&slopes * 0.75);
+    assert!(delta.iter().all(|v| v.abs() < 1e-10));
+    let predicted = model.predict(&x)?;
+    assert!((predicted[[n - 1, 0]] - 8.).abs() < 1e-9);
+    assert!((predicted[[n - 1, 1]] - 9.).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
 fn weighted_ridge_obeys_normal_equations_on_both_designs() -> Result<()> {
     let x = Matrix::from_shape_fn((43, 6), |(i, j)| match j {
         0 | 1 => (i % 5) as f64,
