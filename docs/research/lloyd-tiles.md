@@ -11,6 +11,9 @@ of 24.57 ms** (31.9% less). Both beat the [15% target](https://github.com/dmoliv
 and improved in every round. Scikit-learn still took just **1.19 s and
 6.12 ms**. All three builds assigned the same labels.
 
+The [next comparison](lloyd-bounds.md) tests when the previous winner
+can keep its label without evaluating every other center.
+
 ## Two datasets, five fixed cases
 
 Each cell lists **previous Rust / new Rust / scikit-learn**. Fit and
