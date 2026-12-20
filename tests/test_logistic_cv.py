@@ -8,7 +8,7 @@ from scipy import sparse
 from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.linear_model import LogisticRegressionCV as Reference
-from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
+from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 import sklearn_rust as rust
@@ -93,7 +93,7 @@ def test_extreme_validation_scores_clip_probabilities_before_selecting_alpha(cla
 
 
 @pytest.mark.parametrize("multi", [False, True])
-@pytest.mark.parametrize("score", ["accuracy", "neg_log_loss"])
+@pytest.mark.parametrize("score", ["accuracy", "neg_log_loss", "neg_brier_score"])
 @pytest.mark.parametrize("refit", [False, True])
 def test_logistic_validation(multi, score, refit):
     x, y, w = problem(multi)
@@ -114,9 +114,27 @@ def test_logistic_validation(multi, score, refit):
         assert_array_equal(model.predict(design), ref.predict(x))
         if score == "neg_log_loss":
             expected = -log_loss(y, ref.predict_proba(x), sample_weight=w)
+        elif score == "neg_brier_score":
+            expected = -brier_score_loss(y, ref.predict_proba(x), sample_weight=w)
         else:
             expected = np.average(ref.predict(x) == y, weights=w)
         assert_allclose(model.score(design, y, sample_weight=w), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize("multi", [False, True])
+def test_brier_without_paths_uses_fitted_class_order_after_restore(multi):
+    x, y, w = problem(multi)
+    w[::9] = 0.
+    model = rust.LogisticRegressionCV(
+        alphas=(10., 1.), cv=3, scoring="neg_brier_score", store_paths=False, n_jobs=1,
+    ).fit(sparse.csr_array(x), y, sample_weight=w)
+    restored = pickle.loads(pickle.dumps(model))
+    assert restored.coefs_paths_ is None
+    subset = y == "blue"
+    expected = -brier_score_loss(y[subset], restored.predict_proba(x[subset]),
+                                 labels=restored.classes_, sample_weight=w[subset])
+    assert_allclose(restored.score(x[subset], y[subset], sample_weight=w[subset]),
+                    expected, atol=1e-14, rtol=0)
 
 
 def test_logistic_elastic_net_against_newton_coordinate_descent():
