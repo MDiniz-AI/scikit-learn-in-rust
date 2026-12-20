@@ -50,6 +50,7 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `QuantileRegressor` can fit disjoint one-hot groups independently on
   dense or CSR data. Disable the intercept and use at most one unit
   entry per row. Sample weights and the L1 penalty still apply.
+  [Compare group fits and Taxi duration errors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/disjoint-quantiles.md).
 - Extra Trees skips repeated scans of constant columns and counts
   class labels directly for unweighted Gini splits with 2–32 classes.
   Random Forest and Extra Trees now process batches of queries in

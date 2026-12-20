@@ -450,7 +450,8 @@
         <p><a href="?case=electricity-online-history#results">Electricity.</a> Predicting before each update, all three engines went from 72.49% accuracy on raw inputs to 89.91% using past prices and the last label. Repeating the last label alone scored 85.32%.</p>
         <p><a href="?run=quality&amp;case=ecg-extra#results">ECG5000.</a> A training-count adjustment raised Rust macro F1 from 0.542 to 0.587. It found 5 of 22 rare beats instead of zero, at the cost of class 2 recall (95.1% → 88.7%). This exploratory split doesn’t separate patients.</p>
         <p><a href="?run=quality&amp;case=thyroid-isolation-seed42-256#results">AnnThyroid.</a> With row sampling matched, 64 → 256 trees raised mean Rust average precision from 0.308 to 0.328 over three seeds. Median response rose from 2.53 to 11.18 ms. <a href="?run=quality&amp;case=thyroid-isolation-seed44-256#results">Seed 44</a> scored worse.</p>
-        <p class="key">These changes helped both Rust builds. They measure the effects of inputs, decision rules and tree budgets.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/disjoint-quantiles.md">NYC Taxi.</a> Predicting a median by pickup zone and time lowered mean absolute error from <a href="?run=v5&amp;case=taxi-ridge#results">Ridge’s 7.81 minutes</a> to 7.41. The 99th percentile of absolute error rose from 36.96 to 39.08 minutes.</p>
+        <p class="key">These comparisons change inputs, decision rules, tree budgets or training objectives.</p>
       </div>
     </div>
     <div class="two" id="merged">
