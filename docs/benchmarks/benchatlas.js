@@ -8,7 +8,8 @@ const recordings = {
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
-  housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a'
+  housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
+  binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -29,10 +30,13 @@ const metrics = {
   mae: 'MAE ↓', ndcg10: 'NDCG@10 ↑', rmse: 'RMSE ↓', rmspe: 'RMSPE ↓',
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
-const file = run => run === 'v2' ? '../research/benchatlas-v2/screen.jsonl' :
-  run === 'forest' ? '../research/extra-trees.jsonl' :
-  run === 'housing' ? '../research/housing-neighborhood-confirm.jsonl' :
-  `../research/benchatlas-746357ff/${run}.jsonl`;
+const comparisons = {
+  v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
+  forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
+  housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
+  binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'}
+};
+const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
   r.estimator, r.model === 'calendar' && 'calendar',
@@ -74,11 +78,6 @@ const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine
 const fit = (r, e) => time(r, e, 'fit');
 const response = (r, e) => time(r, e, 'predict');
 const cpuTime = (r, e, phase) => time(r, e, phase, 'cpu_median_ms');
-const comparisons = {
-  v2: ['Version 2 on the original 70 cases', 'v2OverviewNote'],
-  forest: ['Extra Trees on nine holdouts', 'forestOverviewNote'],
-  housing: ['California Housing · two recipes', 'housingOverviewNote']
-};
 
 function element(name, text, className) {
   const node = document.createElement(name);
@@ -121,7 +120,7 @@ function overview(rows, run) {
   better.textContent = includeQuality ? 'Better' : 'Lower';
   worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
-  if (includeQuality) el(comparisons[run][1]).hidden = false;
+  if (includeQuality) el(`${run}OverviewNote`).hidden = false;
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -190,6 +189,10 @@ function describe(row) {
   }
   if (row.model === 'ridge_class') notes.push(`Largest Rust margin change: ${row.margin_gap.baseline.toExponential(2)}.`);
   if (row.model === 'cluster') notes.push('The Rust centers, inertia and iteration count also match.');
+  if (row.estimator === 'LogisticRegression') {
+    const steps = Object.keys(engines).map(e => row.trials[0][e].iterations);
+    notes.push(`L-BFGS steps (old Rust / new Rust / scikit-learn): ${steps.join(' / ')}.`);
+  }
   if (row.source.shared_pca_ms) notes.push(`Shared PCA took another ${number(row.source.shared_pca_ms)} ms.`);
   if (row.model === 'online') notes.push('Fit sums all updates; response sums predictions made before each update. Both share a replay peak.');
   if (row.model === 'retrieve') notes.push('Fit includes indexing; response includes ranking.');
@@ -275,11 +278,11 @@ async function chooseRun(run, requested) {
   el('run').value = run;
   const versionTwo = run === 'v2';
   el('versus').disabled = true;
-  for (const [, note] of Object.values(comparisons)) el(note).hidden = true;
+  for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
-    el('overviewTitle').textContent = Object.hasOwn(comparisons, run) ? comparisons[run][0] : 'Where did new Rust use less?';
+    el('overviewTitle').textContent = comparisons[run]?.title ?? 'Where did new Rust use less?';
     el('versus').disabled = false;
     el('versus').onchange = () => overview(comparable, run);
     overview(comparable, run);

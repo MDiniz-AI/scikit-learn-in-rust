@@ -134,6 +134,22 @@ fn linear_score(row: &[f64], slopes: &[f64], bias: f64) -> f64 {
     row.iter().zip(slopes).fold(bias, |z, (&x, &w)| z + x * w)
 }
 
+// Interleave independent sums rather than splitting up one dot product.
+// Each row still sees exactly the scalar sequence of additions.
+fn linear_scores<const N: usize>(rows: &[&[f64]; N], slopes: &[f64], bias: f64) -> [f64; N] {
+    let mut scores = [bias; N];
+    for (j, &w) in slopes.iter().enumerate() {
+        for i in 0..N {
+            scores[i] += rows[i][j] * w;
+        }
+    }
+    scores
+}
+
+const BINARY_BATCH: usize = 4;
+// Keep short dots scalar: grouping the rows costs more than it saves there.
+const BINARY_MIN_FEATURES: usize = 24;
+
 impl Objective<'_> {
     fn dim(&self) -> usize {
         (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
@@ -157,7 +173,7 @@ impl Objective<'_> {
     // slopes while the row is still hot, without a sample-sized score buffer.
     fn binary_chunk<'a>(
         &self,
-        samples: impl Iterator<Item = (&'a [f64], usize, f64)>,
+        mut samples: impl ExactSizeIterator<Item = (&'a [f64], usize, f64)>,
         params: &[f64],
         gradient: &mut [f64],
     ) -> f64 {
@@ -165,11 +181,7 @@ impl Objective<'_> {
         let bias = params.get(p).copied().unwrap_or(0.);
         let (slopes, intercept) = gradient.split_at_mut(p);
         let (mut loss, mut sum) = (0., 0.);
-        for (row, class, weight) in samples {
-            if weight == 0. {
-                continue;
-            }
-            let z = linear_score(row, &params[..p], bias);
+        let mut update = |(row, class, weight): (&[f64], usize, f64), z| {
             let (value, residual) = binary_loss(z, class);
             loss += weight * value;
             let error = weight * residual;
@@ -177,6 +189,24 @@ impl Objective<'_> {
                 *g += x * error;
             }
             sum += error;
+        };
+        if p >= BINARY_MIN_FEATURES {
+            while samples.len() >= BINARY_BATCH {
+                let block: [_; BINARY_BATCH] = std::array::from_fn(|_| samples.next().unwrap());
+                let scores = linear_scores(&block.map(|s| s.0), &params[..p], bias);
+                // Only the logits are independent. Preserve the sample order
+                // of both the loss and every gradient within this shard.
+                for (sample, z) in block.into_iter().zip(scores) {
+                    if sample.2 != 0. {
+                        update(sample, z);
+                    }
+                }
+            }
+        }
+        for sample in samples {
+            if sample.2 != 0. {
+                update(sample, linear_score(sample.0, &params[..p], bias));
+            }
         }
         if let Some(g) = intercept.first_mut() {
             *g += sum;
@@ -573,13 +603,40 @@ impl LogisticModel {
             Features::Dense(a) => a.as_slice(),
             Features::Sparse(_) => None,
         };
+        let write = |dst: &mut [f64; C], z: f64| {
+            if !z.is_finite() {
+                return Err("logit overflow; rescale query features");
+            }
+            *dst = convert(z);
+            Ok(())
+        };
         let mut out = Matrix::zeros((n, C));
-        out.as_slice_mut()
-            .unwrap()
-            .par_chunks_exact_mut(C)
+        let output = out.as_slice_mut().unwrap().as_chunks_mut::<C>().0;
+        let mut start = 0;
+        if let Some(data) = dense
+            && p >= BINARY_MIN_FEATURES
+            && n >= BINARY_BATCH
+        {
+            start = n - n % BINARY_BATCH;
+            output[..start]
+                .par_chunks_exact_mut(BINARY_BATCH)
+                .with_min_len(512 / BINARY_BATCH)
+                .zip(data.par_chunks_exact(BINARY_BATCH * p))
+                .try_for_each(|(dst, rows)| {
+                    let inputs: [_; BINARY_BATCH] =
+                        std::array::from_fn(|i| &rows[i * p..(i + 1) * p]);
+                    let scores = linear_scores(&inputs, slopes, bias);
+                    dst.iter_mut()
+                        .zip(scores)
+                        .try_for_each(|(row, z)| write(row, z))
+                })?;
+        }
+        output[start..]
+            .par_iter_mut()
             .with_min_len(512)
             .enumerate()
-            .try_for_each(|(i, dst)| {
+            .try_for_each(|(offset, dst)| {
+                let i = start + offset;
                 let z = if let Some(data) = dense {
                     linear_score(&data[i * p..(i + 1) * p], slopes, bias)
                 } else {
@@ -587,11 +644,7 @@ impl LogisticModel {
                     x.visit(i, |j, v| z += v * slopes[j]);
                     z
                 };
-                if !z.is_finite() {
-                    return Err("logit overflow; rescale query features");
-                }
-                dst.copy_from_slice(&convert(z));
-                Ok(())
+                write(dst, z)
             })?;
         Ok(out)
     }
@@ -615,12 +668,7 @@ impl LogisticModel {
                 }
                 let inputs: [_; BATCH] = std::array::from_fn(|i| &rows[i * p..(i + 1) * p]);
                 for (j, weights) in slopes.chunks_exact(p).enumerate() {
-                    let mut sums = [self.intercept[j]; BATCH];
-                    for (f, &weight) in weights.iter().enumerate() {
-                        for r in 0..BATCH {
-                            sums[r] += inputs[r][f] * weight;
-                        }
-                    }
+                    let sums = linear_scores(&inputs, weights, self.intercept[j]);
                     for r in 0..BATCH {
                         dst[r * c + j] = sums[r];
                     }

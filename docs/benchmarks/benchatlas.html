@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css">
-  <script src="benchatlas.js?v=4" defer></script>
+  <script src="benchatlas.js?v=5" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -35,6 +35,7 @@
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
+      <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
     </figure>
   </div>
 
@@ -73,6 +74,7 @@
           <option value="v2">Version 2 · 71 cases</option>
           <option value="forest">Extra Trees · 9 cases</option>
           <option value="housing">Housing · 2 recipes</option>
+          <option value="binary">Binary logistic · 5 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -180,6 +182,28 @@
         <p>Fit times were nearly tied in the first six rounds. In the <a href="../research/housing-neighborhood-confirm.jsonl" download>eight-round repeat ↓</a>, the smaller model won on fit, response and memory in every round. With the same maps, scikit-learn still trained faster.</p>
       </div>
     </div>
+    <div class="two" id="binary">
+      <div>
+        <h3>Binary logistic regression · the same 464,800 probabilities</h3>
+        <p>Rust now computes four scores at a time. On Santander and Adult, that cut training time by more than half at the median. Fit and response were faster in all six rounds on both datasets. Every Rust fit took the same number of steps as before.</p>
+        <p>Scikit-learn still trained and responded faster on four of the five datasets. Peak memory barely changed between Rust builds. On Santander, Rust used 690 MiB versus scikit-learn’s 439 MiB.</p>
+        <p class="key"><a href="?run=binary#results">Explore five cases</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-logistic.md">Timing ranges and input copies</a> · <a href="../research/binary-logistic.jsonl" download>Raw trials ↓</a></p>
+      </div>
+      <div>
+        <table id="binary-measures" class="paired">
+          <caption>Previous Rust time ÷ new Rust time · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Fit speedup</th><th scope="col">Response speedup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=binary&amp;case=santander-linear#results">Santander</a></th><td>2.39×</td><td>1.63×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=porto-linear#results">Porto Seguro</a></th><td>1.30×</td><td>1.06×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=adult-linear#results">Adult</a></th><td>2.03×</td><td>1.76×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=fraud-linear#results">Fraud</a></th><td>1.24×</td><td>1.33×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=cancer-linear#results">Breast Cancer</a></th><td>1.25×</td><td>1.13×</td></tr>
+          </tbody>
+        </table>
+        <p>Porto fit and Breast Cancer response each split three rounds apiece. In an <a href="../research/binary-logistic-confirm.jsonl" download>eight-round repeat ↓</a>, both datasets had faster fits and responses in seven rounds each.</p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
@@ -258,6 +282,7 @@
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
+      <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>

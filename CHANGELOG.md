@@ -73,6 +73,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   batches adjacent training rows and queries, preserving the order of
   additions in the scores and gradients. On HAR, fit and response each
   improved about 3× with identical probabilities.
+- [Binary logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-logistic.md)
+  now scores four rows together during training and prediction on wide,
+  row-major inputs. Each score still adds features in order, and each
+  gradient still adds samples in order.
 
 ### Fixed
 
