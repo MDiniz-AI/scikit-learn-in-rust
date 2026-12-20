@@ -130,7 +130,8 @@ def test_logistic_sparse_penalties_match_weighted_optimum(ratio, intercept, mult
     ref = linear_model.LogisticRegression(**opts).fit(x, y, sample_weight=w)
     for design in (x, sparse.csr_array(x)):
         model = rust.LogisticRegression(**opts).fit(design, y, sample_weight=w)
-        assert model.converged_ and model.solver_ == "owl-qn"
+        assert model.converged_ and model.gradient_norm_ <= opts["tol"]
+        assert model.solver_ == "owl-qn"
         assert 0 < np.count_nonzero(model.coef_) < model.coef_.size
         np.testing.assert_array_equal(model.classes_, ref.classes_)
         assert_allclose(model.predict_proba(query), ref.predict_proba(query), atol=2e-5)
@@ -146,6 +147,9 @@ def test_logistic_sparse_penalties_match_weighted_optimum(ratio, intercept, mult
         grad = residual.T @ x + opts["alpha"] * (1 - ratio) * coef
         limit = opts["alpha"] * ratio
         active = coef != 0
+        nll = -weights @ model.predict_log_proba(x)[np.arange(len(x)), ids]
+        penalty = limit * abs(coef).sum() + .5 * opts["alpha"] * (1 - ratio) * (coef**2).sum()
+        assert_allclose(model.loss_, (nll + penalty) / weights.sum(), rtol=1e-12)
         assert_allclose(grad[active], -limit * np.sign(coef[active]), atol=3e-6)
         assert np.all(abs(grad[~active]) <= limit + 3e-6)
         if intercept:
@@ -170,6 +174,9 @@ def test_logistic_solver_selection_and_invalid_refit():
     assert model.solver_ == "lbfgs"
     unpenalized = rust.LogisticRegression(alpha=0.).fit(x, y)
     np.testing.assert_array_equal(model.coef_, unpenalized.coef_)
+    with pytest.warns(RuntimeWarning, match="OWL-QN"):
+        model.set_params(C=2., solver="auto", max_iter=1, tol=1e-10).fit(x, y)
+    assert not model.converged_ and model.n_iter_[0] == 1
 
 
 def test_logistic_invalid_refit_and_iteration_limit():
