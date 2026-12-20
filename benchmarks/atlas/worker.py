@@ -171,6 +171,28 @@ def run(engine, config, baseline=None):
             result["wrapper_sha256"] = wrapper_digest(api)
     if model == "LogisticRegression":
         result["iterations"] = int(estimator.n_iter_[0])
+    if model == "QuantileRegressor":
+        # Independent of the timed calls. These studies use an unweighted
+        # objective, so each dual entry has mass 1 / n.
+        result["iterations"] = int(estimator.n_iter_)
+        residual = y - estimator.predict(x)
+        quantile = options["quantile"]
+        penalty = options["alpha"]
+        cost = np.maximum(quantile * residual, (quantile - 1) * residual).mean()
+        result["objective"] = float(cost + penalty * abs(estimator.coef_).sum())
+        if engine != "sklearn":
+            dual = estimator.dual_
+            gap = abs(result["objective"] - y @ dual)
+            violation = max(0., (quantile - 1) / len(y) - dual.min(), dual.max() - quantile / len(y),
+                            abs(x.T @ dual).max() - penalty)
+            if options["fit_intercept"]:
+                violation = max(violation, abs(dual.sum()))
+            if (not estimator.converged_ or not np.isfinite(dual).all()
+                    or not np.isclose(estimator.objective_, result["objective"], rtol=estimator.tol,
+                                      atol=estimator.tol)
+                    or violation > estimator.tol or gap > estimator.tol * (1 + result["objective"])):
+                raise ValueError("quantile certificate failed")
+            result.update(dual_gap=float(gap), max_violation=float(violation))
     if model == "KMeans":
         centers = np.asarray(estimator.cluster_centers_, dtype="<f8")
         result.update(iterations=int(estimator.n_iter_), inertia=float(estimator.inertia_),
