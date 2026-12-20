@@ -87,25 +87,47 @@ pub fn tweedie(
 }
 
 #[pyfunction]
-#[pyo3(signature = (metric, a, b, sample_weight=None))]
-pub fn classification_score(
+#[pyo3(signature = (a, b, sample_weight=None))]
+pub fn accuracy(
     py: Python<'_>,
-    metric: &str,
     a: Classes<'_>,
     b: Classes<'_>,
     sample_weight: Option<Y<'_>>,
 ) -> PyResult<f64> {
     let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
     let w = sample_weight.map(|v| v.as_array().to_owned());
-    py.detach(|| match (metric, w.as_ref()) {
-        ("accuracy", Some(w)) => accuracy_score_with_sample_weight(&a, &b, w),
-        ("accuracy", None) => accuracy_score(&a, &b),
-        ("balanced_accuracy", None) => balanced_accuracy_score(&a, &b),
-        ("f1", None) => f1_score(&a, &b, 1),
-        (_, Some(_)) => Err("only accuracy supports sample weights"),
-        _ => Err("unknown classification score"),
+    py.detach(|| match w.as_ref() {
+        Some(w) => accuracy_score_with_sample_weight(&a, &b, w),
+        None => accuracy_score(&a, &b),
     })
     .map_err(invalid)
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, b, labels, beta, micro, sample_weight=None))]
+pub fn class_prf<'py>(
+    py: Python<'py>,
+    a: Classes<'_>,
+    b: Classes<'_>,
+    labels: Classes<'_>,
+    beta: f64,
+    micro: bool,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
+    let labels = labels.as_array().to_owned();
+    let weights = sample_weight.map(|v| v.as_array().to_owned());
+    let rows = py
+        .detach(|| precision_recall_fscore_support(&a, &b, &labels, weights.as_ref(), beta, micro))
+        .map_err(invalid)?;
+    let mut out = sklearn_rust::Matrix::zeros((4, rows.len()));
+    for (mut column, scores) in out.columns_mut().into_iter().zip(rows) {
+        column[0] = scores.precision;
+        column[1] = scores.recall;
+        column[2] = scores.f_score;
+        column[3] = scores.support;
+    }
+    Ok(out.into_pyarray(py))
 }
 
 #[pyfunction]

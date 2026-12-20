@@ -6,6 +6,7 @@ mod batch_errors;
 mod binary_calibration;
 mod binary_log_loss;
 mod binary_ranking;
+mod class_scores;
 mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
@@ -27,6 +28,7 @@ pub mod native {
     };
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
     pub use super::binary_ranking::{BinaryThreshold, DiscreteBinaryRanking};
+    pub use super::class_scores::{ClassScore, precision_recall_fscore_support};
     pub use super::classification_stats::ClassificationStats;
     pub use super::deviance::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,

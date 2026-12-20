@@ -180,7 +180,9 @@ R² in this example.
 
 | Prediction task | Supported names |
 |---|---|
-| Classification | `accuracy` |
+| Classification | `accuracy`, `balanced_accuracy` |
+| Binary positive label `1` | `precision`, `recall`, `f1` |
+| Single-label classification | `precision`, `recall` or `f1` with `_micro`, `_macro` or `_weighted` appended |
 | Binary ranking | `average_precision`, `roc_auc` |
 | Regression | `r2`, `explained_variance`, `neg_mean_absolute_error`, `neg_mean_squared_error`, `neg_root_mean_squared_error`, `neg_mean_absolute_percentage_error`, `neg_mean_poisson_deviance`, `neg_mean_gamma_deviance` |
 
@@ -196,6 +198,48 @@ and so on. Only held-out scores determine the winner. The default skips
 the extra scoring calls and releases the training block before preparing
 the validation rows. [Check a weighted kernel search](../tests/test_search_scoring.py)
 where the training scores would select a different penalty.
+
+### What does a missed class cost?
+
+An alert system gets nine out of ten decisions right by predicting
+“normal” every time. Its recall on alerts is zero. Balanced accuracy
+gives each class equal weight, so the two recalls average to 0.5.
+Macro F1 averages the two F1 scores instead.
+
+```python
+from math import isclose
+from sklearn_rust.metrics import (
+    accuracy_score, balanced_accuracy_score, f1_score, precision_recall_fscore_support,
+)
+
+y = ["normal"] * 9 + ["alert"]
+pred = ["normal"] * 10
+assert accuracy_score(y, pred) == .9
+assert balanced_accuracy_score(y, pred) == .5
+assert balanced_accuracy_score(y, pred, adjusted=True) == 0.
+assert isclose(f1_score(y, pred, average="macro"), 9 / 19)
+
+p, r, f, support = precision_recall_fscore_support(
+    y, pred, labels=["alert", "normal"], average=None, zero_division=0,
+)
+assert support.tolist() == [1, 9]
+assert r.tolist() == [0., 1.]
+```
+
+Use `scoring="f1_macro"` in either search to give each class equal
+weight. `f1_weighted` weights each F1 by the true class support.
+`f1_micro` pools counts before dividing. With all labels included,
+micro F1 equals accuracy for single-label predictions. Each fold uses
+only its own evaluation weights. For a custom positive label or beta,
+pass a callable that scores `estimator.predict(X)` with `fbeta_score`.
+
+The Python scores accept one label per row. `labels` controls the order
+and subset of reported classes. A prediction outside the subset can
+still be a miss. Set `zero_division` to `0`, `1` or `numpy.nan` to
+replace undefined scores without a warning. Averages omit NaNs for each
+metric separately. The [Rust reduction](../src/metrics/class_scores.rs)
+returns NaN for a missing denominator and uses space proportional to
+the number of distinct labels.
 
 ### Which class should rank first?
 

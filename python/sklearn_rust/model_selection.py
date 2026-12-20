@@ -228,6 +228,12 @@ def _fold_indices(est, x, train, test):
 _Scoring = str | Callable[..., float] | None
 _PREDICTION_METRICS = {
     "accuracy": metrics.accuracy_score,
+    "balanced_accuracy": metrics.balanced_accuracy_score,
+    **{name + suffix: partial(metric, average=average)
+       for name, metric in (("precision", metrics.precision_score), ("recall", metrics.recall_score),
+                            ("f1", metrics.f1_score))
+       for average, suffix in (("binary", ""), ("macro", "_macro"), ("micro", "_micro"),
+                               ("weighted", "_weighted"))},
     "r2": metrics.r2_score,
     "explained_variance": metrics.explained_variance_score,
     "neg_mean_absolute_error": metrics.mean_absolute_error,

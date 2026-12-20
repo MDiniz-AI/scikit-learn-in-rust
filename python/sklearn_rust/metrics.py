@@ -1,4 +1,5 @@
 """Pairwise similarities, distances, classification and regression scores."""
+from numbers import Real
 import warnings
 
 import numpy as np
@@ -24,44 +25,166 @@ def _vectors(a, b):
     return a, b
 
 
-def _classification(metric, y_true, y_pred, pos_label=None):
-    from ._base import _label_array, _label_pair, _valid_label_numbers
-    a, b = _vectors(_label_array(y_true), _label_array(y_pred))
+def _vector(a):
+    return a[:, 0] if a.ndim == 2 and a.shape[1] == 1 else a
+
+
+def _classification(y_true, y_pred, sample_weight, *, allow_column=True):
+    from ._base import _Classifier, _label_array, _label_pair, _real_array
+    a, b = _label_array(y_true), _label_array(y_pred)
+    if allow_column:
+        a, b = _vector(a), _vector(b)
+    _vectors(a, b)
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
         raise ValueError("Incompatible label types")
-    if not all(_valid_label_numbers(v, discrete=False) for v in (a, b)):
-        raise ValueError("Labels must be finite")
     # Joining int64 and uint64 first can turn distinct labels into a hit.
-    labels = np.concatenate(_label_pair(a, b))
-    if metric == "f1":
-        labels, positive = _label_pair(labels, _label_array(pos_label))
-        if positive.ndim:
-            raise ValueError("Expected a single positive label")
-        codes = (labels == positive).astype(np.uintp)
-    else:
-        _, codes = np.unique(labels, return_inverse=True)
-        codes = codes.astype(np.uintp, copy=False)
-    return metric, codes[:len(a)], codes[len(a):]
+    classes, codes = _Classifier._labels(np.concatenate(_label_pair(a, b)))
+    weights = None if sample_weight is None else _real_array(sample_weight)
+    if weights is not None and weights.shape != a.shape:
+        raise ValueError("Expected one real weight per observation")
+    return classes, codes[:len(a)], codes[len(a):], weights
 
 
 def accuracy_score(y_true, y_pred, *, sample_weight=None):
     """Correct fraction of the evaluation mass, using nonnegative row weights."""
-    args = _classification("accuracy", y_true, y_pred)
-    if sample_weight is None:
-        return _native.classification_score(*args)
-    weights = np.asarray(sample_weight)
-    if np.iscomplexobj(weights) or weights.shape != args[1].shape:
-        raise ValueError("Expected one real weight per observation")
-    return _native.classification_score(*args, weights.astype(np.float64, copy=False))
+    # Classifier.score requires vectors even for a single output column.
+    _, a, b, weights = _classification(y_true, y_pred, sample_weight, allow_column=False)
+    return _native.accuracy(a, b, weights)
 
 
-def balanced_accuracy_score(y_true, y_pred):
-    return _native.classification_score(*_classification("balanced_accuracy", y_true, y_pred))
+def balanced_accuracy_score(y_true, y_pred, *, sample_weight=None, adjusted=False):
+    """Mean recall over classes with positive support, optionally adjusted for chance."""
+    if not isinstance(adjusted, (bool, np.bool_)):
+        raise ValueError("adjusted must be a boolean")
+    classes, a, b, weights = _classification(y_true, y_pred, sample_weight)
+    recall = _native.class_prf(a, b, np.arange(len(classes), dtype=np.uintp), 1., False, weights)[1]
+    if np.isnan(recall).any():
+        warnings.warn("y_pred contains classes not in y_true", UserWarning, stacklevel=2)
+        recall = recall[~np.isnan(recall)]
+    if not recall.size:
+        return float("nan")
+    score = recall.mean()
+    if adjusted:
+        chance = 1. / len(recall)
+        score = (score - chance) / (1. - chance)
+    return float(score)
 
 
-def f1_score(y_true, y_pred, *, pos_label=1):
-    """F1 for one label versus all remaining labels."""
-    return _native.classification_score(*_classification("f1", y_true, y_pred, pos_label))
+def _undefined(message):
+    try:
+        from sklearn.exceptions import UndefinedMetricWarning  # type: ignore[import-untyped]
+    except ImportError:
+        UndefinedMetricWarning = UserWarning
+    warnings.warn(message, UndefinedMetricWarning, stacklevel=4)
+
+
+def _selected_labels(classes, labels, pos_label, average):
+    from ._base import _label_array
+    if average == "binary":
+        if len(classes) > 2:
+            raise ValueError("Target is multiclass but average='binary'")
+        code = _positive_index(classes, pos_label)
+        return np.array([code if code >= 0 else len(classes)], dtype=np.uintp)
+    if average not in (None, "micro", "macro", "weighted"):
+        raise ValueError("Expected average=None, 'binary', 'micro', 'macro' or 'weighted'")
+    if pos_label not in (None, 1):
+        warnings.warn(f"pos_label={pos_label!r} is ignored when average={average!r}",
+                      UserWarning, stacklevel=3)
+    if labels is None:
+        return np.arange(len(classes), dtype=np.uintp)
+    selected = _label_array(labels)
+    if selected.ndim != 1:
+        raise ValueError("Expected a vector of class labels")
+    # Use Python keys to preserve wide integer labels. One extra code stands
+    # for all absent classes, each with zero true and predicted mass.
+    keys = {label: i for i, label in enumerate(classes.tolist())}
+    return np.array([keys.get(v, len(keys)) for v in selected.tolist()], dtype=np.uintp)
+
+
+def _mean_score(values, weights):
+    valid = ~np.isnan(values)
+    if not valid.any():
+        return float("nan")
+    if weights is not None:
+        weights = weights[valid]
+        if not weights.any():
+            weights = None
+    return float(np.average(values[valid], weights=weights))
+
+
+def precision_recall_fscore_support(y_true, y_pred, *, beta=1., labels=None, pos_label=1,
+                                    average="warn", warn_for=("precision", "recall", "f-score"),
+                                    sample_weight=None, zero_division="warn"):
+    """Return precision, recall, F-beta and support for single-label predictions.
+
+    Use average=None for one row per requested label, or pool counts with
+    'micro'. 'macro' and 'weighted' average class scores, with equal weights
+    or true support respectively. With zero_division=np.nan, omit undefined
+    classes separately for each score.
+    """
+    if average == "warn":
+        warnings.warn("The default value of `average` will change from None to 'binary' in 1.12.",
+                      FutureWarning, stacklevel=2)
+        average = None
+    if not isinstance(beta, Real) or not beta >= 0:
+        raise ValueError("beta must be nonnegative")
+    if zero_division == "warn":
+        fill = 0.
+    elif isinstance(zero_division, Real) and (zero_division in (0, 1) or np.isnan(zero_division)):
+        fill = float(zero_division)
+    else:
+        raise ValueError("Expected zero_division='warn', 0, 1 or np.nan")
+    classes, a, b, weights = _classification(y_true, y_pred, sample_weight)
+    codes = _selected_labels(classes, labels, pos_label, average)
+    scores = _native.class_prf(a, b, codes, beta, average == "micro", weights)
+    for row, name, reason in zip(scores, ("precision", "recall", "f-score"),
+                                 ("predicted", "true", "true nor predicted")):
+        missing = np.isnan(row)
+        if missing.any():
+            if zero_division == "warn" and name in warn_for and not (
+                    name == "f-score" and beta in (0, np.inf)):
+                _undefined(f"{name.capitalize()} is ill-defined and being set to 0.0 "
+                           f"due to no {reason} samples. Use `zero_division` to control this behavior.")
+            row[missing] = fill
+    support = scores[3]
+    if average is None:
+        return scores[0], scores[1], scores[2], support if weights is not None else support.astype(np.int64)
+    if average in ("binary", "micro"):
+        return float(scores[0, 0]), float(scores[1, 0]), float(scores[2, 0]), None
+    mass = support if average == "weighted" else None
+    p, r, f = (_mean_score(row, mass) for row in scores[:3])
+    return p, r, f, None
+
+
+def precision_score(y_true, y_pred, *, labels=None, pos_label=1, average="binary",
+                    sample_weight=None, zero_division="warn"):
+    """Fraction of predicted positives that were correct."""
+    return precision_recall_fscore_support(
+        y_true, y_pred, labels=labels, pos_label=pos_label, average=average,
+        warn_for=("precision",), sample_weight=sample_weight, zero_division=zero_division)[0]
+
+
+def recall_score(y_true, y_pred, *, labels=None, pos_label=1, average="binary",
+                 sample_weight=None, zero_division="warn"):
+    """Fraction of actual positives that were found."""
+    return precision_recall_fscore_support(
+        y_true, y_pred, labels=labels, pos_label=pos_label, average=average,
+        warn_for=("recall",), sample_weight=sample_weight, zero_division=zero_division)[1]
+
+
+def fbeta_score(y_true, y_pred, *, beta, labels=None, pos_label=1, average="binary",
+                sample_weight=None, zero_division="warn"):
+    """F-score with beta greater than one favoring recall over precision."""
+    return precision_recall_fscore_support(
+        y_true, y_pred, beta=beta, labels=labels, pos_label=pos_label, average=average,
+        warn_for=("f-score",), sample_weight=sample_weight, zero_division=zero_division)[2]
+
+
+def f1_score(y_true, y_pred, *, labels=None, pos_label=1, average="binary",
+             sample_weight=None, zero_division="warn"):
+    """Harmonic mean of precision and recall, optionally averaged over classes."""
+    return fbeta_score(y_true, y_pred, beta=1., labels=labels, pos_label=pos_label,
+                       average=average, sample_weight=sample_weight, zero_division=zero_division)
 
 
 def _positive_index(classes, pos_label):
@@ -80,10 +203,7 @@ def _positive_index(classes, pos_label):
 def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
     from ._base import _Classifier, _label_array, _real_array
 
-    def vector(a):
-        return a[:, 0] if a.ndim == 2 and a.shape[1] == 1 else a
-
-    y, scores = _vectors(vector(_label_array(y_true)), vector(_real_array(y_score)))
+    y, scores = _vectors(_vector(_label_array(y_true)), _vector(_real_array(y_score)))
     classes, codes = _Classifier._labels(y)
     if classes.size > 2:
         raise ValueError("Expected binary class labels")
@@ -103,15 +223,11 @@ def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
             raise ValueError("ROC AUC requires finite scores")
         if weights is not None and (not np.isfinite(weights).all() or (weights < 0).any()):
             raise ValueError("Expected finite nonnegative weights")
-        try:
-            from sklearn.exceptions import UndefinedMetricWarning  # type: ignore[import-untyped]
-        except ImportError:
-            UndefinedMetricWarning = UserWarning
         if classes.size == 1:
             message = "Only one class is present in y_true. ROC AUC score is not defined in that case."
         else:
             message = f"No {'positive' if not active[0] else 'negative'} samples in y_true with positive weight."
-        warnings.warn(message, UndefinedMetricWarning, stacklevel=3)
+        _undefined(message)
         return float("nan")
 
     value = _native.ranking_score(metric, codes, scores, weights)
