@@ -12,6 +12,7 @@ const recordings = {
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
+  softmax: '2139d95ebc42e299af2ffb0b7288ba795af263ce2fde8e12cb6fbc412f8627e9',
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
@@ -42,6 +43,7 @@ const comparisons = {
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
+  softmax: {file: 'softmax-tiles', title: 'Multiclass logistic regression on HAR and CoverType'},
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   lloyd: {file: 'lloyd-tiles', title: 'K-means on Digits and MNIST'}
@@ -442,7 +444,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
-      run === 'v4' ? rows.find(r => r.name === 'cover') :
+      run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       run === 'v3' || run === 'lloyd' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
