@@ -7,6 +7,7 @@ const recordings = {
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
   v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
+  v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
@@ -32,6 +33,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
@@ -39,6 +41,7 @@ const comparisons = {
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'}
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
+const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
   r.estimator, r.model === 'calendar' && 'calendar',
@@ -80,6 +83,13 @@ const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine
 const fit = (r, e) => time(r, e, 'fit');
 const response = (r, e) => time(r, e, 'predict');
 const cpuTime = (r, e, phase) => time(r, e, phase, 'cpu_median_ms');
+const measures = {
+  fit: ['Fit time', fit, 'ms'],
+  response: ['Response time', response, 'ms'],
+  rss: ['Peak memory', rss, 'MiB'],
+  quality: ['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]
+};
+const referenceName = other => other === 'sklearn' ? 'scikit-learn' : 'old Rust';
 
 function element(name, text, className) {
   const node = document.createElement(name);
@@ -91,13 +101,15 @@ function element(name, text, className) {
 function overview(rows, run) {
   const other = el('versus').value;
   const includeQuality = Object.hasOwn(comparisons, run);
-  const facets = [['Fit time', fit], ['Response time', response], ['Peak memory', rss]];
-  if (includeQuality) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
+  const losses = {};
   el('counts').replaceChildren();
-  for (const [label, measure] of facets) {
-    const quality = label === 'Prediction quality';
+  for (const [key, [label, measure]] of Object.entries(measures)) {
+    const quality = key === 'quality';
+    if (quality && !includeQuality) continue;
+    losses[key] = [];
     const group = element('div', '', 'count');
     const tiles = element('div', '', 'tiles');
+    if (rows.length > 70) tiles.style.setProperty('--columns', Math.ceil(rows.length / 2));
     tiles.setAttribute('aria-hidden', 'true');
     let lower = 0, equal = 0;
     for (const row of rows) {
@@ -106,6 +118,7 @@ function overview(rows, run) {
       const gap = (quality && metrics[row.metric].endsWith('↑') ? -1 : 1) * (newValue - oldValue);
       if (gap < 0) lower++;
       if (gap === 0) equal++;
+      if (gap > 0) losses[key].push({row, gap, newValue, oldValue});
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
       const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
       tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
@@ -113,7 +126,7 @@ function overview(rows, run) {
     }
     const line = element('div', label, 'line');
     line.append(element('b', `${lower} / ${rows.length} ${quality ? 'better' : 'lower'}`),
-      element('span', `${rows.length - lower - equal} ${quality ? 'worse' : 'higher'}, ${equal} equal`, 'sr-only'));
+      element('span', `${losses[key].length} ${quality ? 'worse' : 'higher'}, ${equal} equal`, quality ? 'key' : 'sr-only'));
     group.append(line, tiles);
     el('counts').append(group);
   }
@@ -122,7 +135,42 @@ function overview(rows, run) {
   better.textContent = includeQuality ? 'Better' : 'Lower';
   worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
-  if (includeQuality) el(`${run}OverviewNote`).hidden = false;
+  if (includeQuality) {
+    el(`${run}OverviewNote`).hidden = false;
+    el('gaps').hidden = false;
+    el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
+    el('gapReference').textContent = referenceName(other);
+    el('gapMetric').onchange = () => showGaps(losses);
+    showGaps(losses);
+  }
+}
+
+function showGaps(losses) {
+  const key = el('gapMetric').value;
+  const [, , unit] = measures[key];
+  const rows = losses[key];
+  // Score differences have different units across tasks. List every loss
+  // in recording order instead of ranking, for example, RMSE against AUC.
+  const shown = unit ? rows.slice().sort((a, b) => b.gap - a.gap).slice(0, 5) : rows;
+  el('gapNote').textContent = !shown.length ? 'No losses on this measure in the overview.' :
+    unit ? `Largest absolute gaps in ${unit} · showing ${shown.length} of ${rows.length} higher costs.` :
+    `${rows.length} ${rows.length === 1 ? 'loss' : 'losses'} at six decimal places, in recording order.`;
+  el('gapDetail').textContent = unit ? `Extra ${unit}` : 'Metric';
+  el('gapRows').replaceChildren();
+  el('gapTable').hidden = !shown.length;
+  const format = value => unit ? number(value) : value.toFixed(6);
+  for (const {row, newValue, oldValue, gap} of shown) {
+    const tr = el('gapRows').insertRow();
+    const th = element('th');
+    th.scope = 'row';
+    const link = element('a', `${datasets[row.name]} · ${variant(row)}`);
+    link.href = caseURL(row);
+    th.append(link);
+    tr.append(th);
+    tr.insertCell().textContent = format(newValue);
+    tr.insertCell().textContent = format(oldValue);
+    tr.insertCell().textContent = unit ? number(gap) : metrics[row.metric];
+  }
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -161,8 +209,10 @@ function drawTable(row, host) {
     tableRow('numbers', 'Fit CPU · ms ↓', values(e => cpuTime(row, e, 'fit')), number);
     tableRow('numbers', 'Response CPU · ms ↓', values(e => cpuTime(row, e, 'predict')), number);
   }
-  const builds = host.baseline_revision && host.candidate_revision ?
-    `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. ` : '';
+  // The original three recordings predate revision fields in the header.
+  const builds = !Object.hasOwn(comparisons, el('run').value)
+    ? `Rust fdfa4413 → 746357ff · scikit-learn ${host.sklearn}. `
+    : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
     (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
@@ -226,12 +276,19 @@ function change(oldValue, newValue) {
   return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
 }
 
-function display(row, host, updateURL) {
+function caseURL(row) {
   const run = el('run').value;
+  const other = el('versus').value;
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('run', run);
   url.searchParams.set('case', caseId(row));
+  if (other !== defaultReference(run)) url.searchParams.set('vs', other);
   url.hash = 'results';
+  return url;
+}
+
+function display(row, host, updateURL) {
+  const url = caseURL(row);
   el('share').href = url;
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
@@ -242,8 +299,9 @@ function display(row, host, updateURL) {
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
-  const delta = measure => change(measure(row, 'baseline'), measure(row, 'rust'));
-  el('comparison').textContent = `New vs old Rust: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
+  const other = el('versus').value;
+  const delta = measure => change(measure(row, other), measure(row, 'rust'));
+  el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
   el('raw').textContent = JSON.stringify({host, row}, null, 2);
   el('status').textContent = '';
@@ -280,17 +338,25 @@ function unavailable(message) {
   el('unavailable').hidden = false;
 }
 
-async function chooseRun(run, requested) {
+async function chooseRun(run, requested, reference) {
   el('run').value = run;
   const versionTwo = run === 'v2';
+  el('versus').value = ['baseline', 'sklearn'].includes(reference) ? reference : defaultReference(run);
   el('versus').disabled = true;
+  el('counts').replaceChildren();
+  el('legend').hidden = true;
+  el('gaps').hidden = true;
+  el('gaps').open = false;
   for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
     el('overviewTitle').textContent = comparisons[run]?.title ?? 'Where did new Rust use less?';
     el('versus').disabled = false;
-    el('versus').onchange = () => overview(comparable, run);
+    el('versus').onchange = () => {
+      overview(comparable, run);
+      if (!el('result').hidden) el('variant').onchange();
+    };
     overview(comparable, run);
   }).catch(error => {
     if (el('run').value === run) el('counts').textContent = error.message;
@@ -320,6 +386,7 @@ async function chooseRun(run, requested) {
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v3' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' ? rows.find(r => r.name === 'fraud') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
@@ -338,4 +405,6 @@ async function chooseRun(run, requested) {
 
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
-chooseRun(params.get('run') || 'screen', params.get('case'));
+// Case links published before the recording selector refer to the original screen.
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v3');
+chooseRun(initialRun, params.get('case'), params.get('vs'));

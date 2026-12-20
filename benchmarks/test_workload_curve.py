@@ -1,6 +1,8 @@
 """Negative controls for the checks that admit timings to a workload curve."""
 import random
 import unittest
+from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 
@@ -9,8 +11,54 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_taxi_cannot_bypass_a_frozen_holdout(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import benchatlas
+        from atlas.case import Case
+
+        x = np.array([[1.], [2.]])
+        case = Case("taxi", "ridge", "mae", x, x.ravel(), x, np.array([4., 3.]), {})
+        # Same queries, shape and labels, but the labels are in the wrong order.
+        row = dict(name="taxi", model="ridge", metric="mae", tag="", seed=42,
+                   shape=[2, 1, 2], nnz=[], source={},
+                   sha256=sha256(x.tobytes() * 3).hexdigest(),
+                   truth_sha256=sha256(np.array([3., 4.], "<f8")).hexdigest())
+        with TemporaryDirectory() as root:
+            frozen = Path(root, "frozen.jsonl")
+            frozen.write_text('{"benchmark_version": 2}\n' + json.dumps(row) + "\n")
+            argv = ["benchatlas", root, "--datasets", "taxi", "--verify-screen", str(frozen),
+                    "--output", str(Path(root, "results.jsonl"))]
+            with patch("sys.argv", argv), patch.object(benchatlas, "cases", return_value=[case]):
+                with self.assertRaisesRegex(ValueError, "inputs or split differ"):
+                    benchatlas.main()
+
+    def test_replay_checks_solver_state_and_controls_beyond_predictions(self):
+        from unittest.mock import patch
+        from benchatlas_report import load, verify_replay
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v2/screen.jsonl"
+        host, rows = load([frozen])
+        host["screen_sha256"] = sha256(frozen.read_bytes()).hexdigest()
+        taxi = next(r for r in rows if r["name"] == "taxi")
+        pca = next(r for r in rows if r["tag"] == "PCA32")
+        pca["source"]["shared_pca_ms"] += 1
+        verify_replay(host, rows, frozen)
+        for field, record, wrong in (
+            ("pickup_time_median_mae", taxi["source"], 0.),
+            ("truth_sha256", taxi, "0" * 64),
+            ("centers_sha256", pca["trials"][0]["sklearn"], "0" * 64),
+            ("iterations", pca["trials"][0]["baseline"], -1),
+            ("warnings", taxi["trials"][0]["sklearn"], ["iteration limit"]),
+        ):
+            with self.subTest(field=field), patch.dict(record, {field: wrong}):
+                with self.assertRaisesRegex(ValueError, field):
+                    verify_replay(host, rows, frozen)
+        with self.assertRaisesRegex(ValueError, "missing replay cases"):
+            verify_replay(host, [r for r in rows if r is not taxi], frozen)
+
     def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
-        from hashlib import sha256
         from forest_gap import housing
         raw = np.arange(108_000, dtype="<f8")
         report = dict(split_sha256=sha256(raw).hexdigest())

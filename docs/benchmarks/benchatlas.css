@@ -26,7 +26,7 @@ figure,.sheet {min-width:0;margin:0;padding:clamp(20px,2.5vw,32px);border:1px so
 .versus select {min-height:38px;padding:5px 9px;background:var(--bg)}
 .count {margin:16px 0}
 .count b {font:14px var(--mono);color:var(--mint)}
-.tiles {display:grid;grid-template-columns:repeat(35,minmax(0,1fr));gap:3px;margin-top:6px}
+.tiles {display:grid;grid-template-columns:repeat(var(--columns,35),minmax(0,1fr));gap:3px;margin-top:6px}
 .tiles i {aspect-ratio:1;border-radius:1px}
 .lower,#legend span:first-child::before {background:var(--mint)}
 .higher,#legend span:nth-child(2)::before {background:var(--orange)}
@@ -74,6 +74,9 @@ pre:focus-visible {outline:2px solid var(--mint)}
 .downloads {margin-top:15px;color:var(--muted);justify-content:flex-start}
 .downloads span {margin-right:auto}
 .paired th {font-size:14px}
+#gapTable th {overflow-wrap:anywhere}
+#gaps .versus {justify-content:flex-start;margin-bottom:0;gap:8px 20px}
+#gapMetric {max-width:100%}
 footer.line {padding-block:28px 52px}
 @media(max-width:900px) {
   .wrap {width:min(700px,calc(100% - 48px))}
@@ -103,6 +106,9 @@ footer.line {padding-block:28px 52px}
   #values .bar {right:2px;width:calc((100% - 8px)*var(--portion))}
   .paired {table-layout:fixed}
   .paired th:first-child {width:37%}
+  #gapTable,#gapTable thead,#gapTable tbody {display:block}
+  #gapTable tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #gapTable tr th:first-child {grid-column:1/-1;width:auto;padding:14px 0 0;border:none}
   #shape,.key,caption {font-size:13px}
   pre {font-size:12px;padding:12px}
 }
