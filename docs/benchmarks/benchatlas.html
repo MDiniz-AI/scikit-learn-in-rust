@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=4">
-  <script src="benchatlas.js?v=14" defer></script>
+  <script src="benchatlas.js?v=15" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -37,6 +37,7 @@
       <p class="key" id="v4OverviewNote" hidden>Includes the <a href="?run=v4&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v4/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v3OverviewNote" hidden>Includes the <a href="?run=v3&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v3/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
+      <p class="key" id="lanesOverviewNote" hidden>Eight queries at a time, six rounds per holdout. Times here are elapsed. <a href="#lanes">How much CPU did it save?</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
@@ -132,7 +133,8 @@
           <option value="v3">Version 3 · 71 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
           <option value="screen">Original screen · 70 cases</option>
-          <option value="forest">Extra Trees · 9 cases</option>
+          <option value="lanes">Extra Trees paths · 9 cases</option>
+          <option value="forest">Extra Trees blocks · 9 cases</option>
           <option value="paths">Isolation Forest · 6 cases</option>
           <option value="housing">Housing · 2 recipes</option>
           <option value="binary">Binary logistic · 5 cases</option>
@@ -192,6 +194,33 @@
   <section id="insights" aria-labelledby="insightsTitle">
     <p class="eyebrow">02 / Follow-ups</p>
     <h2 id="insightsTitle">Which differences held up?</h2>
+    <div class="two" id="lanes">
+      <div>
+        <h3>Extra Trees · when one path ends early</h3>
+        <p>Rust walks eight queries together. When one reaches a leaf, the rest keep moving together. All 188,456 predictions and probabilities matched the previous Rust build.</p>
+        <p>New Rust used less response CPU in <b>51 of 54 pairs</b> against previous Rust and <b>54 of 54</b> against scikit-learn. It finished sooner in 42 and 45 pairs respectively. On Fraud, scikit-learn still ranked transactions better.</p>
+        <p>Bike used less CPU in all six rounds but finished sooner in only one. With the three models kept in memory for a second comparison, it finished sooner in five.</p>
+        <p class="key"><a href="?run=lanes&amp;case=fraud-extra&amp;vs=sklearn#results">Compare Fraud with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/forest-lanes.md">Timing ranges and Bike recheck</a></p>
+      </div>
+      <div>
+        <table class="paired" id="lanes-measures">
+          <caption>Median response CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=cancer-extra#results">Cancer</a></th><td>0.206</td><td>0.147</td><td>2.192</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=concrete-extra#results">Concrete</a></th><td>0.548</td><td>0.433</td><td>3.121</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=bike-extra#results">Bike</a></th><td>7.360</td><td>5.983</td><td>8.668</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=housing-extra#results">Housing</a></th><td>15.783</td><td>11.584</td><td>29.152</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=bank-extra#results">Bank</a></th><td>24.539</td><td>17.366</td><td>37.234</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=fraud-extra#results">Fraud</a></th><td>111.465</td><td>75.327</td><td>115.999</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=har-extra#results">HAR</a></th><td>15.512</td><td>10.379</td><td>13.492</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=ecg-extra#results">ECG5000</a></th><td>7.294</td><td>5.803</td><td>8.233</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=mol-extra#results">MolHIV</a></th><td>9.468</td><td>6.218</td><td>9.146</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/forest-lanes.jsonl" download>Six rounds ↓</a> · <a href="../research/forest-lanes-bike.jsonl" download>Bike recheck ↓</a> · <a href="../research/forest-lanes-pilots.jsonl" download>Native pilots ↓</a></p>
+      </div>
+    </div>
     <div class="two" id="forest">
       <div>
         <h3>Extra Trees · 85,489 queries, identical predictions</h3>
