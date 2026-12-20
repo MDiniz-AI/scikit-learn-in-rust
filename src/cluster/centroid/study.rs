@@ -1,0 +1,119 @@
+use super::{Assignments, Batch, Distances, Matrix, Result, Vector, nearest_labels};
+use std::{hint::black_box, time::Instant};
+
+fn fixture(n: usize, p: usize, k: usize) -> (Matrix, Matrix, Vector) {
+    // Duplicate the last center. Cluster IDs lower than it win exact ties.
+    let centers = Matrix::from_shape_fn((k, p), |(i, j)| (16 * i.min(k - 2) + j % 7) as f64);
+    let mut x = Matrix::from_shape_fn((n, p), |(i, j)| {
+        centers[[i % (k - 1), j]] + ((19 * i + 13 * j + i * j) % 17) as f64 / 8. - 1.
+    });
+    x.row_mut(0).assign(&(&centers.row(0) + 8.));
+    let repeated = x.row(1).to_owned();
+    x.row_mut(2).assign(&repeated);
+    let weights = Vector::from_shape_fn(n, |i| {
+        if i % 29 == 0 {
+            0.
+        } else {
+            0.5 + (i % 3) as f64
+        }
+    });
+    (x, centers, weights)
+}
+
+fn direct(x: &Matrix, centers: &Matrix, weights: &Vector) -> Assignments {
+    let rows: Vec<_> = x
+        .rows()
+        .into_iter()
+        .map(|row| {
+            let mut best = (0, f64::INFINITY);
+            for (i, center) in centers.rows().into_iter().enumerate() {
+                let mut sum = 0.;
+                for (&v, &c) in row.iter().zip(center) {
+                    let d = v - c;
+                    sum += d * d;
+                }
+                if sum < best.1 {
+                    best = (i, sum);
+                }
+            }
+            best
+        })
+        .collect();
+    let inertia = rows.iter().zip(weights).map(|(&(_, d), &w)| d * w).sum();
+    Assignments { rows, inertia }
+}
+
+#[test]
+fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> {
+    for p in [32, 784] {
+        for k in 7..=10 {
+            let (x, centers, weights) = fixture(97, p, k);
+            let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+            let plain = Batch::new((&column_major).into(), Some(&weights))?;
+            let batch = Batch::new((&x).into(), Some(&weights))?;
+            let expected = direct(&x, &centers, &weights);
+            let observed = batch.assign(&centers)?;
+            assert_eq!(observed.rows, expected.rows);
+            assert_eq!(observed.inertia, expected.inertia);
+            assert_eq!(observed.rows[0].0, 0);
+            assert_eq!(observed.rows[1], observed.rows[2]);
+            assert!(observed.rows.iter().all(|&(id, _)| id != k - 1));
+            assert_eq!(nearest_labels((&x).into(), &centers)?, expected.labels());
+            let (updated, mass) = batch.update(&centers, &observed, None)?;
+            assert!(mass[k - 1] > 0.);
+            assert_eq!((updated, mass), plain.update(&centers, &expected, None)?);
+            let (centers_a, fit_a, iters_a) = batch.lloyd(centers.clone(), 8, 0.)?;
+            let (centers_b, fit_b, iters_b) = plain.lloyd(centers, 8, 0.)?;
+            assert_eq!(
+                (centers_a, fit_a.rows, fit_a.inertia, iters_a),
+                (centers_b, fit_b.rows, fit_b.inertia, iters_b)
+            );
+        }
+    }
+    Ok(())
+}
+
+fn elapsed_ms(mut phase: impl FnMut()) -> [f64; 5] {
+    phase();
+    std::array::from_fn(|_| {
+        let start = Instant::now();
+        phase();
+        start.elapsed().as_secs_f64() * 1000.
+    })
+}
+
+#[test]
+#[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
+fn profile_dense_lloyd() -> Result<()> {
+    for p in [32, 784] {
+        for k in 7..=10 {
+            let n = 4096;
+            let (x, centers, weights) = fixture(n, p, k);
+            let batch = Batch::new((&x).into(), Some(&weights))?;
+            let prepare = elapsed_ms(|| {
+                black_box(Distances::for_search((&x).into(), &centers, n).unwrap());
+            });
+            let search = Distances::for_search((&x).into(), &centers, n)?;
+            let mut pairs = vec![(0, 0.); n];
+            let assign = elapsed_ms(|| {
+                for (i, pair) in pairs.iter_mut().enumerate() {
+                    *pair = search.nearest(i);
+                }
+                black_box(&pairs);
+            });
+            let assigned = batch.assign(&centers)?;
+            assert_eq!(pairs, assigned.rows);
+            let update = elapsed_ms(|| {
+                black_box(batch.update(&centers, &assigned, None).unwrap());
+            });
+            let predict = elapsed_ms(|| {
+                black_box(nearest_labels((&x).into(), &centers).unwrap());
+            });
+            println!(
+                "{{\"rows\":{n},\"features\":{p},\"centers\":{k},\"prepare_ms\":{prepare:?},\
+                 \"assign_ms\":{assign:?},\"update_ms\":{update:?},\"predict_ms\":{predict:?}}}"
+            );
+        }
+    }
+    Ok(())
+}

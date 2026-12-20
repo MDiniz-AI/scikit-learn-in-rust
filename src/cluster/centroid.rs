@@ -10,6 +10,9 @@ use crate::{
 };
 use rayon::prelude::*;
 
+#[cfg(test)]
+mod study;
+
 #[derive(Clone, Debug, Default)]
 pub enum CentroidInit {
     /// Greedy weighted k-means++ with 2 + floor(log(k)) trials per center.
@@ -264,7 +267,7 @@ impl<'a> Batch<'a> {
     // Compare labels before overwriting them. Lloyd needs only one row
     // buffer, even when it takes many steps to reach a stable partition.
     fn reassign(self, centers: &Matrix, assigned: &mut Assignments) -> Result<bool> {
-        let metric = Distances::new(self.x, centers)?;
+        let metric = Distances::for_search(self.x, centers, self.len())?;
         let changed = assigned
             .rows
             .par_iter_mut()
@@ -433,6 +436,10 @@ impl<'a> Distances<'a> {
         };
         Ok(Self { x, centers, energy })
     }
+    fn for_search(x: Features<'a>, centers: &'a Matrix, _rows: usize) -> Result<Self> {
+        Self::new(x, centers)
+    }
+
     fn nearest(&self, i: usize) -> (usize, f64) {
         if let Features::Dense(x) = self.x
             && let Some(data) = x.as_slice()
@@ -499,7 +506,7 @@ impl<'a> Distances<'a> {
 // check with a bounded number of partial sums merged in input order.
 pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels> {
     x.validate(|_| true)?;
-    let metric = Distances::new(x, centers)?;
+    let metric = Distances::for_search(x, centers, x.shape().0)?;
     let mut labels = vec![0; x.shape().0];
     let size = 1024.max(labels.len().div_ceil(64));
     let sums: Vec<f64> = labels
