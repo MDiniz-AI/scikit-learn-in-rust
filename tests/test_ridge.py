@@ -92,7 +92,7 @@ def test_through_origin_slopes_keep_a_class_tie_across_penalties(rows, restore):
 
 
 def test_large_ridge_query_keeps_near_ties_in_the_final_rows():
-    # At 784 columns, slicing every 4 MiB leaves 242 rows on a different
+    # At 784 columns, slicing every 4 MiB leaves 247 rows on a different
     # matrix product on macOS. A few ulps can change the winning class.
     rng = np.random.default_rng(1476)
     x = rng.normal(size=(117, 784))
