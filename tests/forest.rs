@@ -78,9 +78,42 @@ fn regression_votes_match_the_scalar_walk_through_partial_blocks() -> Result<()>
         }
     }
     expected /= forest.trees().len() as f64;
-    for n in [1, 3, 4, 5, 511, 512, 513, 1027] {
+    for n in [1, 3, 4, 5, 7, 8, 9, 511, 512, 513, 1027] {
         let query = x.slice(ndarray::s![..n, ..]).to_owned();
         assert_eq!(forest.predict(&query)?, expected.slice(ndarray::s![..n]));
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_depth_votes_match_strided_queries_in_every_lane() -> Result<()> {
+    let x = Matrix::from_shape_fn((128, 2), |(i, j)| (i >> j) as f64);
+    let y = Labels::from_shape_fn(128, |i| if i < 96 { 0 } else { 1 + i % 3 });
+    let weights = Vector::from_shape_fn(128, |i| 0.5 + (i % 5) as f64);
+    let query = Matrix::from_shape_fn((527, 2), |(i, j)| {
+        // Rotate the early leaf through the group. Include missing values
+        // and scores that round back to a split threshold in float32.
+        if i % 17 == j {
+            f64::NAN
+        } else if i % 8 == i / 8 % 8 {
+            0.
+        } else {
+            ((95 + i % 33) >> j) as f64 + 0.5 + 1e-10
+        }
+    });
+    let strided = query.t().as_standard_layout().into_owned().reversed_axes();
+    assert!(strided.as_slice().is_none());
+    for depth in [Some(1), None] {
+        let forest = RandomForestClassifier::new()
+            .with_n_estimators(11)
+            .with_random_state(12)
+            .with_max_depth(depth)
+            .fit_with_sample_weight(&x, &y, &weights)?;
+        assert_eq!(
+            forest.predict_proba(&query)?,
+            forest.predict_proba(&strided)?
+        );
+        assert!(forest.predict_proba(&array![[f64::MAX, 0.]]).is_err());
     }
     Ok(())
 }
