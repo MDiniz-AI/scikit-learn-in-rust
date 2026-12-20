@@ -19,10 +19,10 @@
 <main class="wrap">
   <div class="lead">
     <div>
-      <p class="eyebrow"><i></i>BenchAtlas v3 &nbsp; / &nbsp; 20 Dec 2026 UTC</p>
+      <p class="eyebrow"><i></i>BenchAtlas v4 &nbsp; / &nbsp; 20 Dec 2026 UTC</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
-      <p class="intro">Across 36 datasets, Rust trained faster than scikit-learn in 41 of 71 cases and responded faster in 42. It scored better in 14, tied in 44 and scored worse in 13. These counts come from one round on one machine.</p>
-      <div class="links"><a class="primary" href="?run=v3#results">Explore all 71 cases ↓</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <p class="intro">Across 36 datasets, Rust matched or beat scikit-learn’s score in 58 of 71 cases. In 24 of those, it also trained faster, answered faster and used less peak memory. These counts come from one round on one machine.</p>
+      <div class="links"><a class="primary" href="?run=v4#results">Explore all 71 cases ↓</a><a href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -30,8 +30,9 @@
         <label for="versus">Compare with</label>
         <select id="versus" disabled><option value="baseline">Old Rust</option><option value="sklearn">Python · scikit-learn</option></select>
       </div>
-      <div id="counts" aria-live="polite">Compared with scikit-learn: 41 faster fits, 42 faster responses and 64 lower memory peaks.</div>
+      <div id="counts" aria-live="polite">Compared with scikit-learn: 39 faster fits, 45 faster responses and 64 lower memory peaks.</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
+      <p class="key" id="v4OverviewNote" hidden>Includes the <a href="?run=v4&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v4/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v3OverviewNote" hidden>Includes the <a href="?run=v3&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v3/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
@@ -70,7 +71,7 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
-    <p id="v3">Version 3 reruns all 71 cases from version 2, including NYC Yellow Taxi. The two Rust builds are <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/0403547d5b772e81ac3c0ea5f0fc847f0280a9fb"><code>0403547d</code></a>. Python means scikit-learn 1.10.0. Each recording identifies its own builds below.</p>
+    <p id="v4">Version 4 compares Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/66cd9b51909798451890e42ff91f0d57c58b7b59"><code>66cd9b51</code></a> with scikit-learn 1.10.0. All three reproduced their <a id="v3" href="?run=v3#results">version 3</a> outputs. Timings varied: 20 of the 25 cases that met all four conditions against scikit-learn in version 3 did so again. Each recording identifies its own builds below.</p>
     <details id="joint" hidden>
       <summary id="jointTitle"></summary>
       <table class="paired" aria-describedby="jointNote">
@@ -81,6 +82,7 @@
       <div class="versus">
         <label for="jointCase">Inspect a case meeting all four conditions</label>
         <select id="jointCase"></select>
+        <a href="#overview">Change comparison ↑</a>
       </div>
     </details>
     <details id="gaps" hidden>
@@ -104,6 +106,7 @@
     <div class="controls">
       <label>Recording
         <select id="run">
+          <option value="v4">Version 4 · 71 cases</option>
           <option value="v3">Version 3 · 71 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
           <option value="screen">Original screen · 70 cases</option>
@@ -421,11 +424,12 @@
   <section id="replay" aria-labelledby="replayTitle">
     <p class="eyebrow">04 / Reproduction</p>
     <h2 id="replayTitle">Check the numbers</h2>
-    <p>From the repository root, check version 3 against the version 2 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
-    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v3/screen.jsonl \
-  --verify-replay docs/research/benchatlas-v2/screen.jsonl \
-  --csv atlas-v3.csv &gt; atlas-v3.md</code></pre>
+    <p>From the repository root, check version 4 against the version 3 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
+    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v4/screen.jsonl \
+  --verify-replay docs/research/benchatlas-v3/screen.jsonl \
+  --csv atlas-v4.csv &gt; atlas-v4.md</code></pre>
     <div class="links">
+      <a href="../research/benchatlas-v4/screen.jsonl" download>Version 4 ↓</a>
       <a href="../research/benchatlas-v3/screen.jsonl" download>Version 3 ↓</a>
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
@@ -439,7 +443,7 @@
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
       <a href="../research/benchatlas-746357ff/ecg-training.json" download>ECG training scores ↓</a>
     </div>
-    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3 reproduction guide</a>. The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a> guides describe the earlier experiments. The recordings contain measurements and hashes only.</p>
+    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v4">version 4 reproduction guide</a>. The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a> guides describe the earlier experiments. The recordings contain measurements and hashes only.</p>
   </section>
 </main>
 <footer class="wrap line">
