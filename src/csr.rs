@@ -82,13 +82,11 @@ impl<const ALLOW_NAN: bool> CsrMatrix<ALLOW_NAN> {
         {
             return Err("invalid CSR shape or row offsets");
         }
-        if indices.iter().any(|&j| j >= width)
-            || offsets.windows(2).any(|w| {
-                indices[w[0]..w[1]]
-                    .windows(2)
-                    .any(|pair| pair[0] >= pair[1])
-            })
-        {
+        // A strictly increasing row is in range if its largest index is.
+        if offsets.windows(2).any(|w| {
+            let row = &indices[w[0]..w[1]];
+            row.last().is_some_and(|&j| j >= width) || !row.is_sorted_by(|a, b| a < b)
+        }) {
             return Err("expected sorted, unique CSR column indices in range");
         }
         if ALLOW_NAN {

@@ -37,6 +37,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Large SciPy CSR inputs can pass signed indices directly to Rust.
+  [Peak worker memory](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md)
+  fell by 48 MiB on Rossmann and 28 MiB on IMDb, with identical predictions.
 - [Dense K-means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md)
   can group center comparisons for wide rows and update centers using
   contiguous slices. Distances retain the original feature order and
