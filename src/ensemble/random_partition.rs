@@ -164,12 +164,17 @@ impl Tree {
         max_depth: usize,
         rng: &mut StdRng,
         features: &mut Vec<usize>,
+        subset: Option<&[usize]>,
     ) -> Self {
         let width = x.dimensions().1;
         Self::build(x, rows, |rows, depth| {
             // The original seeded stream includes a shuffle even at a leaf.
             features.clear();
-            features.extend(0..width);
+            if let Some(ids) = subset {
+                features.extend_from_slice(ids);
+            } else {
+                features.extend(0..width);
+            }
             features.shuffle(rng);
             if depth >= max_depth || rows.len() < 2 {
                 return None;
@@ -180,8 +185,15 @@ impl Tree {
         })
     }
 
-    pub fn bootstrap(x: &impl Table, size: usize, max_depth: usize, rng: &mut StdRng) -> Self {
-        let (n, width) = x.dimensions();
+    pub fn bootstrap(
+        x: &impl Table,
+        size: usize,
+        max_depth: usize,
+        rng: &mut StdRng,
+        subset: Option<&[usize]>,
+    ) -> Self {
+        let (n, p) = x.dimensions();
+        let width = subset.map_or(p, <[usize]>::len);
         let rows = (0..size).map(|_| rng.next_u64() as usize % n).collect();
         Self::build(x, rows, |rows, depth| {
             if depth >= max_depth || rows.len() < 2 {
@@ -189,6 +201,7 @@ impl Tree {
             }
             (0..2 * width).find_map(|_| {
                 let j = rng.next_u64() as usize % width;
+                let j = subset.map_or(j, |ids| ids[j]);
                 isolation_cut(x, rows, j, rng, Draw::WithReplacement)
             })
         })

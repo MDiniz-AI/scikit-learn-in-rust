@@ -61,6 +61,7 @@ impl RandomTreesEmbedding {
                 self.max_depth,
                 rng,
                 &mut features,
+                None,
             )
         })
     }
