@@ -1,4 +1,6 @@
 """Pairwise similarities, distances, classification and regression scores."""
+import warnings
+
 import numpy as np
 from . import _native
 
@@ -60,6 +62,73 @@ def balanced_accuracy_score(y_true, y_pred):
 def f1_score(y_true, y_pred, *, pos_label=1):
     """F1 for one label versus all remaining labels."""
     return _native.classification_score(*_classification("f1", y_true, y_pred, pos_label))
+
+
+def _positive_index(classes, pos_label):
+    from ._base import _label_array, _label_pair
+    labels, positive = _label_pair(classes, _label_array(pos_label))
+    if positive.ndim:
+        raise ValueError("Expected a single positive label")
+    matches = np.flatnonzero(labels == positive)
+    if not len(matches):
+        if len(labels) == 1:
+            return -1
+        raise ValueError(f"pos_label={pos_label!r} is not a valid label: {classes.tolist()!r}")
+    return int(matches[0])
+
+
+def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
+    from ._base import _Classifier, _label_array, _real_array
+
+    def vector(a):
+        return a[:, 0] if a.ndim == 2 and a.shape[1] == 1 else a
+
+    y, scores = _vectors(vector(_label_array(y_true)), vector(_real_array(y_score)))
+    classes, codes = _Classifier._labels(y)
+    if classes.size > 2:
+        raise ValueError("Expected binary class labels")
+    if metric == "average_precision":
+        positive = _positive_index(classes, pos_label)
+        if positive != 1:
+            codes = (codes == positive).astype(np.uintp)
+
+    weights = None if sample_weight is None else _real_array(sample_weight)
+    if weights is not None and weights.shape != codes.shape:
+        raise ValueError("Expected one weight per observation")
+    active = codes if weights is None else codes[weights != 0]
+    if metric == "roc_auc" and active.size and active.min() == active.max():
+        # Rust requires two classes with positive mass. Python reports an
+        # undefined metric, but invalid inputs must still fail before warning.
+        if not np.isfinite(scores).all():
+            raise ValueError("ROC AUC requires finite scores")
+        if weights is not None and (not np.isfinite(weights).all() or (weights < 0).any()):
+            raise ValueError("Expected finite nonnegative weights")
+        try:
+            from sklearn.exceptions import UndefinedMetricWarning  # type: ignore[import-untyped]
+        except ImportError:
+            UndefinedMetricWarning = UserWarning
+        if classes.size == 1:
+            message = "Only one class is present in y_true. ROC AUC score is not defined in that case."
+        else:
+            message = f"No {'positive' if not active[0] else 'negative'} samples in y_true with positive weight."
+        warnings.warn(message, UndefinedMetricWarning, stacklevel=3)
+        return float("nan")
+
+    value = _native.ranking_score(metric, codes, scores, weights)
+    if metric == "average_precision" and not active.any():
+        warnings.warn("No positive class found in y_true, recall is set to one for all thresholds.",
+                      UserWarning, stacklevel=3)
+    return value
+
+
+def average_precision_score(y_true, y_score, *, pos_label=1, sample_weight=None):
+    """Binary, non-interpolated average precision. Larger scores favor pos_label."""
+    return _ranking("average_precision", y_true, y_score, sample_weight, pos_label)
+
+
+def roc_auc_score(y_true, y_score, *, sample_weight=None):
+    """Binary ROC AUC for scores of the larger label, giving half credit for ties."""
+    return _ranking("roc_auc", y_true, y_score, sample_weight)
 
 
 def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):
