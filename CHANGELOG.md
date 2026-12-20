@@ -51,6 +51,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   compute only the half of the feature product that the factorization needs.
   Fashion-MNIST fit fell from 43.09 s to 237 ms on an Apple M5 Pro,
   with the same predicted labels.
+- On macOS, `RidgeClassifier` scores large dense multiclass batches with
+  Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
+  responses were about 1.9× faster in an eight-round repeat with the same
+  labels. Rounding can affect nearly tied scores.
 - Tall, unweighted sparse `Ridge` fits with indicator columns can count
   column co-occurrences once instead of revisiting the training rows
   at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)
