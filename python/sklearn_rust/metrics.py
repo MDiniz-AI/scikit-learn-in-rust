@@ -294,30 +294,51 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
 
+def _curve_axis(values):
+    from ._base import _label_array, _real_array
+
+    axis = _vector(_label_array(values))
+    # Form wide integer differences and sums before rounding to float64.
+    if axis.dtype.kind in "iu" and axis.size and (axis.min() < -(2**53) or axis.max() > 2**53):
+        return axis.astype(object)
+    if axis.dtype.kind == "O" and all(isinstance(v, int) for v in axis.flat):
+        return axis
+    return _real_array(axis)
+
+
+def _area_at_float_limits(x, y):
+    """A finite area can have an overflowing width or an underflowing half-height."""
+    from fractions import Fraction
+    from itertools import pairwise
+
+    if any(a.dtype.kind == "f" and not np.isfinite(a).all() for a in (x, y)):
+        return float("nan")
+    points = zip(map(Fraction, x), map(Fraction, y))
+    total = sum(abs(b - a) * (u + v) for (a, u), (b, v) in pairwise(points))
+    try:
+        return float(total / 2)
+    except OverflowError:
+        return float("inf") if total > 0 else -float("inf")
+
+
 def auc(x, y):
     """Trapezoidal area through ordered points, with increasing or decreasing x.
 
     Repeated x coordinates contribute zero width. For average precision use
     average_precision_score instead: it does not interpolate between cutoffs.
     """
-    from ._base import _label_array, _real_array
-
-    x, y = _vectors(_vector(_label_array(x)), _vector(_real_array(y)))
+    x, y = _vectors(_curve_axis(x), _curve_axis(y))
     if x.size < 2:
         raise ValueError("At least 2 points are needed to compute area under curve")
-    # Subtract wide integers before converting to float. Python integers
-    # also avoid unsigned wrap on descending axes and signed overflow.
-    if x.dtype.kind in "iu" and (x.min() < -(2**53) or x.max() > 2**53):
-        x = x.astype(object)
-    elif x.dtype.kind != "O" or not all(isinstance(v, int) for v in x):
-        x = _real_array(x)
-    widths = np.diff(x)
-    if (widths < 0).any():
-        if (widths > 0).any():
-            raise ValueError("x is neither increasing nor decreasing")
-        widths = -widths
-    half = y * 0.5
-    return float(np.sum(widths.astype(float, copy=False) * (half[:-1] + half[1:])))
+    if (x[1:] < x[:-1]).any() and (x[1:] > x[:-1]).any():
+        raise ValueError("x is neither increasing nor decreasing")
+    try:
+        with np.errstate(over="raise", under="raise"):
+            widths = np.abs(np.diff(x).astype(float, copy=False))
+            heights = (y[:-1] + y[1:]).astype(float, copy=False) * 0.5
+            return float(np.sum(widths * heights))
+    except FloatingPointError:
+        return _area_at_float_limits(x, y)
 
 
 def _rank_values(raw):
