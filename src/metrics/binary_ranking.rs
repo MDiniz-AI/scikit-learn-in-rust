@@ -1,6 +1,21 @@
 //! Each distinct score contributes one `[negatives, positives]` pair, whether
 //! obtained by sorting a batch or by counting integer levels as they arrive.
-use crate::Result;
+use crate::{Labels, Result, Vector};
+
+pub(super) fn auc_positive(actual: &Labels, scores: &Vector) -> Result<usize> {
+    if actual.is_empty() || scores.len() != actual.len() {
+        return Err("expected one score per nonempty observation");
+    }
+    let lo = *actual.iter().min().unwrap();
+    let hi = *actual.iter().max().unwrap();
+    if lo == hi || actual.iter().any(|&y| y != lo && y != hi) {
+        return Err("binary ROC AUC requires exactly two labels");
+    }
+    if scores.iter().any(|s| !s.is_finite()) {
+        return Err("ROC AUC requires finite scores");
+    }
+    Ok(hi)
+}
 
 pub(super) fn average_precision_from_counts(descending: impl Iterator<Item = [usize; 2]>) -> f64 {
     let (mut selected, mut hits) = (0, 0);

@@ -79,6 +79,74 @@ fn auc_matches_all_pairs_including_ties_signed_zeros_and_reversed_rankings() {
 }
 
 #[test]
+fn weighted_rankings_match_replication_with_ties_and_ignored_rows() {
+    use native::{
+        average_precision_score_with_sample_weight as ap, roc_auc_score_with_sample_weight as auc,
+    };
+    let y = array![0, 1, 1, 0, 1, 0];
+    let scores = array![2., 1., -0., 0., 0., -3.];
+    let labels = y.mapv(|v| if v == 0 { 7 } else { usize::MAX });
+    for mut pattern in 1..3_usize.pow(6) {
+        let w = Vector::from_shape_fn(6, |_| {
+            let count = [0., 1., 3.][pattern % 3];
+            pattern /= 3;
+            count
+        });
+        let ids: Vec<_> = (0..6)
+            .flat_map(|i| std::iter::repeat_n(i, w[i] as usize))
+            .collect();
+        let expanded = Labels::from_iter(ids.iter().map(|&i| y[i]));
+        let ranked = Vector::from_iter(ids.iter().map(|&i| scores[i]));
+        let expected = native::average_precision_score(&expanded, &ranked).unwrap();
+        assert!((ap(&y, &scores, &w).unwrap() - expected).abs() < 1e-15);
+        let actual = auc(&labels, &scores, &w);
+        if let Ok(expected) = native::roc_auc_score(&expanded, &ranked) {
+            assert!((actual.unwrap() - expected).abs() < 1e-15);
+        } else {
+            assert!(actual.is_err());
+        }
+    }
+}
+
+#[test]
+fn extreme_weights_preserve_early_precision_and_cross_class_pairs() {
+    use native::{
+        average_precision_score_with_sample_weight as ap, roc_auc_score_with_sample_weight as auc,
+    };
+    let labels = array![1, 0, 1, 0];
+    let scores = array![2., 1., 1., 0.];
+    let tiny = f64::from_bits(1);
+    let huge = f64::MAX;
+    for w in [
+        array![tiny, tiny, tiny, tiny],
+        array![huge, huge, huge, huge],
+        array![tiny, tiny, tiny, huge],
+    ] {
+        assert!((ap(&labels, &scores, &w).unwrap() - 5. / 6.).abs() < 1e-15);
+    }
+    for w in [
+        array![tiny, huge, tiny, huge],
+        array![huge, tiny, huge, tiny],
+    ] {
+        assert_eq!(auc(&labels, &scores, &w), Ok(0.875));
+    }
+    for w in [
+        Vector::zeros(4),
+        Vector::ones(3),
+        array![1., -1., 1., 1.],
+        array![1., f64::NAN, 1., 1.],
+        array![1., 1., 1., f64::INFINITY],
+    ] {
+        assert!(ap(&labels, &scores, &w).is_err());
+        assert!(auc(&labels, &scores, &w).is_err());
+    }
+    let w = array![1., 0., 1., 1.];
+    let bad = array![2., f64::NAN, 1., 0.];
+    assert!(ap(&labels, &bad, &w).is_err());
+    assert!(auc(&labels, &bad, &w).is_err());
+}
+
+#[test]
 fn failed_updates_leave_counts_intact() {
     let mut stats = ClassificationStats::default();
     assert!(stats.accuracy().is_err());
