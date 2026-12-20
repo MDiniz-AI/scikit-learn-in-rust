@@ -446,6 +446,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(metrics::class_prf, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::probability_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::ranking_score, m)?)?;
+    m.add_function(wrap_pyfunction!(metrics::threshold_counts, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::tweedie, m)?)?;
     m.add_class::<Scale>()?;
