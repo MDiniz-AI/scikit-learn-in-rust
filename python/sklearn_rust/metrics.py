@@ -310,7 +310,7 @@ def _rank_values(raw):
     return _real_array(raw), None
 
 
-def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
+def _ranking(metric, y_true, y_score, sample_weight, pos_label=None, max_fpr=None):
     from ._base import _Classifier, _label_array, _real_array
 
     y, raw = _vectors(_vector(_label_array(y_true)), _vector(_label_array(y_score)))
@@ -341,7 +341,7 @@ def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
         _undefined(message)
         return float("nan")
 
-    value = _native.ranking_score(metric, codes, scores, weights)
+    value = _native.ranking_score(metric, codes, scores, weights, max_fpr)
     if metric == "average_precision" and not active.any():
         warnings.warn("No positive class found in y_true, recall is set to one for all thresholds.",
                       UserWarning, stacklevel=3)
@@ -353,9 +353,15 @@ def average_precision_score(y_true, y_score, *, pos_label=1, sample_weight=None)
     return _ranking("average_precision", y_true, y_score, sample_weight, pos_label)
 
 
-def roc_auc_score(y_true, y_score, *, sample_weight=None):
-    """Binary ROC AUC for scores of the larger label, giving half credit for ties."""
-    return _ranking("roc_auc", y_true, y_score, sample_weight)
+def roc_auc_score(y_true, y_score, *, sample_weight=None, max_fpr=None):
+    """Binary ROC AUC for scores of the larger label, giving half credit for ties.
+
+    With 0 < max_fpr < 1, return the standardized area up to that false
+    positive rate. The diagonal scores 0.5 and a perfect ranking scores 1.
+    """
+    if max_fpr is not None and (not isinstance(max_fpr, Real) or not 0 < max_fpr <= 1):
+        raise ValueError("max_fpr must be in (0, 1]")
+    return _ranking("roc_auc", y_true, y_score, sample_weight, max_fpr=max_fpr)
 
 
 def _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate=False):
