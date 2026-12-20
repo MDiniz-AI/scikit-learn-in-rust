@@ -181,7 +181,8 @@ def render(host, rows, old, new):
            f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
            f"one thread requested per engine.\n")
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
-    sparse_count = sum(r.get("ridge_reference") == "sparse" for r in rows)
+    sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
+    sparse_count = len(sparse_rows)
     checked = reference_count - sparse_count
     identical = sum(r["quality"]["baseline"]["sha256"] == r["quality"]["rust"]["sha256"] for r in rows)
     yield ("**Every triple is old Rust / new Rust / Python.** The last column is old Rust time "
@@ -195,9 +196,10 @@ def render(host, rows, old, new):
                "on every output. See the per-case maximum errors below.\n")
     if sparse_count:
         yield ("Sparse indicator Ridge used an independent normal-equation solve. New Rust "
-                "agreed within 1e-8 and scikit-learn within 1e-7 absolute error; "
-               "scikit-learn used LSQR at tolerance 1e-10 on Rossmann and sparse conjugate "
-               "gradients at tolerance 1e-12 on Taxi.\n")
+               "agreed within 1e-8 and scikit-learn within 1e-7 absolute error. "
+               "scikit-learn solver settings: " + "; ".join(
+                   f"{r['name']} {r['sklearn_options']['solver']} at tol={r['sklearn_options']['tol']:g}"
+                   for r in sparse_rows) + ".\n")
     yield (f"{host['rounds']} round(s) × {host['repeats']} timed calls per engine after a separate "
            "RSS warm-up. Median of round medians. For repeated seeds or folds: mean quality, "
            "median times and speedups, maximum sampled RSS. These are local measurements. "
@@ -215,12 +217,17 @@ def render(host, rows, old, new):
                "used its default without replacement.") + " Tree draws differ across libraries.\n")
     for r in rows:
         notes = []
-        if r.get("naive") is not None:
+        if r["name"] == "taxi":
+            notes.append(f"training pickup-zone median {r['naive']:.6f} min MAE; "
+                         f"pickup zone/hour/weekend median {r['source']['pickup_time_median_mae']:.6f} min")
+        elif r.get("naive") is not None:
             notes.append(f"control {r['naive']:.6f}")
         if r.get("margin_gap"):
             notes.append(f"max absolute old/new margin difference {r['margin_gap']['baseline']:.3g}")
         if r.get("ridge_errors"):
-            notes.append("max absolute error vs augmented solve " + triplet(lambda e: r["ridge_errors"][e], ".3g"))
+            reference = "sparse" if r.get("ridge_reference") == "sparse" else "augmented"
+            notes.append(f"max absolute error vs {reference} solve " +
+                         triplet(lambda e: r["ridge_errors"][e], ".3g"))
         if "reconstruction_mse" in r["source"]:
             notes.append(f"PCA reconstruction MSE {r['source']['reconstruction_mse']:.6f}")
         if "shared_pca_ms" in r["source"]:
@@ -257,6 +264,17 @@ def render(host, rows, old, new):
                    f"{spread(row, e, 'fit')} | {spread(row, e, 'predict')} | "
                    f"{1000 * timing(row, e, 'predict') / q:.3f} | {peak(row, e, ['fit']):.1f} | "
                    f"{peak(row, e, ['predict']):.1f} |")
+    profiled = [r for r in rows if "csr_conversion" in r["trials"][0]["rust"]]
+    if profiled:
+        yield "\n## CSR conversion in isolation\n"
+        yield "Medians of round medians (ms). These calls were measured separately from fit and response.\n"
+        yield "| Case | Old Rust train | New Rust train | Old Rust query | New Rust query |"
+        yield "|---|---:|---:|---:|---:|"
+        for row in profiled:
+            conversions = [median(t[e]["csr_conversion"][phase]["median_ms"] for t in row["trials"])
+                           for phase in ("train", "query") for e in ENGINES[:2]]
+            values = " | ".join(f"{value:,.3f}" for value in conversions)
+            yield f"| {title(row)} | {values} |"
     yield "\n## Data and split notes\n"
     yield ("Controls: training mean or class priors for the original numeric splits, item means "
            "for movies, prevalence for anomaly detection, persistence for electricity, BM25 for "
