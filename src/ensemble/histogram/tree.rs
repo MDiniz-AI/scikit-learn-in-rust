@@ -4,7 +4,7 @@ use super::{
     features::Features,
 };
 use crate::Result;
-use ndarray::{ArrayView1, ArrayViewMut1};
+use ndarray::ArrayView1;
 use std::{cmp::Ordering, collections::BinaryHeap, ops::Range};
 
 /// Children occupy adjacent slots `left` and `left + 1`. A threshold of
@@ -264,7 +264,7 @@ pub(super) fn grow(
     derivatives: &[(f64, f64)],
     options: HistBoostingOptions,
     features: &mut Features,
-    mut scores: ArrayViewMut1<'_, f64>,
+    mut apply: impl FnMut(&[usize], &mut f64) -> Result<()>,
 ) -> Result<HistTree> {
     let search = Search {
         bins,
@@ -286,15 +286,19 @@ pub(super) fn grow(
         }],
         depth: 0,
     };
+    // Finalize each leaf once, including an unsplit root. Non-smooth losses
+    // replace the provisional Newton value with a fitted residual quantile.
+    let mut finish = |node: &mut HistNode, ids: &[usize]| {
+        let HistNode::Leaf { value, .. } = node else {
+            unreachable!("only leaves can be finalized");
+        };
+        apply(ids, value)
+    };
     let Some(split) = search.best(train, root, 0, features)? else {
+        finish(&mut tree.nodes[0], train)?;
         return Ok(tree);
     };
     let mut rows = train.to_vec();
-    let mut apply = |ids: &[usize], value: f64| {
-        for &i in ids {
-            scores[i] += value;
-        }
-    };
     let mut pending = BinaryHeap::from([Pending {
         id: 0,
         rows: 0..rows.len(),
@@ -355,7 +359,7 @@ pub(super) fn grow(
                     split,
                 });
             } else {
-                apply(&rows[part], value);
+                finish(&mut tree.nodes[child], &rows[part])?;
             }
         }
         if full {
@@ -364,10 +368,7 @@ pub(super) fn grow(
     }
     // The leaf budget can leave otherwise splittable nodes in the queue.
     for node in pending {
-        let HistNode::Leaf { value, .. } = tree.nodes[node.id] else {
-            unreachable!("only leaves can be pending");
-        };
-        apply(&rows[node.rows], value);
+        finish(&mut tree.nodes[node.id], &rows[node.rows])?;
     }
     Ok(tree)
 }
