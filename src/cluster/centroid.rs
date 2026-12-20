@@ -10,6 +10,7 @@ use crate::{
 };
 use rayon::prelude::*;
 
+mod bounds;
 #[cfg(test)]
 mod study;
 
@@ -260,26 +261,41 @@ impl<'a> Batch<'a> {
             rows: vec![(0, 0.); self.len()],
             inertia: 0.,
         };
-        self.reassign(centers, &mut assigned)?;
+        self.reassign(centers, &mut assigned, None)?;
         Ok(assigned)
     }
 
-    // Compare labels before overwriting them. Lloyd needs only one row
-    // buffer, even when it takes many steps to reach a stable partition.
-    fn reassign(self, centers: &Matrix, assigned: &mut Assignments) -> Result<bool> {
+    // Compare labels before overwriting them. Every row needs its exact
+    // new distance both for inertia and for possible empty-cluster repair.
+    fn reassign(
+        self,
+        centers: &Matrix,
+        assigned: &mut Assignments,
+        previous: Option<(&Matrix, &mut [f64])>,
+    ) -> Result<bool> {
         let metric = Distances::for_search(self.x, centers, self.len())?;
-        let changed = assigned
-            .rows
-            .par_iter_mut()
-            .with_min_len(512)
-            .enumerate()
-            .map(|(i, pair)| {
-                let old = pair.0;
-                *pair = metric.nearest(self.row(i));
-                pair.0 != old
-            })
-            // Do not short-circuit: every distance is needed for the update.
-            .reduce(|| false, |a, b| a | b);
+        let changed = match (previous, &metric.tiles, self.x) {
+            (Some((old, lower)), Some(tiles), Features::Dense(x)) => {
+                tiles.reassign(x, old, centers, &mut assigned.rows, lower)
+            }
+            (previous, _, _) => {
+                // A failed packing allocation must not leave stale bounds.
+                if let Some((_, lower)) = previous {
+                    lower.fill(0.);
+                }
+                assigned
+                    .rows
+                    .par_iter_mut()
+                    .with_min_len(512)
+                    .enumerate()
+                    .map(|(i, pair)| {
+                        let old = pair.0;
+                        *pair = metric.nearest(self.row(i));
+                        pair.0 != old
+                    })
+                    .reduce(|| false, |a, b| a | b)
+            }
+        };
         assigned.inertia = assigned
             .rows
             .iter()
@@ -300,6 +316,7 @@ impl<'a> Batch<'a> {
         threshold: f64,
     ) -> Result<(Matrix, Assignments, usize)> {
         let mut assigned = self.assign(&centers)?;
+        let mut lower = None;
         let mut iterations = 0;
         let mut changed = true;
         while iterations < max_iter {
@@ -309,8 +326,17 @@ impl<'a> Batch<'a> {
             }
             let (next, _) = self.update(&centers, &assigned, None)?;
             let moved = shift(&centers, &next);
+            // Early center moves are large. Skip the extra work altogether
+            // if the first two updates already stabilized the partition.
+            if iterations == 3 && iterations < max_iter {
+                lower = bounds::workspace(self, &centers);
+            }
+            changed = self.reassign(
+                &next,
+                &mut assigned,
+                lower.as_deref_mut().map(|v| (&centers, v)),
+            )?;
             centers = next;
-            changed = self.reassign(&centers, &mut assigned)?;
             if moved <= threshold {
                 break;
             }
@@ -327,37 +353,53 @@ impl<'a> Batch<'a> {
     ) -> Result<(Matrix, Vector)> {
         let k = centers.nrows();
         let mut mass = Vector::zeros(k);
-        for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            mass[j] += self.weight(i);
-        }
         let mut sums = Matrix::zeros(centers.dim());
-        if let Some(counts) = previous {
-            for (j, &old) in counts.iter().enumerate() {
-                if mass[j] > 0. {
-                    sums.row_mut(j).scaled_add(old, &centers.row(j));
-                }
-            }
-        }
-        if let Features::Dense(x) = self.x
-            && let Some(data) = x.as_slice()
-            && x.ncols() >= 16
+        let dense = match self.x {
+            Features::Dense(x) if x.ncols() >= 16 => x.as_slice(),
+            _ => None,
+        };
+        let p = centers.ncols();
+        if let Some(data) = dense
+            && self.ids.is_none()
+            && self.weights.is_none()
+            && previous.is_none()
         {
-            let p = x.ncols();
+            // For an unweighted full batch, count and accumulate in one pass.
             let dest = sums.as_slice_mut().unwrap();
-            for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-                let start = self.row(i) * p;
-                let weight = self.weight(i);
-                for (total, &value) in dest[j * p..(j + 1) * p]
-                    .iter_mut()
-                    .zip(&data[start..start + p])
-                {
-                    *total += weight * value;
+            for (&(j, _), row) in assignments.rows.iter().zip(data.chunks_exact(p)) {
+                mass[j] += 1.;
+                for (total, value) in dest[j * p..(j + 1) * p].iter_mut().zip(row) {
+                    *total += value;
                 }
             }
         } else {
             for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-                let w = self.weight(i);
-                self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+                mass[j] += self.weight(i);
+            }
+            if let Some(counts) = previous {
+                for (j, &old) in counts.iter().enumerate() {
+                    if mass[j] > 0. {
+                        sums.row_mut(j).scaled_add(old, &centers.row(j));
+                    }
+                }
+            }
+            if let Some(data) = dense {
+                let dest = sums.as_slice_mut().unwrap();
+                for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                    let start = self.row(i) * p;
+                    let weight = self.weight(i);
+                    for (total, &value) in dest[j * p..(j + 1) * p]
+                        .iter_mut()
+                        .zip(&data[start..start + p])
+                    {
+                        *total += weight * value;
+                    }
+                }
+            } else {
+                for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                    let w = self.weight(i);
+                    self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+                }
             }
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
@@ -442,6 +484,8 @@ enum Tiles {
 }
 
 impl Tiles {
+    const MAX_VALUES: usize = (8 << 20) / size_of::<f64>();
+
     fn new(centers: &Matrix) -> Option<Self> {
         let k = centers.nrows();
         // Prefer the original eight lanes when padding costs the same.
@@ -458,7 +502,7 @@ impl Tiles {
     fn pack<const N: usize>(centers: &Matrix) -> Option<Vec<[f64; N]>> {
         let (k, p) = centers.dim();
         let len = k.div_ceil(N) * p;
-        if len > (8 << 20) / size_of::<[f64; N]>() {
+        if len > Self::MAX_VALUES / N {
             return None;
         }
         let mut tiles = Vec::new();
@@ -474,27 +518,27 @@ impl Tiles {
         Some(tiles)
     }
 
-    fn nearest(&self, row: &[f64]) -> (usize, f64) {
-        // Keep reduction to a single winner outside the arithmetic kernel.
-        // Inlining it here can make LLVM unpack and repack the vector sums
-        // on every feature for widths that aren't powers of two.
-        #[inline(never)]
-        fn distances<const N: usize>(tile: &[[f64; N]], row: &[f64]) -> [f64; N] {
-            let mut sums = [0.; N];
-            // Vectorize across centers while retaining feature-order sums.
-            // Subtracting the coordinates first also preserves near ties.
-            for (&value, axis) in row.iter().zip(tile) {
-                for i in 0..N {
-                    sums[i] += (value - axis[i]).powi(2);
-                }
+    // Keep reduction outside the arithmetic kernel. Inlining it can make
+    // LLVM unpack and repack vector sums on every feature for non-powers of two.
+    #[inline(never)]
+    fn distances<const N: usize>(tile: &[[f64; N]], row: &[f64]) -> [f64; N] {
+        let mut sums = [0.; N];
+        // Vectorize across centers while retaining feature-order sums.
+        // Subtracting the coordinates first also preserves near ties.
+        for (&value, axis) in row.iter().zip(tile) {
+            for i in 0..N {
+                sums[i] += (value - axis[i]).powi(2);
             }
-            sums
         }
+        sums
+    }
+
+    fn nearest(&self, row: &[f64]) -> (usize, f64) {
         fn scan<const N: usize>(tiles: &[[f64; N]], row: &[f64]) -> (usize, f64) {
             closest(
                 tiles
                     .chunks_exact(row.len())
-                    .flat_map(|tile| distances(tile, row)),
+                    .flat_map(|tile| Tiles::distances(tile, row)),
             )
         }
         match self {
@@ -616,7 +660,12 @@ impl<'a> Distances<'a> {
 // Prediction needs no per-row distance storage. Keep the inertia overflow
 // check with a bounded number of partial sums merged in input order.
 pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels> {
-    x.validate(|_| true)?;
+    // Every dense distance visits every coordinate. With finite centers, a
+    // NaN or infinity leaves the row's best distance at infinity. Let the
+    // inertia check catch it instead of reading the entire query twice.
+    if !matches!(x, Features::Dense(a) if !a.is_empty() && a.ncols() == centers.ncols()) {
+        x.validate(|_| true)?;
+    }
     let metric = Distances::for_search(x, centers, x.shape().0)?;
     let mut labels = vec![0; x.shape().0];
     let size = 1024.max(labels.len().div_ceil(64));
@@ -634,6 +683,7 @@ pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels
         })
         .collect();
     if !sums.into_iter().sum::<f64>().is_finite() {
+        x.validate(|_| true)?;
         return Err("inertia overflow; rescale X or weights");
     }
     Ok(Labels::from_vec(labels))

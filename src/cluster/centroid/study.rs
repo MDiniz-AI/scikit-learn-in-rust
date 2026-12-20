@@ -71,6 +71,20 @@ fn dense_assignment_keeps_near_ties_and_the_last_unpadded_center() -> Result<()>
 }
 
 #[test]
+fn nonfinite_queries_and_distance_overflow_remain_distinct() {
+    for (p, k) in [(1, 2), (3, 4), (15, 3), (257, 10)] {
+        let centers = Matrix::zeros((k, p));
+        let mut x = Matrix::zeros((1025, p));
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            x[[1024, p - 1]] = bad;
+            let err = nearest_labels((&x).into(), &centers).unwrap_err();
+            assert!(err.contains(if bad.is_finite() { "overflow" } else { "NaN" }));
+        }
+        assert!(nearest_labels((&Matrix::zeros((0, p))).into(), &centers).is_err());
+    }
+}
+
+#[test]
 fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> {
     for p in [32, 784] {
         for k in 7..=10 {
@@ -96,6 +110,55 @@ fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> 
                 (centers_b, fit_b.rows, fit_b.inertia, iters_b)
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn wide_lloyd_matches_full_scans_after_empty_cluster_repair() -> Result<()> {
+    // Exercise each packing width, including a partial block and padded lanes.
+    for (n, k) in [(513, 8), (514, 9), (515, 11), (1027, 17)] {
+        let (x, centers, weights) = fixture(n, 257, k);
+        let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+        let plain = Batch::new((&column_major).into(), Some(&weights))?;
+        let batch = Batch::new((&x).into(), Some(&weights))?;
+        let (a, fit, steps) = batch.lloyd(centers.clone(), 12, 0.)?;
+        let (b, expected, count) = plain.lloyd(centers, 12, 0.)?;
+        assert_eq!(
+            (a, fit.rows, fit.inertia, steps),
+            (b, expected.rows, expected.inertia, count)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn moving_winners_rescan_on_ties_and_uncertain_norms() -> Result<()> {
+    let mut x = Matrix::zeros((515, 256));
+    x[[1, 0]] = 1.0_f64.next_up();
+    x[[2, 0]] = 1.0_f64.next_down();
+    x[[3, 0]] = 1.;
+    let weights = Vector::ones(x.nrows());
+    let batch = Batch::new((&x).into(), None)?;
+    let mut centers = Matrix::from_elem((10, 256), 5.);
+    centers.row_mut(0).fill(0.);
+    centers[[0, 0]] = 2.;
+    centers.row_mut(9).fill(0.);
+    let mut assigned = batch.assign(&centers)?;
+    let mut lower = super::bounds::workspace(batch, &centers).unwrap();
+    // Center 9 starts on top of the origin, then moves beyond its rival.
+    // Trying the previous winner is cheap but can no longer certify it.
+    for value in [0., 0.25, 1., 2., 3., 1e160, 0., 1e-160] {
+        let old = centers.clone();
+        centers[[9, 0]] = value;
+        let expected = direct(&x, &centers, &weights);
+        let changed = assigned.labels() != expected.labels();
+        assert_eq!(
+            batch.reassign(&centers, &mut assigned, Some((&old, &mut lower)))?,
+            changed
+        );
+        assert_eq!(assigned.rows, expected.rows);
+        assert_eq!(assigned.inertia, expected.inertia);
     }
     Ok(())
 }
@@ -139,6 +202,63 @@ fn profile_dense_lloyd() -> Result<()> {
             println!(
                 "{{\"rows\":{n},\"features\":{p},\"centers\":{k},\"prepare_ms\":{prepare:?},\
                  \"assign_ms\":{assign:?},\"update_ms\":{update:?},\"predict_ms\":{predict:?}}}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
+fn profile_unit_updates() -> Result<()> {
+    // Repair the duplicate start before timing, so sorting distant rows
+    // doesn't obscure the cost of the ordinary, unweighted pass.
+    for (n, p) in [(60000, 32), (1797, 64), (8192, 128), (4096, 784)] {
+        let (x, centers, _) = fixture(n, p, 10);
+        let batch = Batch::new((&x).into(), None)?;
+        let (centers, assignments, _) = batch.lloyd(centers, 1, 0.)?;
+        let update = || batch.update(&centers, &assignments, None);
+        let ones = Vector::ones(n);
+        let weighted = Batch::new((&x).into(), Some(&ones))?;
+        let expected = weighted.update(&centers, &assignments, None)?;
+        assert!(expected.1.iter().all(|&mass| mass > 0.));
+        assert_eq!(update()?, expected);
+        let times = elapsed_ms(|| {
+            black_box(update().unwrap());
+        });
+        println!("{{\"rows\":{n},\"features\":{p},\"centers\":10,\"update_ms\":{times:?}}}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
+fn profile_lloyd_iterations() -> Result<()> {
+    use crate::mt19937::Mt19937;
+
+    // Time a sequence of center moves, not just the first assignment. Vary
+    // separation to cover both stable winners and overlapping clusters.
+    let (n, k) = (2048, 10);
+    for p in [32, 128, 784] {
+        for separation in [0., 0.3, 2.] {
+            let mut rng = Mt19937::new(642);
+            let means = Matrix::from_shape_fn((k, p), |_| rng.normal() * separation);
+            let x = Matrix::from_shape_fn((n, p), |(i, j)| means[[i % k, j]] + rng.normal());
+            let weights = Vector::from_shape_fn(n, |i| (i % 13) as f64 / 4.);
+            let batch = Batch::new((&x).into(), Some(&weights))?;
+            let start = Matrix::from_shape_fn((k, p), |(i, j)| x[[i, j]]);
+            let fit = || batch.lloyd(start.clone(), 12, 0.);
+            let (centers, rows, steps) = fit()?;
+            let expected = direct(&x, &centers, &weights);
+            assert_eq!(rows.rows, expected.rows);
+            assert_eq!(rows.inertia, expected.inertia);
+            let times = elapsed_ms(|| {
+                black_box(fit().unwrap());
+            });
+            println!(
+                "{{\"rows\":{n},\"features\":{p},\"centers\":{k},\"separation\":{separation},\
+                 \"steps\":{steps},\"inertia\":{},\"fit_ms\":{times:?}}}",
+                rows.inertia
             );
         }
     }

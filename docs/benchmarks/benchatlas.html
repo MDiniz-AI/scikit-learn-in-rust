@@ -43,6 +43,7 @@
       <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
+      <p class="key" id="boundsOverviewNote" hidden>Only MNIST pixels used distance bounds. <a href="#bounds">When can K-means skip the scan?</a></p>
       <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
     </figure>
   </div>
@@ -121,7 +122,8 @@
           <option value="blocks">Copying in blocks only · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="histogram">Histogram boosting · 7 cases</option>
-          <option value="lloyd">K-means · 5 cases</option>
+          <option value="bounds">K-means bounds · 5 cases</option>
+          <option value="lloyd">K-means packing · 5 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -381,6 +383,27 @@
         <p class="key"><a href="../research/bike-losses.jsonl" download>Final trials ↓</a> · <a href="../research/bike-losses-initial.jsonl" download>First run ↓</a> · <a href="../research/bike-losses-slopes.jsonl" download>Precision fix ↓</a></p>
       </div>
     </div>
+    <div class="two" id="bounds">
+      <div>
+        <h3>MNIST · when can a point keep its center?</h3>
+        <p>After each move, Rust checks whether another center could tie or beat the previous winner. If none can, it only needs the distance to that winner. This saved 36.3% of training time at the median of six paired rounds on MNIST pixels.</p>
+        <p>Both Rust builds kept the same centers, inertia and step counts. Scikit-learn still trained and answered faster in every pixel round. All three returned the same labels.</p>
+        <p class="key"><a href="?run=bounds&amp;case=mnist-cluster-pixels#results">Explore pixels</a> · <a href="?run=bounds&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md">Why the first version changed</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bounds-measures">
+          <caption>MNIST pixels · 60,000 training rows, 10,000 queries · six rounds</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>2,665.12</td><td>1,733.61</td><td>971.98</td></tr>
+            <tr><th scope="row">Response · ms</th><td>15.42</td><td>14.42</td><td>5.03</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>907.9</td><td>908.0</td><td>916.4</td></tr>
+          </tbody>
+        </table>
+        <p>Prediction uses full scans. Removing a second pass over dense queries helped reverse an earlier slowdown. The smaller Digits and PCA32 fits were mixed.</p>
+        <p class="key"><a href="../research/lloyd-bounds-confirm.jsonl" download>Confirmation ↓</a> · <a href="../research/lloyd-bounds.jsonl" download>First comparison ↓</a> · <a href="../research/lloyd-bounds-repeat.jsonl" download>Eight-round diagnostic ↓</a></p>
+      </div>
+    </div>
     <div class="two" id="lloyd">
       <div>
         <h3>MNIST · ten centers, ten distances</h3>
@@ -489,7 +512,8 @@
       <a href="../research/logistic-query-wrappers.jsonl" download>Copying in blocks only ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
-      <a href="../research/lloyd-tiles.jsonl" download>K-means ↓</a>
+      <a href="../research/lloyd-bounds-confirm.jsonl" download>K-means bounds ↓</a>
+      <a href="../research/lloyd-tiles.jsonl" download>K-means packing ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
