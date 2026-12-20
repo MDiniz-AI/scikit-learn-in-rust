@@ -14,6 +14,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Integrate increasing or decreasing curve coordinates with Python
+  `metrics.auc`. [Compare precision–recall area with average precision](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - `roc_auc_score(max_fpr=...)` and Rust’s `partial_roc_auc_score` measure
   standardized binary ROC area under a false positive rate limit.
   [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
