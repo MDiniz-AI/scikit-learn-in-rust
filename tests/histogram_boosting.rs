@@ -368,6 +368,37 @@ fn packed_and_strided_queries_agree_at_every_stage_and_across_tile_edges() -> Re
 }
 
 #[test]
+fn training_loss_matches_rerouting_each_weighted_multiclass_stage() -> Result<()> {
+    let x = Matrix::from_shape_fn((257, 9), |(i, j)| match (i * (2 * j + 1) + j) % 37 {
+        0 => f64::NAN,
+        1 => f64::INFINITY,
+        k => k as f64,
+    });
+    let y = Labels::from_shape_fn(x.nrows(), |i| (i / 7 + i % 2) % 3);
+    let w = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64);
+    // A capped tree can have both terminal leaves and leaves with pending
+    // splits. Without a leaf cap the depth limit ends growth instead.
+    for leaves in [Some(2), Some(6), None] {
+        let fit = HistGradientBoostingClassifier::new()
+            .with_max_iter(7)
+            .with_max_leaf_nodes(leaves)
+            .with_max_depth(Some(4))
+            .with_min_samples_leaf(3)
+            .with_max_features(0.75)
+            .with_max_bins(16)
+            .fit_with_sample_weight(&x, &y, &w)?;
+        if let Some(limit) = leaves {
+            assert!(fit.trees().iter().any(|t| t.n_leaves() == limit));
+        }
+        for (stage, p) in fit.staged_predict_proba(x.clone())?.enumerate() {
+            let loss: f64 = (0..y.len()).map(|i| -w[i] * p[[i, y[i]]].ln()).sum();
+            close(fit.train_loss[stage + 1], loss / w.sum());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn stopping_counts_from_baseline_and_keeps_the_last_stage() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![0., 0., 2., 2.];

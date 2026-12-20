@@ -4,7 +4,7 @@ use super::{
     features::Features,
 };
 use crate::Result;
-use ndarray::ArrayView1;
+use ndarray::{ArrayView1, ArrayViewMut1};
 use std::{cmp::Ordering, collections::BinaryHeap, ops::Range};
 
 /// Children occupy adjacent slots `left` and `left + 1`. A threshold of
@@ -264,6 +264,7 @@ pub(super) fn grow(
     derivatives: &[(f64, f64)],
     options: HistBoostingOptions,
     features: &mut Features,
+    mut scores: ArrayViewMut1<'_, f64>,
 ) -> Result<HistTree> {
     let search = Search {
         bins,
@@ -289,6 +290,11 @@ pub(super) fn grow(
         return Ok(tree);
     };
     let mut rows = train.to_vec();
+    let mut apply = |ids: &[usize], value: f64| {
+        for &i in ids {
+            scores[i] += value;
+        }
+    };
     let mut pending = BinaryHeap::from([Pending {
         id: 0,
         rows: 0..rows.len(),
@@ -313,15 +319,15 @@ pub(super) fn grow(
         };
         tree.depth = tree.depth.max(depth + 1);
         let full = options.max_leaf_nodes == Some(tree.n_leaves() + 1);
+        // Partition even the last split: the disjoint leaf ranges now give
+        // the training predictions without another traversal of the tree.
         let mut mid = range.start;
-        if !full {
-            let col = &bins.columns[split.feature];
-            for i in range.clone() {
-                let bin = col[rows[i]];
-                if bin as usize <= split.bin || (bin == MISSING && split.missing_left) {
-                    rows.swap(mid, i);
-                    mid += 1;
-                }
+        let col = &bins.columns[split.feature];
+        for i in range.clone() {
+            let bin = col[rows[i]];
+            if bin as usize <= split.bin || (bin == MISSING && split.missing_left) {
+                rows.swap(mid, i);
+                mid += 1;
             }
         }
         for (stats, part) in split
@@ -329,6 +335,7 @@ pub(super) fn grow(
             .into_iter()
             .zip([range.start..mid, mid..range.end])
         {
+            debug_assert_eq!(stats.count, part.len());
             let value = -stats.g / (stats.h + options.l2_regularization) * options.learning_rate;
             if !value.is_finite() {
                 return Err("histogram Newton step overflow");
@@ -347,11 +354,20 @@ pub(super) fn grow(
                     depth: depth + 1,
                     split,
                 });
+            } else {
+                apply(&rows[part], value);
             }
         }
         if full {
             break;
         }
+    }
+    // The leaf budget can leave otherwise splittable nodes in the queue.
+    for node in pending {
+        let HistNode::Leaf { value, .. } = tree.nodes[node.id] else {
+            unreachable!("only leaves can be pending");
+        };
+        apply(&rows[node.rows], value);
     }
     Ok(tree)
 }
