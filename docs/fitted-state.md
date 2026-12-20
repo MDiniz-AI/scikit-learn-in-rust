@@ -118,6 +118,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
+  Python `LogisticRegression` pickles from before `l1_ratio` reload with
+  `l1_ratio=0` and `solver="auto"`; previously fitted models report
+  `solver_="lbfgs"`.
 - Python [LinearSVR](svm.md#can-a-zero-weight-row-overflow) and
   [LinearSVC](svm.md#which-class-wins-a-tie) save the fitted coefficients,
   intercepts and stopping diagnostics. The classifier also keeps the class
