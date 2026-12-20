@@ -11,6 +11,29 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_clock_replay_rejects_changed_order_timer_or_split_replay_memory(self):
+        from benchatlas_report import load, validate_trial, verify_replay
+
+        frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v6/screen.jsonl"
+        host, rows = load([frozen])
+        host.update(benchmark_version=7, screen_sha256=sha256(frozen.read_bytes()).hexdigest())
+        verify_replay(host, rows, frozen)
+        with self.assertRaisesRegex(ValueError, "cpu_resolution_s"):
+            verify_replay(dict(host, cpu_resolution_s=host["cpu_resolution_s"] * 2), rows, frozen)
+        first = rows[0]["trials"][0]
+        rows[0]["trials"][0] = dict(reversed(first.items()))
+        with self.assertRaisesRegex(ValueError, "engine order"):
+            verify_replay(host, rows, frozen)
+
+        stream = next(r for r in rows if r["model"] == "online")
+        trial, = stream["trials"]
+        # Both phases are internally consistent but cannot come from a single replay.
+        query = trial["rust"]["predict"]
+        query["baseline_mib"] += 1
+        query["peak_mib"] += 1
+        with self.assertRaisesRegex(ValueError, "replay RSS"):
+            validate_trial(trial, host["repeats"], cpu=True, online=True)
+
     def test_recurring_gaps_need_same_phase_variant_and_reference_on_both_clocks(self):
         from benchatlas_report import repeated_gaps
 

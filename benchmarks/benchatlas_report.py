@@ -41,6 +41,9 @@ def validate_trial(trial, repeats, cpu=False, online=False):
             if online != ("replay" in run) or (online and any(
                     "cpu_trials_ms" in s or "cpu_median_ms" in s for s in phases.values())):
                 raise ValueError(f"inconsistent {engine} CPU scope")
+            if online and any(run["fit"][k] != run["predict"][k]
+                              for k in ("baseline_mib", "peak_mib", "extra_mib")):
+                raise ValueError(f"inconsistent {engine} replay RSS")
             clocks = {"replay": run["replay"]} if online else phases
             for phase, stats in clocks.items():
                 times = stats.get("cpu_trials_ms", [])
@@ -182,6 +185,10 @@ def verify_replay(host, rows, screen):
                         raise ValueError(f"{key}: changed {engine} {field}")
         if host.get("benchmark_version", 0) >= 4:
             for trial, original in zip(row["trials"], ref["trials"], strict=True):
+                # The recorder inserts engines in execution order. A different
+                # order can change which worker runs under load in a short screen.
+                if host["benchmark_version"] >= 7 and list(trial) != list(original):
+                    raise ValueError(f"{key}: changed engine order")
                 if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
                     raise ValueError(f"{key}: changed historical Rust extension")
                 wrapper = original["baseline"].get("wrapper_sha256")
