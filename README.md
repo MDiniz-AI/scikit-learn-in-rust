@@ -330,10 +330,13 @@ Both require `alpha > 0` and report `n_iter_`, `dual_gap_` and `converged_`.
 For `ElasticNet(l1_ratio=0)`, the equivalent ridge penalty is `alpha * n_samples`
 because the two estimators scale the squared error differently.
 
-`LogisticRegression` fits binary and multiclass models on dense or CSR data
-with L-BFGS. Set `alpha` for L2 regularization (equivalently `1 / C`).
-Sample weights and `class_weight="balanced"` are supported. See the
-[held-out Iris comparison](tests/test_linear_model.py).
+`LogisticRegression` fits binary and multiclass models on dense or CSR data.
+Set `alpha` (equivalently `1 / C`) for the penalty strength. In Python, use
+`l1_ratio=0` for L2, `l1_ratio=1` for L1 or a fraction for elastic net.
+Rust callers can pass the ratio to `fit_elastic`. The intercept stays free.
+With `solver="auto"`, a positive L1 penalty selects orthant-wise L-BFGS
+(`solver_="owl-qn"`); all other fits use L-BFGS. Explicit `solver="lbfgs"`
+requires zero L1 strength. See the [weighted fits and held-out Iris comparison](tests/test_linear_model.py).
 
 `LogisticRegressionCV` tunes penalties and L1 ratios on stratified folds by default.
 Each path warm-starts the next fit and shares the dense or CSR matrix
