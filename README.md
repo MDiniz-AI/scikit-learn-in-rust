@@ -523,9 +523,12 @@ by AIC or BIC. [Sign changes, interpolation and selection checks →](tests/lars
 `QuantileRegressor` estimates a conditional percentile. For example,
 `.with_quantile(0.9)` charges nine times as much for underprediction as
 for overprediction. Set `alpha` to penalize the absolute slopes. The solver
-works directly on weighted dense or CSR rows, using a small dense matrix
-for the active coefficients. Compare `objective` with `y.dot(&fit.dual)`
-to check the fit. [Dual certificates and sparse examples →](tests/quantile.rs)
+works directly on weighted dense or CSR rows. If `fit_intercept` is
+false and each row selects at most one group with a unit indicator,
+each slope has its own weighted quantile problem. Rust solves these
+independently. Other designs use a dense matrix for the active coefficients.
+Compare `objective` with `y.dot(&fit.dual)` to check the fit.
+[Dual certificates and sparse examples →](tests/quantile.rs)
 
 `HuberRegressor` fits slopes and a noise scale together. A residual beyond
 `epsilon * scale` has bounded influence on the gradient. At each trial
