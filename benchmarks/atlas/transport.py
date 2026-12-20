@@ -3,6 +3,11 @@ from .case import Case
 
 
 def taxi(path, info):
+    yield taxi_pickups(path, info)[0]
+
+
+def taxi_pickups(path, info):
+    """Return the frozen case, raw pickup features and both training-median controls."""
     import numpy as np
     import pandas as pd
     import pyarrow.parquet as parquet
@@ -28,8 +33,9 @@ def taxi(path, info):
         return np.column_stack((zone[rows], pickup[rows].dt.dayofweek, pickup[rows].dt.hour))
 
     encoder = OneHotEncoder(handle_unknown="ignore")
-    x = encoder.fit_transform(features(train))
-    q = encoder.transform(features(test))
+    training, queries = features(train), features(test)
+    x = encoder.fit_transform(training)
+    q = encoder.transform(queries)
     y, truth = minutes[train].to_numpy(), minutes[test].to_numpy()
     by_zone = minutes[train].groupby(zone[train]).median()
     control = zone[test].map(by_zone).fillna(np.median(y)).to_numpy()
@@ -45,5 +51,6 @@ def taxi(path, info):
                   excluded_invalid=int((in_month & ~valid).sum()), excluded_embargo=int(embargo.sum()),
                   queries_with_unseen_pickup_zone=int((~zone[test].isin(by_zone.index)).sum()),
                   pickup_time_median_mae=float(np.mean(np.abs(truth - time_control))))
-    yield Case("taxi", "ridge", "mae", x, y, q, truth, source,
-               naive=float(np.mean(np.abs(truth - control))))
+    case = Case("taxi", "ridge", "mae", x, y, q, truth, source,
+                naive=float(np.mean(np.abs(truth - control))))
+    return case, training, queries, control, time_control
