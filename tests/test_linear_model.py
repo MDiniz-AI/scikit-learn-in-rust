@@ -158,6 +158,39 @@ def test_logistic_sparse_penalties_match_weighted_optimum(ratio, intercept, mult
             assert not model.intercept_.any()
 
 
+@pytest.mark.parametrize("classes,cv", [(2, False), (4, True)])
+def test_logistic_large_strided_queries_keep_labels_and_tail_rows(classes, cv):
+    rng = np.random.default_rng(640)
+    x = rng.normal(size=(156, 32))
+    y = np.array(["elm", "ash", "oak", "fir"])[np.arange(len(x)) % classes]
+    model = (rust.LogisticRegressionCV(alphas=[3.], cv=2, scoring="neg_log_loss") if cv
+             else rust.LogisticRegression(alpha=3.))
+    model.fit(x, y)
+    small = rng.normal(size=(137, 32)).astype(np.float32)
+    order = rng.permutation(20483) % len(small)
+    query = np.ascontiguousarray(small[order, ::-1])[:, ::-1]
+    query.flags.writeable = False
+    for method in (model.predict, model.decision_function, model.predict_proba, model.predict_log_proba):
+        expected = method(small)[order]
+        actual = method(query)
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(query, small[order])
+
+
+def test_logistic_query_validation_reaches_the_last_block():
+    x = np.zeros((100, 32))
+    x[:, 0] = np.tile([-1., 1.], 50)
+    model = rust.LogisticRegression().fit(x, x[:, 0] > 0)
+    assert model.coef_[0, 0] > 1
+    query = np.zeros((20483, 32))
+    for value in (np.inf, np.nan, np.finfo(float).max):
+        query[-1, 0] = value
+        for method in (model.predict, model.decision_function, model.predict_proba, model.predict_log_proba):
+            with pytest.raises(ValueError):
+                method(query)
+
+
 def test_logistic_solver_selection_and_invalid_refit():
     x = [[-2.], [-1.], [1.], [2.]]
     y = [0, 1, 0, 1]

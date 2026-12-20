@@ -19,6 +19,9 @@ _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
 _Logit = TypeVar("_Logit", bound="LogisticRegression")
 _LogitCV = TypeVar("_LogitCV", bound="LogisticRegressionCV")
 
+# Each dense logistic query block becomes an owned float64 matrix (4 MiB).
+_LOGIT_BLOCK_VALUES = 1 << 19
+
 
 class _Linear(_Regressor, _Estimator):
     def _linear(self, model, x):
@@ -972,19 +975,35 @@ class LogisticRegression(_Classifier, _Estimator):
         self.gradient_norm_, self.loss_ = gradient, loss
         return self._store(model, x)
 
+    def _query(self, X, respond, *args):
+        x = self._checked_matrix(X, self.n_features_in_)
+        if hasattr(x, "tocsr") or x.size <= _LOGIT_BLOCK_VALUES:
+            return respond(_features(x), *args)
+        # Convert one block at a time, including for non-float64 inputs.
+        # The native call releases the GIL only after taking its own copy.
+        n, p = x.shape
+        batch = max(1, _LOGIT_BLOCK_VALUES // p)
+        first = respond(_features(x[:batch]), *args)
+        result = np.empty((n, *first.shape[1:]), dtype=first.dtype)
+        result[:batch] = first
+        del first
+        for i in range(batch, n, batch):
+            result[i:i + batch] = respond(_features(x[i:i + batch]), *args)
+        return result
+
     def decision_function(self, X: _Rows) -> NDArray[np.float64]:
-        scores = self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "decision")
+        scores = self._query(X, self._fitted().scores, "decision")
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X: _Rows) -> NDArray[Any]:
-        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
+        codes = self._query(X, self._fitted().predict)
         return self.classes_[codes]
 
     def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
-        return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "log")
+        return self._query(X, self._fitted().scores, "log")
 
     def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
-        return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "probability")
+        return self._query(X, self._fitted().scores, "probability")
 
 
 class LogisticRegressionCV(LogisticRegression):
