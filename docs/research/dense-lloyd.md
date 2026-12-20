@@ -9,6 +9,27 @@ group. Packed centers use at most 8 MiB of scratch. Center updates sum
 the same rows in the same order, using a contiguous slice on wide,
 row-major inputs.
 
+## Held-out results
+
+In [four paired rounds](dense-lloyd-benchatlas.jsonl) on the same Apple
+M5 Pro, the pixel fit improved **3.23×** and full-batch response improved
+**2.17×**. Individual pixel fit ratios were 2.38× to 4.28×. Triples read
+previous Rust (`3bc462cc`) / new Rust (`903ff112`) / scikit-learn 1.10.0.
+Times are medians of round medians; memory is the maximum sampled worker
+RSS.
+
+| Case | Adjusted Rand index | Fit, ms | Response, ms | Peak RSS, MiB |
+|---|---:|---:|---:|---:|
+| MNIST pixels | .403808 / .403808 / .403808 | 20,303.59 / 6,279.29 / 1,789.65 | 70.62 / 32.55 / 11.69 | 901.5 / 906.2 / 912.8 |
+| MNIST PCA32 | .399322 / .399322 / .399322 | 365.97 / 247.62 / 108.62 | 1.57 / 1.40 / .62 | 97.3 / 97.3 / 161.4 |
+
+Both Rust builds agreed on every held-out assignment, center, inertia
+and stopping iteration in the two MNIST cases and all three Digits
+seeds. The input hashes match the original BenchAtlas screen. The PCA
+fit and transforms took 2,067 ms once, outside the estimator clocks, and
+test reconstruction MSE was .016828. The pixel and PCA rows are
+separate workloads.
+
 ## Replay the phase profile
 
 The profile uses 4,096 rows at 32 and 784 features, with 7, 8, 9 and 10
@@ -47,6 +68,13 @@ python benchmarks/benchatlas_lloyd_profile.py --old "$OLD_TEST" --new "$NEW_TEST
 ```
 
 ## Replay the held-out results
+
+Regenerate the tables without loading the datasets:
+
+```sh
+python3 benchmarks/benchatlas_report.py docs/research/dense-lloyd-benchatlas.jsonl \
+  --old 3bc462cc --new 903ff112 --csv dense-lloyd.csv
+```
 
 Use release wheels and the [pinned BenchAtlas runner at `a6061a71`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/a6061a71cf60e601c82bd15afcad27a843e848d0/benchmarks)
 with [the pinned dependencies and data](benchatlas-746357ff/README.md#measure-again).

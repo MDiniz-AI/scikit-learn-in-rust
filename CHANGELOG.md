@@ -40,7 +40,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Dense K-means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md)
   can group center comparisons for wide rows and update centers using
   contiguous slices. Distances retain the original feature order and
-  equal distances still select the first center.
+  equal distances still select the first center. MNIST pixel fit took
+  6.28 s instead of 20.30 s on an Apple M5 Pro with the same assignments.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
