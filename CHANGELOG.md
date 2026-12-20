@@ -36,7 +36,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - Tall, unweighted sparse `Ridge` fits with indicator columns can count
   column co-occurrences once instead of revisiting the training rows
-  at every solver step. The fitted objective and intercept are the same.
+  at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)
+  took 54 ms instead of 1,016 ms in four one-thread rounds with the same RMSPE.
 
 ### Fixed
 
