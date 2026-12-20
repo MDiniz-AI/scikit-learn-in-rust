@@ -8,7 +8,7 @@ use crate::{
     sample_weight::{self, Rules},
 };
 use nalgebra::{DMatrix, Dyn, linalg::SVD};
-use ndarray::ArrayView2;
+use ndarray::{ArrayView2, Zip};
 
 mod positive;
 
@@ -136,21 +136,15 @@ impl MultiLinearModel {
 }
 
 pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Result<Matrix> {
-    predict_using(x, coef, intercept, |rows, weights| rows.dot(&weights.t()))
-}
-
-pub(super) fn predict_using(
-    x: Features<'_>,
-    coef: &Matrix,
-    intercept: &Vector,
-    dense_product: impl FnOnce(&Matrix, &Matrix) -> Matrix,
-) -> Result<Matrix> {
     if x.shape().1 != coef.ncols() || intercept.len() != coef.nrows() {
         return Err("feature or response count mismatch");
     }
     x.validate(|_| true)?;
     let mut z = match x {
-        Features::Dense(a) => dense_product(a, coef),
+        #[cfg(target_os = "macos")]
+        Features::Dense(a) => super::accelerate::score_product(a, coef),
+        #[cfg(not(target_os = "macos"))]
+        Features::Dense(a) => a.dot(&coef.t()),
         Features::Sparse(a) => a.dot_transposed(coef),
     };
     z += intercept;
@@ -255,7 +249,7 @@ impl<'a> RegressionData<'a> {
         weights: Option<&'a Vector>,
     ) -> Result<Self> {
         x.validate(|_| true)?;
-        if y.is_empty() || x.shape().0 != y.nrows() || y.iter().any(|v| !v.is_finite()) {
+        if y.is_empty() || x.shape().0 != y.nrows() || !crate::finite_matrix(y) {
             return Err("expected one finite target row per sample");
         }
         sample_weight::check(weights, y.nrows(), Rules::POSITIVE)?;
@@ -281,9 +275,10 @@ impl<'a> RegressionData<'a> {
                 }
                 match self.x {
                     Features::Dense(x) => {
-                        for ((m, &v), &base) in mx.iter_mut().zip(x.row(i)).zip(x.row(first)) {
-                            *m += w * (v - base);
-                        }
+                        Zip::from(&mut mx)
+                            .and(x.row(i))
+                            .and(x.row(first))
+                            .for_each(|m, &v, &base| *m += w * (v - base));
                     }
                     Features::Sparse(x) => {
                         for (j, v) in x.row(i) {
@@ -291,9 +286,10 @@ impl<'a> RegressionData<'a> {
                         }
                     }
                 }
-                for j in 0..k {
-                    my[j] += w * (self.y[[i, j]] - self.y[[first, j]]);
-                }
+                Zip::from(&mut my)
+                    .and(self.y.row(i))
+                    .and(self.y.row(first))
+                    .for_each(|m, &v, &base| *m += w * (v - base));
             }
             mx /= mass;
             my /= mass;

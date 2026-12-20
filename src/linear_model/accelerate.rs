@@ -83,36 +83,76 @@ pub(super) fn add_gram(block: ArrayView2<'_, f64>, gram: &mut Matrix) -> bool {
     true
 }
 
-/// Multiply a large row-major query batch by all class weights.
+/// Add the cross-product of two corresponding blocks of centered rows.
+pub(super) fn add_cross(a: ArrayView2<'_, f64>, b: ArrayView2<'_, f64>, rhs: &mut Matrix) -> bool {
+    let (rows, width) = a.dim();
+    let targets = b.ncols();
+    if a.is_empty()
+        || b.is_empty()
+        || rows != b.nrows()
+        || rhs.dim() != (width, targets)
+        || a.len().max(b.len()).max(rhs.len()) > c_int::MAX as usize
+    {
+        return false;
+    }
+    let (Some(a), Some(b), Some(rhs)) = (a.as_slice(), b.as_slice(), rhs.as_slice_mut()) else {
+        return false;
+    };
+    // SAFETY: both nonempty row-major inputs are disjoint from the
+    // mutable output. A is rows × width, B is rows ×
+    // targets, and the initialized output is width × targets. The length
+    // checks bound every size and stride; BLAS retains no pointers.
+    unsafe {
+        cblas_dgemm(
+            ROW_MAJOR,
+            TRANSPOSE,
+            NO_TRANSPOSE,
+            width as c_int,
+            targets as c_int,
+            rows as c_int,
+            1.,
+            a.as_ptr(),
+            width as c_int,
+            b.as_ptr(),
+            targets as c_int,
+            1.,
+            rhs.as_mut_ptr(),
+            targets as c_int,
+        );
+    }
+    true
+}
+
+/// Multiply a large row-major query batch by all response weights.
 pub(super) fn score_product(query: &Matrix, weights: &Matrix) -> Matrix {
     gemm_scores(query, weights).unwrap_or_else(|| query.dot(&weights.t()))
 }
 
 fn gemm_scores(query: &Matrix, weights: &Matrix) -> Option<Matrix> {
     let (rows, width) = query.dim();
-    let classes = weights.nrows();
+    let targets = weights.nrows();
     if rows < 256
-        || classes < 2
+        || targets < 2
         || weights.ncols() != width
-        || query.len().saturating_mul(classes) < (1 << 21)
+        || query.len().saturating_mul(targets) < (1 << 21)
         || query.len() > c_int::MAX as usize
         || weights.len() > c_int::MAX as usize
-        || rows.checked_mul(classes)? > c_int::MAX as usize
+        || rows.checked_mul(targets)? > c_int::MAX as usize
     {
         return None;
     }
     let query = query.as_slice()?;
     let transposed = weights.t();
     let (weights, transpose, stride) = if let Some(slice) = transposed.as_slice() {
-        (slice, NO_TRANSPOSE, classes)
+        (slice, NO_TRANSPOSE, targets)
     } else {
         (weights.as_slice()?, TRANSPOSE, width)
     };
-    let mut scores = Matrix::zeros((rows, classes));
+    let mut scores = Matrix::zeros((rows, targets));
     // SAFETY: the contiguous query has rows*width entries; the right
-    // operand stores either width-by-classes or classes-by-width as
+    // operand stores either width-by-targets or targets-by-width as
     // described by transpose and stride. The disjoint output is
-    // row-major with rows*classes entries. The guards bound all sizes
+    // row-major with rows*targets entries. The guards bound all sizes
     // and strides by c_int::MAX, and BLAS retains no pointers.
     unsafe {
         cblas_dgemm(
@@ -120,7 +160,7 @@ fn gemm_scores(query: &Matrix, weights: &Matrix) -> Option<Matrix> {
             NO_TRANSPOSE,
             transpose,
             rows as c_int,
-            classes as c_int,
+            targets as c_int,
             width as c_int,
             1.,
             query.as_ptr(),
@@ -129,7 +169,7 @@ fn gemm_scores(query: &Matrix, weights: &Matrix) -> Option<Matrix> {
             stride as c_int,
             0.,
             scores.as_mut_ptr(),
-            classes as c_int,
+            targets as c_int,
         );
     }
     Some(scores)
@@ -150,6 +190,24 @@ mod tests {
         assert_eq!(gram, array![[23., -9.], [28., 41.]]);
         assert!(!add_gram(block.slice(s![..;-1, ..]), &mut gram));
         assert_eq!(gram, array![[23., -9.], [28., 41.]]);
+    }
+
+    #[test]
+    fn cross_product_accumulates_rectangular_blocks_and_rejects_bad_layouts() {
+        let a = array![[1., 2.], [3., 4.], [-1., 0.]];
+        let b = array![[2., 3., 5., 7.], [4., 1., 2., 0.], [3., -1., 0., 5.]];
+        let mut rhs = Matrix::ones((2, 4));
+        assert!(add_cross(a.view(), b.view(), &mut rhs));
+        let want = a.t().dot(&b) + 1.;
+        assert_eq!(rhs, want);
+        assert!(!add_cross(a.view(), b.slice(s![..2, ..]), &mut rhs));
+        assert!(!add_cross(a.view(), b.slice(s![.., ..;-1]), &mut rhs));
+        assert!(!add_cross(
+            a.slice(s![..0, ..]),
+            b.slice(s![..0, ..]),
+            &mut rhs
+        ));
+        assert_eq!(rhs, want);
     }
 
     #[test]

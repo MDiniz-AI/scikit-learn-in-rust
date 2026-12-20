@@ -9,7 +9,7 @@ use nalgebra::DMatrix;
 use ndarray::{Array3, ArrayView1, ArrayView2, ArrayViewMut2, Zip, linalg::general_mat_mul, s};
 
 #[cfg(target_os = "macos")]
-use super::accelerate;
+use crate::linear_model::accelerate;
 
 fn center_rows(
     mut block: ArrayViewMut2<'_, f64>,
@@ -85,7 +85,7 @@ fn products(
             // Accumulate rows of A (or columns in the dual) in bounded
             // blocks. Center before multiplying, even for large offsets.
             let len = n.max(p);
-            let lower_only = for_cholesky && !dual && dim >= 128 && cfg!(target_os = "macos");
+            let lower_only = for_cholesky && !dual && dim >= 32 && cfg!(target_os = "macos");
             let block_rows = if lower_only { 128 } else { 256 };
             let mut block = Matrix::zeros((len.min(block_rows), dim));
             // A tall fit needs AᵀB, not all n × targets centered responses.
@@ -117,7 +117,15 @@ fn products(
                         roots,
                         &c.my,
                     );
-                    general_mat_mul(1., &a.t(), &b, 1., &mut rhs);
+                    #[cfg(target_os = "macos")]
+                    let accelerated = lower_only
+                        && b.ncols() >= 8
+                        && accelerate::add_cross(a.view(), b.view(), &mut rhs);
+                    #[cfg(not(target_os = "macos"))]
+                    let accelerated = false;
+                    if !accelerated {
+                        general_mat_mul(1., &a.t(), &b, 1., &mut rhs);
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 let accelerated = lower_only && accelerate::add_gram(a.view(), &mut gram);

@@ -10,8 +10,6 @@ use crate::{
 };
 use ndarray::ArrayView2;
 
-#[cfg(target_os = "macos")]
-mod accelerate;
 mod cv;
 pub use cv::{RidgeCV, RidgeClassifierCV, RidgeSelection};
 mod indicator;
@@ -140,16 +138,6 @@ fn winner(scores: ndarray::ArrayView1<'_, f64>) -> usize {
 impl RidgeDecision {
     /// One signed margin for two classes; one score per class otherwise.
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        #[cfg(target_os = "macos")]
-        {
-            super::least_squares::predict_using(
-                x.into(),
-                &self.model.coef,
-                &self.model.intercept,
-                accelerate::score_product,
-            )
-        }
-        #[cfg(not(target_os = "macos"))]
         self.model.predict(x)
     }
 

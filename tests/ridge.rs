@@ -23,7 +23,7 @@ fn large_dense_ridge_responses_keep_class_order_and_agree_with_fallbacks() -> Re
         },
         classes: (10..26).collect(),
     };
-    let want = fit.model.predict(&x)?;
+    let want = x.dot(&fit.model.coef.t()) + &fit.model.intercept;
     assert_eq!(fit.decision_function(&x)?, want);
     assert!(fit.predict(&x)?.iter().all(|&label| label == 10));
 
@@ -161,6 +161,8 @@ fn many_ridge_targets_match_weighted_slopes_with_strided_responses() -> Result<(
             assert!((v - (base + 0.75 * signal)).abs() < 1e-9);
         }
         query[[n - 1, p - 1]] = f64::NAN;
+        assert!(fit.predict(&query).is_err());
+        query[[n - 1, p - 1]] = f64::MAX;
         assert!(fit.predict(&query).is_err());
     }
     Ok(())
