@@ -353,11 +353,20 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==280 ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
-                 if(run==='forest' &&
-                    (el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
-                     el('counts').querySelectorAll('i').length!==36 ||
-                     !el('jsonl').href.endsWith('/research/extra-trees.jsonl')))
-                     throw Error('the Extra Trees recheck is missing');
+                 if(run==='forest') {
+                     if(el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
+                        el('counts').querySelectorAll('i').length!==36 ||
+                        !el('jsonl').href.endsWith('/research/extra-trees.jsonl'))
+                         throw Error('the Extra Trees recheck is missing');
+                     el('gaps').open=true;
+                     choose('gapMetric','quality');
+                     if(!el('gapTable').hidden) throw Error('identical forest predictions counted as losses');
+                     choose('versus','sklearn');
+                     if(el('gapTable').hidden || el('gapRows').rows.length!==5 ||
+                        !el('gapRows').querySelector('a[href*="case=fraud-extra&vs=sklearn"]') ||
+                        document.documentElement.scrollWidth>innerWidth)
+                         throw Error('wrong lower-quality forest cases');
+                 }
                  if(run==='housing' &&
                     (el('variant').value!=='housing-extra-local' || !el('shape').textContent.includes('11 features') ||
                      !el('numbers').textContent.includes('Response CPU') ||

@@ -7,7 +7,7 @@
   <meta name="description" content="Inspect two Rust builds and scikit-learn on 36 BenchAtlas datasets. Compare prediction quality, fit and response time, and peak memory on each split. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css">
+  <link rel="stylesheet" href="benchatlas.css?v=2">
   <script src="benchatlas.js?v=7" defer></script>
 </head>
 <body>
@@ -68,6 +68,24 @@
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
     <p>Version 2 reruns the 70 original cases and adds a chronological NYC Yellow Taxi holdout. The original recordings compare <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and experimental Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/746357ff5d2c89526159cd8992f02e01809f7c1a"><code>746357ff</code></a>. Python means scikit-learn 1.10.0.</p>
+    <details id="gaps" hidden>
+      <summary id="gapTitle"></summary>
+      <div class="versus">
+        <label for="gapMetric">Measure</label>
+        <select id="gapMetric">
+          <option value="response">Response time</option>
+          <option value="fit">Fit time</option>
+          <option value="rss">Peak memory</option>
+          <option value="quality">Prediction quality</option>
+        </select>
+        <a href="#overview">Change comparison ↑</a>
+      </div>
+      <p id="gapNote" class="key" aria-live="polite"></p>
+      <table class="paired" id="gapTable" aria-describedby="gapNote">
+        <thead><tr><th scope="col">Case</th><th scope="col">New Rust</th><th scope="col" id="gapReference"></th><th scope="col" id="gapDetail"></th></tr></thead>
+        <tbody id="gapRows"></tbody>
+      </table>
+    </details>
     <div class="controls">
       <label>Recording
         <select id="run">

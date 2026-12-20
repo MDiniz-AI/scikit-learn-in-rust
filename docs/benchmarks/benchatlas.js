@@ -81,6 +81,13 @@ const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine
 const fit = (r, e) => time(r, e, 'fit');
 const response = (r, e) => time(r, e, 'predict');
 const cpuTime = (r, e, phase) => time(r, e, phase, 'cpu_median_ms');
+const measures = {
+  fit: ['Fit time', fit, 'ms'],
+  response: ['Response time', response, 'ms'],
+  rss: ['Peak memory', rss, 'MiB'],
+  quality: ['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]
+};
+const referenceName = other => other === 'sklearn' ? 'scikit-learn' : 'old Rust';
 
 function element(name, text, className) {
   const node = document.createElement(name);
@@ -92,11 +99,12 @@ function element(name, text, className) {
 function overview(rows, run) {
   const other = el('versus').value;
   const includeQuality = Object.hasOwn(comparisons, run);
-  const facets = [['Fit time', fit], ['Response time', response], ['Peak memory', rss]];
-  if (includeQuality) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
+  const losses = {};
   el('counts').replaceChildren();
-  for (const [label, measure] of facets) {
-    const quality = label === 'Prediction quality';
+  for (const [key, [label, measure]] of Object.entries(measures)) {
+    const quality = key === 'quality';
+    if (quality && !includeQuality) continue;
+    losses[key] = [];
     const group = element('div', '', 'count');
     const tiles = element('div', '', 'tiles');
     tiles.setAttribute('aria-hidden', 'true');
@@ -107,6 +115,7 @@ function overview(rows, run) {
       const gap = (quality && metrics[row.metric].endsWith('↑') ? -1 : 1) * (newValue - oldValue);
       if (gap < 0) lower++;
       if (gap === 0) equal++;
+      if (gap > 0) losses[key].push({row, gap, newValue, oldValue});
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
       const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
       tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
@@ -114,7 +123,7 @@ function overview(rows, run) {
     }
     const line = element('div', label, 'line');
     line.append(element('b', `${lower} / ${rows.length} ${quality ? 'better' : 'lower'}`),
-      element('span', `${rows.length - lower - equal} ${quality ? 'worse' : 'higher'}, ${equal} equal`, 'sr-only'));
+      element('span', `${losses[key].length} ${quality ? 'worse' : 'higher'}, ${equal} equal`, quality ? 'key' : 'sr-only'));
     group.append(line, tiles);
     el('counts').append(group);
   }
@@ -123,7 +132,42 @@ function overview(rows, run) {
   better.textContent = includeQuality ? 'Better' : 'Lower';
   worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
-  if (includeQuality) el(`${run}OverviewNote`).hidden = false;
+  if (includeQuality) {
+    el(`${run}OverviewNote`).hidden = false;
+    el('gaps').hidden = false;
+    el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
+    el('gapReference').textContent = referenceName(other);
+    el('gapMetric').onchange = () => showGaps(losses);
+    showGaps(losses);
+  }
+}
+
+function showGaps(losses) {
+  const key = el('gapMetric').value;
+  const [, , unit] = measures[key];
+  const rows = losses[key];
+  // Score differences have different units across tasks. List every loss
+  // in recording order instead of ranking, for example, RMSE against AUC.
+  const shown = unit ? rows.slice().sort((a, b) => b.gap - a.gap).slice(0, 5) : rows;
+  el('gapNote').textContent = !shown.length ? 'No losses on this measure in the overview.' :
+    unit ? `Largest absolute gaps in ${unit} · showing ${shown.length} of ${rows.length} higher costs.` :
+    `${rows.length} ${rows.length === 1 ? 'loss' : 'losses'} at six decimal places, in recording order.`;
+  el('gapDetail').textContent = unit ? `Extra ${unit}` : 'Metric';
+  el('gapRows').replaceChildren();
+  el('gapTable').hidden = !shown.length;
+  const format = value => unit ? number(value) : value.toFixed(6);
+  for (const {row, newValue, oldValue, gap} of shown) {
+    const tr = el('gapRows').insertRow();
+    const th = element('th');
+    th.scope = 'row';
+    const link = element('a', `${datasets[row.name]} · ${variant(row)}`);
+    link.href = caseURL(row);
+    th.append(link);
+    tr.append(th);
+    tr.insertCell().textContent = format(newValue);
+    tr.insertCell().textContent = format(oldValue);
+    tr.insertCell().textContent = unit ? number(gap) : metrics[row.metric];
+  }
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -251,9 +295,8 @@ function display(row, host, updateURL) {
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
   const other = el('versus').value;
-  const reference = other === 'sklearn' ? 'scikit-learn' : 'old Rust';
   const delta = measure => change(measure(row, other), measure(row, 'rust'));
-  el('comparison').textContent = `New Rust vs ${reference}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
+  el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
   el('raw').textContent = JSON.stringify({host, row}, null, 2);
   el('status').textContent = '';
@@ -297,6 +340,8 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
+  el('gaps').hidden = true;
+  el('gaps').open = false;
   for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
