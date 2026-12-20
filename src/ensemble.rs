@@ -23,7 +23,7 @@ mod histogram;
 pub use histogram::{
     FittedHistGradientBoostingClassifier, FittedHistGradientBoostingRegressor, HistBoostedTrees,
     HistBoostingOptions, HistBoostingSeeds, HistGradientBoostingClassifier,
-    HistGradientBoostingRegressor, HistNode, HistTree,
+    HistGradientBoostingRegressor, HistNode, HistRegressionLoss, HistTree,
 };
 
 mod isolation_forest;

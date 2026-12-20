@@ -592,15 +592,51 @@ to 0.5: each prediction now moves halfway from 3, to **1.5** and **6**.
    count the draws without weighting again. Supplying all ones changes
    the seeded sampling algorithm compared with omitting weights.
 4. [Grow the tree](../src/ensemble/histogram/tree.rs) on all training
-   rows. A NaN gets a learned direction. If none arrived at that split,
-   new NaNs follow the larger child, right on a tie. Infinities are
+   rows. A NaN gets a learned direction. With no observed NaNs, new
+   NaNs follow the larger child, right on a tie. Median and quantile
+   trees check the whole training column for NaNs; squared error and
+   classification check the rows reaching the split. Infinities are
    observed values. Numeric cuts are capped at `1e300`; undefined
    interpolations give no usable cut. A `+∞` split isolates missing rows.
+
+### Which percentile does a leaf predict?
+
+For a conditional median, use `loss="absolute_error"`. For an upper
+estimate, choose a percentile explicitly:
+
+```python
+from sklearn_rust import HistGradientBoostingRegressor
+
+upper = HistGradientBoostingRegressor(loss="quantile", quantile=0.9, random_state=42)
+upper.fit(X_train, y_train, sample_weight=weights)
+predictions = upper.predict(X_test)
+```
+
+In Rust, call `fit_with_loss(&x, &y, Some(&weights), HistRegressionLoss::Quantile(0.9))`
+or choose `HistRegressionLoss::AbsoluteError`. A quantile must be strictly
+between zero and one. Each fit estimates one percentile; independently
+fitted bounds can cross. On [Bike Sharing](research/bike-losses.md), the
+10th and 90th percentiles covered 76.18% of held-out hours.
+
+The baseline uses only the training targets. On **0, 1, 2, 4, 6, 8, 10,
+1000**, the median without weights is **5**, halfway between 4 and 6.
+With eight unit weights the median is **4**, the first value to reach
+half the total mass. The 25th percentile is **1.75** without weights
+and **1** with unit weights. Zero-weight rows can count toward the leaf
+size but add no mass to this distribution.
+
+Each round fits a split to the loss gradients, then takes the same
+[percentile of the residuals](../src/ensemble/histogram/loss.rs)
+within each leaf. The learning rate scales this step. L2 regularization
+affects split selection but does not shrink the percentile itself.
+At `quantile=0.5`, pinball loss is half the absolute error, so the
+same prediction gives a different score and stopping tolerance matters.
 
 ### What can I predict in Python?
 
 Both builds use the [Rust histogram estimators](../src/ensemble/histogram.rs)
-for dense numeric features, log loss and half squared error. Sample weights
+for dense numeric features. Classification uses log loss. Regression
+supports half squared error, absolute error and pinball loss. Sample weights
 must be finite and nonnegative, with positive mass in each used partition.
 The classifier keeps sorted labels seen only at zero weight. Three labels
 still give three trees per stage and three probability columns. A single

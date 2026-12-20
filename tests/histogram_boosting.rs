@@ -12,6 +12,102 @@ fn regressor() -> HistGradientBoostingRegressor {
 }
 
 #[test]
+fn residual_percentiles_distinguish_interpolation_from_unit_weights() -> Result<()> {
+    use HistRegressionLoss::{AbsoluteError, Quantile};
+    let x = Matrix::from_shape_fn((8, 1), |(i, _)| i as f64);
+    let y = array![0., 1., 2., 4., 6., 8., 10., 1000.];
+    let w = Vector::ones(8);
+    let cfg = regressor()
+        .with_max_leaf_nodes(Some(2))
+        .with_min_samples_leaf(2);
+    for (weights, loss, baseline, cut, left, right, cost) in [
+        (None, AbsoluteError, 5., 4, 1.5, 9., 125.125),
+        (Some(&w), AbsoluteError, 4., 3, 1., 8., 125.25),
+        (None, Quantile(0.5), 5., 4, 1.5, 9., 62.5625),
+        (None, Quantile(0.25), 1.75, 2, 0.25, 4.5, 31.765625),
+        (Some(&w), Quantile(0.25), 1., 2, 0., 4., 31.71875),
+    ] {
+        let fit = cfg.fit_with_loss(&x, &y, weights, loss)?;
+        assert_eq!(fit.baseline(), &array![baseline]);
+        let expected = Vector::from_shape_fn(8, |i| if i < cut { left } else { right });
+        assert_eq!(fit.predict(&x)?, expected);
+        close(fit.train_loss[1], cost);
+    }
+    for q in [0., 1., -0.5, f64::INFINITY, f64::NAN] {
+        assert!(cfg.fit_with_loss(&x, &y, None, Quantile(q)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn pinball_equal_counts_keep_the_first_split_across_different_bins() -> Result<()> {
+    let y = Vector::from_shape_fn(18, |i| i as f64);
+    let mut x = Matrix::from_shape_fn((18, 2), |(i, j)| {
+        (i >= 14) as u8 as f64 + (j == 0 && i >= 3) as u8 as f64
+    });
+    x.swap([13, 0], [14, 0]);
+    // Both left children take 14 overpredictions, but one adds them
+    // as 3 + 11 rows. The two partitions disagree on rows 13 and 14.
+    let fit = regressor()
+        .with_l2_regularization(1.)
+        .with_max_leaf_nodes(Some(2))
+        .fit_with_loss(&x, &y, None, HistRegressionLoss::Quantile(0.9))?;
+    let pred = fit.predict(&x)?;
+    for (i, &value) in pred.iter().enumerate() {
+        close(value, if x[[i, 0]] <= 1.5 { 11.7 } else { 16.7 });
+    }
+    Ok(())
+}
+
+#[test]
+fn every_finished_leaf_fits_its_own_weighted_residuals() -> Result<()> {
+    let x = Matrix::from_shape_fn((257, 5), |(i, j)| ((i * (j + 1) + j) % 29) as f64);
+    let w = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64);
+    let y = Vector::from_shape_fn(x.nrows(), |i| {
+        if w[i] == 0. {
+            1e100
+        } else {
+            x[[i, 0]] * x[[i, 1]] + (i % 17) as f64
+        }
+    });
+    let cfg = regressor()
+        .with_max_iter(7)
+        .with_learning_rate(0.25)
+        .with_l2_regularization(3.)
+        .with_max_leaf_nodes(Some(5))
+        .with_max_features(0.8);
+    let fit = cfg.fit_with_loss(&x, &y, Some(&w), HistRegressionLoss::Quantile(0.75))?;
+    assert!(fit.trees().iter().any(|tree| tree.n_leaves() == 5));
+    let ids = fit.apply(&x)?;
+    let mut before = Vector::from_elem(y.len(), fit.baseline()[0]);
+    for (stage, after) in fit.staged_predict(x.clone())?.enumerate() {
+        for (id, node) in fit.trees()[stage].nodes().iter().enumerate() {
+            let HistNode::Leaf { value, .. } = node else {
+                continue;
+            };
+            // Replicate integer weights for a direct upper-quartile check.
+            let mut residuals: Vec<_> = (0..y.len())
+                .filter(|&i| ids[[i, stage]] == id)
+                .flat_map(|i| std::iter::repeat_n(y[i] - before[i], w[i] as usize))
+                .collect();
+            residuals.sort_unstable_by(f64::total_cmp);
+            let rank = (3 * residuals.len()).div_ceil(4);
+            close(*value, residuals[rank - 1] * 0.25);
+        }
+        let cost: f64 = (0..y.len())
+            .map(|i| {
+                let r = y[i] - after[i];
+                w[i] * (0.75 * r).max(-0.25 * r)
+            })
+            .sum();
+        close(fit.train_loss[stage + 1], cost / w.sum());
+        before = after;
+    }
+    assert_eq!(fit.predict(&x)?, before);
+    Ok(())
+}
+
+#[test]
 fn regularized_gain_and_leaves_use_the_missing_bin() -> Result<()> {
     let x = array![[1.], [2.], [3.], [4.], [f64::NAN], [f64::NAN]];
     let model = regressor()

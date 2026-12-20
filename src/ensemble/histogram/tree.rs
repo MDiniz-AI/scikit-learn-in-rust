@@ -4,7 +4,7 @@ use super::{
     features::Features,
 };
 use crate::Result;
-use ndarray::{ArrayView1, ArrayViewMut1};
+use ndarray::ArrayView1;
 use std::{cmp::Ordering, collections::BinaryHeap, ops::Range};
 
 /// Children occupy adjacent slots `left` and `left + 1`. A threshold of
@@ -129,6 +129,7 @@ struct Search<'a> {
     bins: &'a Bins,
     derivatives: &'a [(f64, f64)],
     options: HistBoostingOptions,
+    residual_leaves: bool,
 }
 
 impl Search<'_> {
@@ -214,6 +215,11 @@ impl Search<'_> {
             suffix[j] = hist[j].add(suffix[j + 1]);
         }
         let missing = hist[MISSING as usize];
+        // Discrete gradients tie often. For median and quantile trees,
+        // match the reference's pass over all missing-right cuts first.
+        // Its fallback uses the training column, not just this node.
+        // Keep the established node-local routing of the smooth losses.
+        let right_first = self.residual_leaves && self.bins.has_missing[feature];
         let mut prefix = Stats::default();
         for j in 0..n {
             prefix = prefix.add(hist[j]);
@@ -237,13 +243,19 @@ impl Search<'_> {
                 if !gain.is_finite() {
                     return Err("histogram split gain overflow");
                 }
-                if gain > best.as_ref().map_or(0., |s| s.gain) {
+                if gain > best.as_ref().map_or(0., |s| s.gain)
+                    || (right_first
+                        && !move_missing
+                        && best.as_ref().is_some_and(|s| {
+                            s.feature == feature && s.missing_left && s.gain == gain
+                        }))
+                {
                     *best = Some(Split {
                         feature,
                         // If no larger observed bin exists, this is
                         // a pure missingness test, even on new values.
                         bin: if right.count == 0 { n - 1 } else { j },
-                        missing_left: if missing.count == 0 {
+                        missing_left: if missing.count == 0 && !right_first {
                             a.count > b.count
                         } else {
                             move_missing
@@ -264,12 +276,14 @@ pub(super) fn grow(
     derivatives: &[(f64, f64)],
     options: HistBoostingOptions,
     features: &mut Features,
-    mut scores: ArrayViewMut1<'_, f64>,
+    residual_leaves: bool,
+    mut apply: impl FnMut(&[usize], &mut f64) -> Result<()>,
 ) -> Result<HistTree> {
     let search = Search {
         bins,
         derivatives,
         options,
+        residual_leaves,
     };
     let mut root = Stats::default();
     for &i in train {
@@ -286,15 +300,19 @@ pub(super) fn grow(
         }],
         depth: 0,
     };
+    // Finalize each leaf once, including an unsplit root. Non-smooth losses
+    // replace the provisional Newton value with a fitted residual quantile.
+    let mut finish = |node: &mut HistNode, ids: &[usize]| {
+        let HistNode::Leaf { value, .. } = node else {
+            unreachable!("only leaves can be finalized");
+        };
+        apply(ids, value)
+    };
     let Some(split) = search.best(train, root, 0, features)? else {
+        finish(&mut tree.nodes[0], train)?;
         return Ok(tree);
     };
     let mut rows = train.to_vec();
-    let mut apply = |ids: &[usize], value: f64| {
-        for &i in ids {
-            scores[i] += value;
-        }
-    };
     let mut pending = BinaryHeap::from([Pending {
         id: 0,
         rows: 0..rows.len(),
@@ -355,7 +373,7 @@ pub(super) fn grow(
                     split,
                 });
             } else {
-                apply(&rows[part], value);
+                finish(&mut tree.nodes[child], &rows[part])?;
             }
         }
         if full {
@@ -364,10 +382,7 @@ pub(super) fn grow(
     }
     // The leaf budget can leave otherwise splittable nodes in the queue.
     for node in pending {
-        let HistNode::Leaf { value, .. } = tree.nodes[node.id] else {
-            unreachable!("only leaves can be pending");
-        };
-        apply(&rows[node.rows], value);
+        finish(&mut tree.nodes[node.id], &rows[node.rows])?;
     }
     Ok(tree)
 }
