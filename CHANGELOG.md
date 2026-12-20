@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
+  named metric or a callable. `return_train_score=True` adds training
+  scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).
 - Refit binary and multiclass logistic regression from previous coefficients
   with Rust `fit_from` or Python `warm_start=True`. Each fit recomputes
   class weights, penalties and convergence. [Older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md)
