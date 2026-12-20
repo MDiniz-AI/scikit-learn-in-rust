@@ -87,6 +87,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   batches adjacent training rows and queries, preserving the order of
   additions in the scores and gradients. On HAR, fit and response each
   improved about 3× with identical probabilities.
+  [Scoring adjacent classes together](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/softmax-tiles.md)
+  cut paired fit time another 28% on HAR and 24% on CoverType. Peak worker
+  memory rose by 3–4 MiB in the six-round comparison.
 - [Binary logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-logistic.md)
   now scores four rows together during training and prediction on wide,
   row-major inputs. Each score still adds features in order, and each

@@ -148,7 +148,29 @@ fn linear_scores<const N: usize>(rows: &[&[f64]; N], slopes: &[f64], bias: f64) 
 
 const BINARY_BATCH: usize = 4;
 // Keep short dots scalar: grouping the rows costs more than it saves there.
-const BINARY_MIN_FEATURES: usize = 24;
+const BATCH_MIN_FEATURES: usize = 24;
+
+const SOFTMAX_BATCH: usize = 4;
+
+// Separate scoring from the class reduction in likelihood(). LLVM can then
+// keep adjacent classes in vector lanes and still add features in order.
+#[inline(never)]
+fn softmax_scores<const C: usize>(
+    rows: [&[f64]; SOFTMAX_BATCH],
+    slopes: &[[f64; C]],
+    bias: [f64; C],
+) -> [[f64; C]; SOFTMAX_BATCH] {
+    assert!(rows.iter().all(|row| row.len() == slopes.len()));
+    let mut scores = [bias; SOFTMAX_BATCH];
+    for (j, weights) in slopes.iter().enumerate() {
+        for (row, score) in rows.iter().zip(&mut scores) {
+            for k in 0..C {
+                score[k] += row[j] * weights[k];
+            }
+        }
+    }
+    scores
+}
 
 impl Objective<'_> {
     fn dim(&self) -> usize {
@@ -212,7 +234,7 @@ impl Objective<'_> {
             }
             sum += error;
         };
-        if p >= BINARY_MIN_FEATURES {
+        if p >= BATCH_MIN_FEATURES {
             while samples.len() >= BINARY_BATCH {
                 let block: [_; BINARY_BATCH] = std::array::from_fn(|_| samples.next().unwrap());
                 let scores = linear_scores(&block.map(|s| s.0), &params[..p], bias);
@@ -295,7 +317,6 @@ impl Objective<'_> {
         params: &[f64],
         gradient: &mut [f64],
     ) -> f64 {
-        const BATCH: usize = 4;
         let p = self.x.shape().1;
         let (slopes, bias) = params.as_chunks::<C>().0.split_at(p);
         let (grad, intercept) = gradient.as_chunks_mut::<C>().0.split_at_mut(p);
@@ -306,21 +327,14 @@ impl Objective<'_> {
         let mut loss = 0.;
         while let Some(first) = active.next() {
             // A short final block repeats one valid row with zero residual.
-            let mut ids = [first; BATCH];
+            let mut ids = [first; SOFTMAX_BATCH];
             let mut count = 1;
             for (slot, i) in ids[1..].iter_mut().zip(active.by_ref()) {
                 *slot = i;
                 count += 1;
             }
             let rows = ids.map(|i| &data[i * p..(i + 1) * p]);
-            let mut scores = [initial; BATCH];
-            for (j, weights) in slopes.iter().enumerate() {
-                for (row, score) in rows.iter().zip(&mut scores) {
-                    for k in 0..C {
-                        score[k] += row[j] * weights[k];
-                    }
-                }
-            }
+            let mut scores = softmax_scores(rows, slopes, initial);
             for (&i, score) in ids.iter().zip(&mut scores[..count]) {
                 let weight = training.weights[i];
                 loss += weight * likelihood(score, self.codes[i]);
@@ -651,7 +665,7 @@ impl LogisticModel {
         let output = out.as_slice_mut().unwrap().as_chunks_mut::<C>().0;
         let mut start = 0;
         if let Some(data) = dense
-            && p >= BINARY_MIN_FEATURES
+            && p >= BATCH_MIN_FEATURES
             && n >= BINARY_BATCH
         {
             start = n - n % BINARY_BATCH;
@@ -686,11 +700,41 @@ impl LogisticModel {
         Ok(out)
     }
 
-    // A class-major fitted matrix exposes one contiguous slope vector at
-    // a time. Reuse it across eight queries without reordering any sum.
+    // Transpose just the slopes once per batch, so training and prediction
+    // share the same ordered dot products. Repeat a valid row for short tails.
+    fn class_scores<const C: usize>(&self, data: &[f64], out: &mut [f64]) {
+        let p = self.coef.ncols();
+        let slopes: Vec<[f64; C]> = (0..p)
+            .map(|j| std::array::from_fn(|k| self.coef[[k, j]]))
+            .collect();
+        let bias = std::array::from_fn(|k| self.intercept[k]);
+        out.par_chunks_mut(SOFTMAX_BATCH * C)
+            .with_min_len(128 / SOFTMAX_BATCH)
+            .zip(data.par_chunks(SOFTMAX_BATCH * p))
+            .for_each(|(dst, block)| {
+                let mut inputs = block.chunks_exact(p);
+                let rows = std::array::from_fn(|_| inputs.next().unwrap_or(&block[..p]));
+                let scores = softmax_scores(rows, &slopes, bias);
+                dst.copy_from_slice(&scores.as_flattened()[..dst.len()]);
+            });
+    }
+
     fn dense_scores(&self, data: &[f64], slopes: &[f64], out: &mut [f64]) {
         const BATCH: usize = 8;
         let (c, p) = self.coef.dim();
+        // Amortize packing over enough queries and cap the scratch at 64 KiB.
+        if p >= BATCH_MIN_FEATURES && out.len() >= 64 * c && slopes.len() <= 8192 {
+            match c {
+                3 => return self.class_scores::<3>(data, out),
+                4 => return self.class_scores::<4>(data, out),
+                5 => return self.class_scores::<5>(data, out),
+                6 => return self.class_scores::<6>(data, out),
+                7 => return self.class_scores::<7>(data, out),
+                8 => return self.class_scores::<8>(data, out),
+                _ => {}
+            }
+        }
+        // Otherwise reuse each contiguous slope vector across eight queries.
         out.par_chunks_mut(BATCH * c)
             .with_min_len(128 / BATCH)
             .zip(data.par_chunks(BATCH * p))

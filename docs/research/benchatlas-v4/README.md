@@ -59,7 +59,8 @@ Each pair below is **new Rust / scikit-learn** for the same inputs.
   had the largest fit and response gaps. Rust took 188 steps to
   scikit-learn’s 227. Its accuracy was slightly higher, but log loss was
   also higher (0.631277 vs 0.631170). On HAR, Rust took 123 steps to
-  scikit-learn’s 111. [Recheck both kernels](https://github.com/dmoliveira/scikit-learn-in-rust/issues/636).
+  scikit-learn’s 111. [Six paired rounds](../softmax-tiles.md) tested
+  faster scoring on the same two holdouts.
 - **Memory.** Logistic regression accounted for six of the seven higher
   Rust peaks. The largest differences were Santander (252 MiB) and
   Porto Seguro (206 MiB). Rust owns a dense copy before releasing the
