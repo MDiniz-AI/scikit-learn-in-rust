@@ -3,7 +3,7 @@
 | Question | Where to start |
 |---|---|
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
-| Did faster Rust fits change predictions? | [Explore 35 BenchAtlas datasets](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html) · [Replay both wheels and scikit-learn from saved measurements](docs/research/benchatlas-746357ff/README.md) |
+| Did faster Rust fits change predictions? | [Explore BenchAtlas v2: 36 datasets](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v2#results) · [Reproduce the comparison](docs/research/benchatlas-v2/README.md) · [Original study](docs/research/benchatlas-746357ff/README.md) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
 | Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Scaler layouts](#does-clipping-save-a-pass) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
 | How much does feature extraction cost? | [Dictionaries](#does-a-numeric-dictionary-need-the-training-values) · [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Dense queries](#how-much-memory-does-a-dense-query-need) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |

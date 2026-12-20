@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101417">
-  <meta name="description" content="Inspect two Rust builds and scikit-learn on 35 BenchAtlas datasets. Compare prediction quality, fit and response time, and peak memory on each split. Download the recorded trials.">
+  <meta name="description" content="Inspect two Rust builds and scikit-learn on 36 BenchAtlas datasets. Compare prediction quality, fit and response time, and peak memory on each split. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css">
-  <script src="benchatlas.js" defer></script>
+  <script src="benchatlas.js?v=2" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -22,7 +22,7 @@
       <p class="eyebrow"><i></i>BenchAtlas study &nbsp; / &nbsp; 18 Dec 2026</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
       <p class="intro">We ran two Rust builds and scikit-learn on 35 datasets. New Rust trained faster than old Rust in 47 of 70 cases. Their outputs matched exactly in 64. Six Ridge fits needed an independent numerical check.</p>
-      <div class="links"><a class="primary" href="#results">Explore the results ↓</a><a href="#insights">What held up?</a></div>
+      <div class="links"><a class="primary" href="?run=v2#results">Open version 2 · 36 datasets ↓</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -32,11 +32,12 @@
       </div>
       <div id="counts" aria-live="polite">Compared with old Rust: 47 faster fits, 49 faster responses and 47 lower memory peaks.</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
+      <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
     </figure>
   </div>
 
   <section aria-labelledby="examples">
-    <p class="eyebrow" id="examples">Three datasets, three lessons</p>
+    <p class="eyebrow" id="examples">Three lessons from the original screen</p>
     <div class="stories">
       <article>
         <h2><a href="https://dmoliveira.github.io/bench-atlas/datasets/fashion/">Fashion-MNIST</a></h2>
@@ -62,11 +63,12 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
-    <p>Old Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and experimental new Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/746357ff5d2c89526159cd8992f02e01809f7c1a"><code>746357ff</code></a> are Python extensions. Python means scikit-learn 1.10.0.</p>
+    <p>Version 2 reruns the 70 original cases and adds a chronological NYC Yellow Taxi holdout. The original recordings compare <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and experimental Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/746357ff5d2c89526159cd8992f02e01809f7c1a"><code>746357ff</code></a>. Python means scikit-learn 1.10.0.</p>
     <div class="controls">
       <label>Recording
         <select id="run">
-          <option value="screen">Main study · 70 cases</option>
+          <option value="screen">Original screen · 70 cases</option>
+          <option value="v2">Version 2 · 71 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -137,6 +139,7 @@
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md">Fashion-MNIST.</a> A shared factor and the symmetric macOS kernel cut RidgeClassifier fit from 43.09 s to 237 ms (<b>182×</b>) in four paired rounds. All 10,000 labels matched; peak worker memory went from 1,638 to 922 MiB. scikit-learn fit in 230 ms and responded in 3.24 ms, versus Rust’s 10.26 ms.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md">Rossmann.</a> Sparse Ridge fit went from 1,016 to 54 ms (<b>18.8×</b>) with the same 0.187606 RMSPE.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md">MNIST pixels.</a> K-means fit went from 20.30 to 6.28 s (<b>3.23×</b>) with the same centers and assignments. scikit-learn fit in 1.79 s.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md">Human Activity Recognition.</a> Batched logistic regression cut fit from 4.52 to 1.54 s and response from 12.27 to 4.12 ms. All probabilities matched in four paired rounds.</p>
       </div>
       <div>
         <h3>Response and quality checks</h3>
@@ -152,18 +155,18 @@
     <h2 id="methodTitle">What was held constant?</h2>
     <div class="two">
       <div>
-        <h3>Inputs and splits</h3>
+        <h3>Inputs and splits in the original screen</h3>
         <p>We used all 12 prepared splits and 23 complete local archives from the <a href="https://github.com/dmoliveira/bench-atlas/tree/0b742aab4769b17891922229da1ce40b525a969d/docs/datasets">50-dataset catalog</a>. We checked source hashes, kept supplied splits and time or group boundaries, and learned preprocessing on training rows. Digits clusters the full set without labels.</p>
         <p>Each case is a model, dataset and particular fold, seed or variant. A dataset can contribute many cases. The 70 cases aren’t independent samples, and a win by a microsecond counts as much as a win by a second.</p>
         <details>
-          <summary>Why were 15 datasets excluded?</summary>
+          <summary>Why were 15 datasets excluded from the original screen?</summary>
           <p>Camelyon17, COCO, MSLR, MVTec, Speech Commands and Criteo Click Logs lacked complete local inputs. HIGGS, OTTO, RelBench, Criteo Uplift, RetailRocket and NYC Taxi exceeded this run’s size budget. GloVe, SIFT and RCV1 needed larger retrieval or multilabel evaluations.</p>
           <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/adf5de1c76ff855ed762b6352bdaeb1e5bb89e7a/docs/benchatlas.md#workloads">All task definitions and limits ↗</a>
         </details>
       </div>
       <div>
         <h3>Clocks and memory</h3>
-        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches. The main study used one round. The recheck reports the median of four round medians.</p>
+        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study, and two per phase in version 2. The timing recheck reports the median of four round medians.</p>
         <p>RSS includes runtime, inputs and model. Sampling can miss brief peaks. Shared feature preparation, imports and scoring were outside the timers. One host can change the ranking: an earlier Cover run put Python ahead of new Rust, the opposite of this screen.</p>
         <details>
           <summary>Machine, versions and quality checks</summary>
@@ -177,16 +180,17 @@
   <section id="replay" aria-labelledby="replayTitle">
     <p class="eyebrow">04 / Reproduction</p>
     <h2 id="replayTitle">Check the numbers</h2>
-    <p>From the repository root, regenerate all 210 main measurements with Python 3’s standard library. This reads the archived results. It requires no training data.</p>
-    <pre tabindex="0"><code>python3 benchmarks/benchatlas_report.py docs/research/benchatlas-746357ff/screen.jsonl \
-  --old fdfa4413 --new 746357ff --csv atlas.csv &gt; atlas.md</code></pre>
+    <p>From the repository root, regenerate all 213 version 2 measurements with Python 3’s standard library using the recorded results.</p>
+    <pre tabindex="0"><code>python3 benchmarks/benchatlas_report.py docs/research/benchatlas-v2/screen.jsonl \
+  --csv atlas-v2.csv &gt; atlas-v2.md</code></pre>
     <div class="links">
-      <a href="../research/benchatlas-746357ff/screen.jsonl" download>Main study ↓</a>
+      <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
+      <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
       <a href="../research/benchatlas-746357ff/ecg-training.json" download>ECG training scores ↓</a>
     </div>
-    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">reproduction guide</a>. It pins the two runner versions, wheel revisions and split commands. The recordings contain measurements and hashes only.</p>
+    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2 reproduction guide</a>. The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original guide</a> describes the archived experiment. The recordings contain measurements and hashes only.</p>
   </section>
 </main>
 <footer class="wrap line">
