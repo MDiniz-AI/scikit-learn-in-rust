@@ -179,6 +179,7 @@
         </table>
         <p>The sparse lookup reproduced every prediction of the hourly model. It beat the dense calendar on fit, response and memory in all eight rounds. With the same lookup, scikit-learn used less memory than Rust.</p>
         <p class="key"><a href="?run=v2&amp;case=bike-calendar#results">Original calendar case</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md">Training windows and replay</a> · <a href="../research/bike-calendar-lookup.jsonl" download>Bike trials ↓</a></p>
+        <p class="key"><a href="#bike-losses">Did predicting the median improve the forecast?</a></p>
       </div>
       <div>
         <h3>Same predictions, lower costs</h3>
@@ -271,6 +272,28 @@
           </tbody>
         </table>
         <p class="key"><a href="../research/histogram-training.jsonl" download>All seven holdouts ↓</a> · <a href="../research/histogram-training-confirm.jsonl" download>Eight-round recheck ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="bike-losses">
+      <div>
+        <h3>Bike Sharing · how often did demand fall inside the interval?</h3>
+        <p>The 10th and 90th percentile forecasts covered <b>2,648 of 3,476 hours</b> (76.18%), short of the 80% target. The interval averaged 257 rentals wide. The bounds never crossed.</p>
+        <p>Rust and scikit-learn agreed on every median and tail forecast. Predicting the median instead of the mean raised absolute error by 7.1%. Both used the same seven calendar features and 40 trees.</p>
+        <p class="key"><a href="?run=v3&amp;case=bike-hist#results">Original histogram case</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-losses.md">All timings and the split tie</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bike-loss-measures">
+          <caption>Six rounds · same test loss to six decimals · fit in ms</caption>
+          <thead><tr><th scope="col">Forecast</th><th scope="col">Loss ↓</th><th scope="col">Rust fit</th><th scope="col">Python fit</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Mean</th><td>74.23</td><td>43.03</td><td>22.84</td></tr>
+            <tr><th scope="row">Median</th><td>79.51</td><td>43.37</td><td>33.65</td></tr>
+            <tr><th scope="row">10th percentile</th><td>18.46</td><td>38.15</td><td>44.94</td></tr>
+            <tr><th scope="row">90th percentile</th><td>15.26</td><td>40.88</td><td>49.33</td></tr>
+          </tbody>
+        </table>
+        <p>The first two rows show mean absolute error. Each tail uses its own pinball loss. Rust responded faster in all 24 pairs.</p>
+        <p class="key"><a href="../research/bike-losses.jsonl" download>Final trials ↓</a> · <a href="../research/bike-losses-initial.jsonl" download>First run ↓</a> · <a href="../research/bike-losses-slopes.jsonl" download>Precision fix ↓</a></p>
       </div>
     </div>
     <div class="two" id="lloyd">
