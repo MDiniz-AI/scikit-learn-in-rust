@@ -342,7 +342,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v4',71],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['histogram',7],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v4',71],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['softmax',2],['ridge',6],['histogram',7],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(run==='v3'||run==='v4') {
@@ -412,6 +412,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==20 ||
                      !el('jsonl').href.endsWith('/research/binary-logistic.jsonl')))
                      throw Error('the binary logistic comparison or its solver counts are missing');
+                 if(run==='softmax' &&
+                    (el('variant').value!=='cover-linear' || !el('check').textContent.includes('188 / 188 / 227') ||
+                     el('numbers').rows[1].cells[2].textContent!=='0.631277' || el('calls').rows.length!==21 ||
+                     !el('jsonl').href.endsWith('/research/softmax-tiles.jsonl')))
+                     throw Error('the CoverType steps, log loss or six-round study is missing');
                  if(run==='ridge' &&
                     (el('variant').value!=='m5-ridge' || !el('shape').textContent.includes('28 targets') ||
                      !el('check').textContent.includes('Largest change between Rust predictions') ||
@@ -479,7 +484,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "legacy case links must open the original recording"
     );
-    println!("Verified 334 BenchAtlas cases at 1280 and 320 px and paired and legacy links");
+    println!("Verified 336 BenchAtlas cases at 1280 and 320 px and paired and legacy links");
     Ok(())
 }
 
@@ -3856,6 +3861,9 @@ pub fn live() -> Result<()> {
         "research/housing-neighborhood.jsonl",
         "research/housing-neighborhood-confirm.jsonl",
         "research/binary-logistic.jsonl",
+        "research/softmax-tiles.jsonl",
+        "research/softmax-tiles-phases.jsonl",
+        "research/softmax-tiles-rejected.jsonl",
         "research/binary-logistic-confirm.jsonl",
         "research/binary-logistic-before.jsonl",
         "research/binary-logistic-after.jsonl",

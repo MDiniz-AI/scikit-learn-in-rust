@@ -172,13 +172,12 @@ fn softmax_sparse_and_dense_have_the_same_solution() -> Result<()> {
 #[test]
 fn weighted_softmax_matches_strided_fits_and_ordered_scores_across_batches() -> Result<()> {
     // Nonconsecutive labels, a bias option and a zero-weight extreme row.
-    // 19 rows exercise two full query batches and a short tail.
-    let mut x = Matrix::from_shape_fn((19, 13), |(i, j)| ((i * 17 + j * 7) as f64).sin());
+    let mut x = Matrix::from_shape_fn((19, 27), |(i, j)| ((i * 17 + j * 7) as f64).sin());
     x.row_mut(0).fill(1e300);
     let strided = x.t().as_standard_layout().into_owned().reversed_axes();
     let weights = Vector::from_shape_fn(19, |i| (i % 5) as f64 / 3.);
-    let q = Matrix::from_shape_fn((19, 13), |(i, j)| ((i * 3 + j * 13) as f64).cos());
-    let sparse = csr::Features::from(&q).to_csr()?;
+    // Exercise the eight-query fallback and every four-query packed tail.
+    let q = Matrix::from_shape_fn((67, x.ncols()), |(i, j)| ((i * 3 + j * 13) as f64).cos());
     for classes in 3..=9 {
         let y = Labels::from_shape_fn(19, |i| 41 + 7 * (i % classes));
         for intercept in [false, true] {
@@ -194,8 +193,15 @@ fn weighted_softmax_matches_strided_fits_and_ordered_scores_across_batches() -> 
                     z + q[[i, j]] * fit.weight_matrix()[[k, j]]
                 })
             });
-            assert_eq!(fit.decision_function(&q)?, expected);
-            assert_eq!(fit.predict_proba(&q)?, fit.predict_proba(&sparse)?);
+            for n in [19, 63, 64, 65, 66, 67] {
+                let batch = q.slice(ndarray::s![..n, ..]).to_owned();
+                let sparse = csr::Features::from(&batch).to_csr()?;
+                assert_eq!(
+                    fit.decision_function(&batch)?,
+                    expected.slice(ndarray::s![..n, ..])
+                );
+                assert_eq!(fit.predict_proba(&batch)?, fit.predict_proba(&sparse)?);
+            }
             assert!(fit.decision_function(&Matrix::zeros((8, 12))).is_err());
         }
     }
