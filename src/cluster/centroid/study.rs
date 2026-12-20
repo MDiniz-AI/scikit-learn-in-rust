@@ -210,6 +210,29 @@ fn profile_dense_lloyd() -> Result<()> {
 
 #[test]
 #[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
+fn profile_unit_updates() -> Result<()> {
+    // Repair the duplicate start before timing, so sorting distant rows
+    // doesn't obscure the cost of the ordinary, unweighted pass.
+    for (n, p) in [(60000, 32), (1797, 64), (8192, 128), (4096, 784)] {
+        let (x, centers, _) = fixture(n, p, 10);
+        let batch = Batch::new((&x).into(), None)?;
+        let (centers, assignments, _) = batch.lloyd(centers, 1, 0.)?;
+        let update = || batch.update(&centers, &assignments, None);
+        let ones = Vector::ones(n);
+        let weighted = Batch::new((&x).into(), Some(&ones))?;
+        let expected = weighted.update(&centers, &assignments, None)?;
+        assert!(expected.1.iter().all(|&mass| mass > 0.));
+        assert_eq!(update()?, expected);
+        let times = elapsed_ms(|| {
+            black_box(update().unwrap());
+        });
+        println!("{{\"rows\":{n},\"features\":{p},\"centers\":10,\"update_ms\":{times:?}}}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
 fn profile_lloyd_iterations() -> Result<()> {
     use crate::mt19937::Mt19937;
 
