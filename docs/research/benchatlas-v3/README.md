@@ -80,7 +80,9 @@ The v3 wheel includes the [CSR buffer](../csr-input-buffers.md),
 [Extra Trees](../extra-trees.md), [binary logistic](../binary-logistic.md)
 and [multi-output Ridge](../ridge-products.md) changes. The
 [Bike](../bike-calendar.md) and [Housing](../housing-neighborhood.md)
-recipe experiments use different features and stay separate.
+recipe experiments use different features and stay separate. The
+[Bike loss comparison](../bike-losses.md) held the histogram features
+fixed and tested medians and prediction intervals after v3.
 
 ## What reproduced?
 

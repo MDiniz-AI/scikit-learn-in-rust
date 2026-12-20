@@ -592,8 +592,10 @@ to 0.5: each prediction now moves halfway from 3, to **1.5** and **6**.
    count the draws without weighting again. Supplying all ones changes
    the seeded sampling algorithm compared with omitting weights.
 4. [Grow the tree](../src/ensemble/histogram/tree.rs) on all training
-   rows. A NaN gets a learned direction. If none arrived at that split,
-   new NaNs follow the larger child, right on a tie. Infinities are
+   rows. A NaN gets a learned direction. With no observed NaNs, new
+   NaNs follow the larger child, right on a tie. Median and quantile
+   trees check the whole training column for NaNs; squared error and
+   classification check the rows reaching the split. Infinities are
    observed values. Numeric cuts are capped at `1e300`; undefined
    interpolations give no usable cut. A `+∞` split isolates missing rows.
 
@@ -613,7 +615,8 @@ predictions = upper.predict(X_test)
 In Rust, call `fit_with_loss(&x, &y, Some(&weights), HistRegressionLoss::Quantile(0.9))`
 or choose `HistRegressionLoss::AbsoluteError`. A quantile must be strictly
 between zero and one. Each fit estimates one percentile; independently
-fitted bounds can cross.
+fitted bounds can cross. On [Bike Sharing](research/bike-losses.md), the
+10th and 90th percentiles covered 76.18% of held-out hours.
 
 The baseline uses only the training targets. On **0, 1, 2, 4, 6, 8, 10,
 1000**, the median without weights is **5**, halfway between 4 and 6.
