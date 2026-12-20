@@ -9,9 +9,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 **Rust migration:** exhaustive matches on `DistanceMetric` need a
 `SquaredEuclidean` arm. Use squared units for its radius and results.
+Exhaustive matches on `LogisticScore` need `AveragePrecision` and
+`RocAuc` arms for binary rankings.
 
 ### Added
 
+- Select a `LogisticRegressionCV` penalty with `average_precision` or
+  `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
 - Measure weighted binary average precision and ROC AUC in Rust and
   Python. Select models by `average_precision` or `roc_auc` in either
   Python search. [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).

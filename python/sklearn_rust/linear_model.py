@@ -12,7 +12,7 @@ from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, 
                     _weight_vector)
 from ._row_types import _Rows
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
-from .model_selection import _native_cv
+from .model_selection import _native_cv, _ranking_score, _RANKING_METRICS
 
 _Margin = TypeVar("_Margin", bound="RidgeClassifier")
 _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
@@ -1022,7 +1022,11 @@ class LogisticRegression(_Classifier, _Estimator):
 
 
 class LogisticRegressionCV(LogisticRegression):
-    """Warm-started paths on stratified or explicit folds, scored by accuracy or negative log loss.
+    """Warm-started paths on stratified or explicit folds.
+
+    Score by accuracy, neg_log_loss, or binary average_precision or roc_auc.
+    Folds rank decision margins for the larger encoded class. As in scikit-learn,
+    score() uses the original labels, so average_precision expects label 1.
 
     n_jobs limits simultaneous fold workspaces independently of Rayon:
     None keeps the existing limit of two, -1 permits all folds, and positive
@@ -1056,8 +1060,8 @@ class LogisticRegressionCV(LogisticRegression):
         if self.scoring == "warn":
             warnings.warn("The default scoring will change from accuracy to neg_log_loss. "
                           "Set scoring explicitly to select the metric.", FutureWarning, stacklevel=2)
-        elif self.scoring not in (None, "accuracy", "neg_log_loss"):
-            raise ValueError("Expected 'accuracy' or 'neg_log_loss'")
+        elif self.scoring not in (None, "accuracy", "neg_log_loss", *_RANKING_METRICS):
+            raise ValueError("Expected 'accuracy', 'neg_log_loss', 'average_precision' or 'roc_auc'")
         if self.parallel_folds is not None and self.n_jobs is not None:
             raise ValueError("Specify only one of n_jobs and parallel_folds")
         # Check the rows before consuming a one-shot split plan. Custom
@@ -1066,6 +1070,8 @@ class LogisticRegressionCV(LogisticRegression):
         classes, codes = _linear_labels(y)
         if len(codes) != design.shape[0]:
             raise ValueError("Expected one label per row")
+        if self.scoring in _RANKING_METRICS and len(classes) != 2:
+            raise ValueError("Ranking scores require a binary logistic model")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
         if self.cv is not None and not isinstance(self.cv, Integral) and len(classes) < 2:
             raise ValueError("Logistic regression requires at least two classes")
@@ -1081,7 +1087,7 @@ class LogisticRegressionCV(LogisticRegression):
         count = cv if isinstance(cv, int) else len(cv)
         parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
                     else _integer(self.parallel_folds, "parallel_folds", 1))
-        grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
+        grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring, self.refit)
         solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
                   self.tol, self.store_paths, parallel)
         model, alpha, ratio, scores, steps, paths, converged = _native.Logit.select(x, codes, grid, solver, weights)
@@ -1103,4 +1109,9 @@ class LogisticRegressionCV(LogisticRegression):
         w = None if sample_weight is None else _real_array(sample_weight)
         if w is not None and w.shape != codes.shape:
             raise ValueError("Expected one sample weight per row")
-        return model.score(_features(design), codes, self.scoring == "neg_log_loss", w)
+        if self.scoring in _RANKING_METRICS:
+            # Scikit-learn encodes y only inside the path. The public scorer
+            # sees the original labels and may need to reverse the margin.
+            return float(_ranking_score(_RANKING_METRICS[self.scoring], self, design,
+                                        labels, sample_weight=w))
+        return model.score(_features(design), codes, self.scoring, w)

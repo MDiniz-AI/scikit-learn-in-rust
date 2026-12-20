@@ -232,6 +232,49 @@ uses the higher label. On the [weighted 72-row example](../tests/test_search_sco
 the same four folds select Ridge `alpha=0.01` for AP and `alpha=100`
 for AUC.
 
+### Which penalty ranks the alerts best?
+
+Suppose only 13 of 72 alerts are real. Average precision rewards finding
+them near the top of the list. ROC AUC counts how often a real alert
+outranks a false one across the whole list. Keep the rows and the
+penalty grid fixed and the two metrics can still select opposite ends:
+
+```python
+import numpy as np
+from sklearn_rust import LogisticRegressionCV
+
+rng = np.random.default_rng(1)
+X = rng.normal(size=(72, 4))
+y = (X[:, 0] - .5 * X[:, 1] + rng.normal(size=len(X)) > 1).astype(int)
+for metric in ("average_precision", "roc_auc"):
+    model = LogisticRegressionCV(
+        alphas=(100., 10., 1., .1), cv=3, scoring=metric, tol=1e-8, max_iter=300,
+    ).fit(X, y)
+    print(metric, model.alpha_, model.scores_.mean(axis=0)[0].round(4))
+```
+
+| Validation metric | Selected alpha | 100 | 10 | 1 | 0.1 |
+|---|---:|---:|---:|---:|---:|
+| Average precision | 0.1 | 0.6465 | 0.6447 | 0.6669 | **0.6695** |
+| ROC AUC | 100 | **0.8511** | 0.8421 | 0.8421 | 0.8331 |
+
+The path scores the decision margins on each validation fold, with
+the fold's sample and class weights. This preserves distinctions even
+when probabilities round to 1. AUC needs positive weight in both
+classes on every validation fold. If either class has none, the fit
+raises an error rather than picking a penalty from undefined scores.
+An exact tie goes to the first penalty. For unweighted AUC, counting
+pairs exactly can tie scores that differ in the last digit when computed
+by integrating the ROC curve.
+
+**Check the labels.** As in scikit-learn 1.10, folds encode the larger
+label as `1`. The Python model's public `score` uses the original labels:
+with `[1, 2]`, AP selects the penalty for class `2` but `score` reports
+AP for class `1`. To evaluate the same class throughout, encode the
+positive class as `1` and the other as `0` before fitting. In Rust,
+`LogisticScore::AveragePrecision` and `LogisticScore::RocAuc` both
+rank the larger class in validation and in `LogisticModel::score`.
+
 ## Which row won the search?
 
 Python's `GridSearchCV` sorts parameter **names** within each dictionary
