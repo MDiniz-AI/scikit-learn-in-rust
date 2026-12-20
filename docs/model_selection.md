@@ -393,6 +393,36 @@ total mass. Specify `pos_label` for strings. In Rust,
 `metrics::native::binary_threshold_counts` takes 0/1 labels and returns
 the observed thresholds and cumulative false and true positives.
 
+### Can the lower AUC model catch more alerts early?
+
+Two of six alerts are real. Model A finds one before any false alarms
+but puts the other last. Model B puts both just behind a false alarm.
+The full ROC area favors B. If the false positive rate must stay below
+25%, A has the larger **partial** area.
+
+```python
+from sklearn_rust.metrics import roc_auc_score
+
+y = [1, 1, 0, 0, 0, 0]
+a = [6, 1, 5, 4, 3, 2]
+b = [5, 4, 6, 3, 2, 1]
+assert roc_auc_score(y, a) == 0.5
+assert roc_auc_score(y, b) == 0.75
+assert round(roc_auc_score(y, a, max_fpr=0.25), 6) == 0.714286
+assert round(roc_auc_score(y, b, max_fpr=0.25), 6) == 0.428571
+```
+
+`max_fpr` limits the horizontal axis, not the predicted probability.
+The partial score integrates through that boundary, interpolating along
+the ROC segment if necessary. It standardizes the area so the diagonal
+scores 0.5 and a perfect ranking scores 1. An interpolated point inside a
+tie need not be attainable with a single cutoff. To deploy a rule, use
+the [observed thresholds](#which-cutoff-keeps-false-alarms-under-budget).
+
+Use `None` or `1` for the full binary AUC. The positive class is the
+larger label. In Rust, `metrics::native::partial_roc_auc_score` accepts
+the labels, scores, optional sample weights and a limit in `(0, 1]`.
+
 ### Which penalty ranks the alerts best?
 
 Suppose only 13 of 72 alerts are real. Average precision rewards finding
