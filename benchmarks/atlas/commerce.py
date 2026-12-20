@@ -49,7 +49,8 @@ def credit(path, info):
     yield from classification("credit", info, frame, "TARGET")
 
 
-def ieee(path, info):
+def ieee_frame(path):
+    """Keep raw columns available for fitting encoders inside temporal folds."""
     with ZipFile(path) as z:
         transactions = pd.read_csv(z.open("train_transaction.csv"), index_col="TransactionID",
                                    usecols=["TransactionID", "TransactionDT", "TransactionAmt", "isFraud",
@@ -57,8 +58,11 @@ def ieee(path, info):
                                             "C1", "C2", "C4", "C6", "C8", "C13", "C14", "D1", "D15"])
         identity = pd.read_csv(z.open("train_identity.csv"), index_col="TransactionID",
                                usecols=["TransactionID", "id_01", "id_02", "id_05", "id_06", "DeviceType"])
-    frame = transactions.join(identity, how="left", validate="one_to_one")
-    yield from classification("ieee", info, frame, "isFraud", time="TransactionDT")
+    return transactions.join(identity, how="left", validate="one_to_one")
+
+
+def ieee(path, info):
+    yield from classification("ieee", info, ieee_frame(path), "isFraud", time="TransactionDT")
 
 
 def porto(path, info):
