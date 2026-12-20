@@ -130,7 +130,7 @@ def verify_replay(host, rows, screen):
         raise ValueError("recording was not measured against this screen")
     previous, frozen = load([screen])
     for field in ("baseline_revision", "threads", "seed", "rounds", "repeats", "check_ridge",
-                  "profile_csr", "sklearn", "numpy", "scipy"):
+                  "profile_csr", "sklearn", "python", "numpy", "scipy", "pandas", "pyarrow"):
         if host[field] != previous[field]:
             raise ValueError(f"changed replay setting: {field}")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
@@ -141,16 +141,23 @@ def verify_replay(host, rows, screen):
         ref = cases.pop(key, None)
         if ref is None:
             raise ValueError(f"unexpected replay case: {key}")
-        for field in ("sha256", "truth_sha256", "shape", "target_shape", "nnz", "seed", "metric",
+        for field in ("sha256", "truth_sha256", "shape", "target_shape", "nnz", "seed", "metric", "naive",
                       "estimator", "options", "sklearn_options", "ridge_reference"):
             if row[field] != ref[field]:
                 raise ValueError(f"{key}: changed {field}")
-        for field in ("revision", "hashes", "split"):
-            if row["source"][field] != ref["source"][field]:
+        # PCA preparation is timed independently. The transformed buffers,
+        # reconstruction error and all train-only controls must still match.
+        source, original_source = row["source"], ref["source"]
+        for field in (source.keys() | original_source.keys()) - {"shared_pca_ms"}:
+            if field not in source or field not in original_source or source[field] != original_source[field]:
                 raise ValueError(f"{key}: changed dataset {field}")
         for engine in ("baseline", "sklearn"):
             if row["quality"][engine] != ref["quality"][engine]:
                 raise ValueError(f"{key}: changed {engine} control results")
+            for trial, original in zip(row["trials"], ref["trials"], strict=True):
+                for field in ("iterations", "centers_sha256", "inertia", "warnings"):
+                    if trial[engine].get(field) != original[engine].get(field):
+                        raise ValueError(f"{key}: changed {engine} {field}")
     if cases:
         raise ValueError(f"missing replay cases: {sorted(cases)}")
 
