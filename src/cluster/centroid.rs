@@ -10,6 +10,7 @@ use crate::{
 };
 use rayon::prelude::*;
 
+mod bounds;
 #[cfg(test)]
 mod study;
 
@@ -260,26 +261,41 @@ impl<'a> Batch<'a> {
             rows: vec![(0, 0.); self.len()],
             inertia: 0.,
         };
-        self.reassign(centers, &mut assigned)?;
+        self.reassign(centers, &mut assigned, None)?;
         Ok(assigned)
     }
 
-    // Compare labels before overwriting them. Lloyd needs only one row
-    // buffer, even when it takes many steps to reach a stable partition.
-    fn reassign(self, centers: &Matrix, assigned: &mut Assignments) -> Result<bool> {
+    // Compare labels before overwriting them. Every row needs its exact
+    // new distance both for inertia and for possible empty-cluster repair.
+    fn reassign(
+        self,
+        centers: &Matrix,
+        assigned: &mut Assignments,
+        previous: Option<(&Matrix, &mut [f64])>,
+    ) -> Result<bool> {
         let metric = Distances::for_search(self.x, centers, self.len())?;
-        let changed = assigned
-            .rows
-            .par_iter_mut()
-            .with_min_len(512)
-            .enumerate()
-            .map(|(i, pair)| {
-                let old = pair.0;
-                *pair = metric.nearest(self.row(i));
-                pair.0 != old
-            })
-            // Do not short-circuit: every distance is needed for the update.
-            .reduce(|| false, |a, b| a | b);
+        let changed = match (previous, &metric.tiles, self.x) {
+            (Some((old, lower)), Some(tiles), Features::Dense(x)) => {
+                tiles.reassign(x, old, centers, &mut assigned.rows, lower)
+            }
+            (previous, _, _) => {
+                // A failed packing allocation must not leave stale bounds.
+                if let Some((_, lower)) = previous {
+                    lower.fill(0.);
+                }
+                assigned
+                    .rows
+                    .par_iter_mut()
+                    .with_min_len(512)
+                    .enumerate()
+                    .map(|(i, pair)| {
+                        let old = pair.0;
+                        *pair = metric.nearest(self.row(i));
+                        pair.0 != old
+                    })
+                    .reduce(|| false, |a, b| a | b)
+            }
+        };
         assigned.inertia = assigned
             .rows
             .iter()
@@ -300,6 +316,7 @@ impl<'a> Batch<'a> {
         threshold: f64,
     ) -> Result<(Matrix, Assignments, usize)> {
         let mut assigned = self.assign(&centers)?;
+        let mut lower = None;
         let mut iterations = 0;
         let mut changed = true;
         while iterations < max_iter {
@@ -309,8 +326,17 @@ impl<'a> Batch<'a> {
             }
             let (next, _) = self.update(&centers, &assigned, None)?;
             let moved = shift(&centers, &next);
+            // Early center moves are large. Skip the extra work altogether
+            // if the first two updates already stabilized the partition.
+            if iterations == 3 && iterations < max_iter {
+                lower = bounds::workspace(self, &centers);
+            }
+            changed = self.reassign(
+                &next,
+                &mut assigned,
+                lower.as_deref_mut().map(|v| (&centers, v)),
+            )?;
             centers = next;
-            changed = self.reassign(&centers, &mut assigned)?;
             if moved <= threshold {
                 break;
             }
@@ -442,6 +468,8 @@ enum Tiles {
 }
 
 impl Tiles {
+    const MAX_VALUES: usize = (8 << 20) / size_of::<f64>();
+
     fn new(centers: &Matrix) -> Option<Self> {
         let k = centers.nrows();
         // Prefer the original eight lanes when padding costs the same.
@@ -458,7 +486,7 @@ impl Tiles {
     fn pack<const N: usize>(centers: &Matrix) -> Option<Vec<[f64; N]>> {
         let (k, p) = centers.dim();
         let len = k.div_ceil(N) * p;
-        if len > (8 << 20) / size_of::<[f64; N]>() {
+        if len > Self::MAX_VALUES / N {
             return None;
         }
         let mut tiles = Vec::new();
@@ -474,27 +502,27 @@ impl Tiles {
         Some(tiles)
     }
 
-    fn nearest(&self, row: &[f64]) -> (usize, f64) {
-        // Keep reduction to a single winner outside the arithmetic kernel.
-        // Inlining it here can make LLVM unpack and repack the vector sums
-        // on every feature for widths that aren't powers of two.
-        #[inline(never)]
-        fn distances<const N: usize>(tile: &[[f64; N]], row: &[f64]) -> [f64; N] {
-            let mut sums = [0.; N];
-            // Vectorize across centers while retaining feature-order sums.
-            // Subtracting the coordinates first also preserves near ties.
-            for (&value, axis) in row.iter().zip(tile) {
-                for i in 0..N {
-                    sums[i] += (value - axis[i]).powi(2);
-                }
+    // Keep reduction outside the arithmetic kernel. Inlining it can make
+    // LLVM unpack and repack vector sums on every feature for non-powers of two.
+    #[inline(never)]
+    fn distances<const N: usize>(tile: &[[f64; N]], row: &[f64]) -> [f64; N] {
+        let mut sums = [0.; N];
+        // Vectorize across centers while retaining feature-order sums.
+        // Subtracting the coordinates first also preserves near ties.
+        for (&value, axis) in row.iter().zip(tile) {
+            for i in 0..N {
+                sums[i] += (value - axis[i]).powi(2);
             }
-            sums
         }
+        sums
+    }
+
+    fn nearest(&self, row: &[f64]) -> (usize, f64) {
         fn scan<const N: usize>(tiles: &[[f64; N]], row: &[f64]) -> (usize, f64) {
             closest(
                 tiles
                     .chunks_exact(row.len())
-                    .flat_map(|tile| distances(tile, row)),
+                    .flat_map(|tile| Tiles::distances(tile, row)),
             )
         }
         match self {

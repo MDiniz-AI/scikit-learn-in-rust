@@ -100,6 +100,55 @@ fn dense_lloyd_agrees_with_direct_distances_and_strided_updates() -> Result<()> 
     Ok(())
 }
 
+#[test]
+fn wide_lloyd_matches_full_scans_after_empty_cluster_repair() -> Result<()> {
+    // Exercise each packing width, including a partial block and padded lanes.
+    for (n, k) in [(513, 8), (514, 9), (515, 11), (1027, 17)] {
+        let (x, centers, weights) = fixture(n, 257, k);
+        let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+        let plain = Batch::new((&column_major).into(), Some(&weights))?;
+        let batch = Batch::new((&x).into(), Some(&weights))?;
+        let (a, fit, steps) = batch.lloyd(centers.clone(), 12, 0.)?;
+        let (b, expected, count) = plain.lloyd(centers, 12, 0.)?;
+        assert_eq!(
+            (a, fit.rows, fit.inertia, steps),
+            (b, expected.rows, expected.inertia, count)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn moving_winners_rescan_on_ties_and_uncertain_norms() -> Result<()> {
+    let mut x = Matrix::zeros((515, 256));
+    x[[1, 0]] = 1.0_f64.next_up();
+    x[[2, 0]] = 1.0_f64.next_down();
+    x[[3, 0]] = 1.;
+    let weights = Vector::ones(x.nrows());
+    let batch = Batch::new((&x).into(), None)?;
+    let mut centers = Matrix::from_elem((10, 256), 5.);
+    centers.row_mut(0).fill(0.);
+    centers[[0, 0]] = 2.;
+    centers.row_mut(9).fill(0.);
+    let mut assigned = batch.assign(&centers)?;
+    let mut lower = super::bounds::workspace(batch, &centers).unwrap();
+    // Center 9 starts on top of the origin, then moves beyond its rival.
+    // Trying the previous winner is cheap but can no longer certify it.
+    for value in [0., 0.25, 1., 2., 3., 1e160, 0., 1e-160] {
+        let old = centers.clone();
+        centers[[9, 0]] = value;
+        let expected = direct(&x, &centers, &weights);
+        let changed = assigned.labels() != expected.labels();
+        assert_eq!(
+            batch.reassign(&centers, &mut assigned, Some((&old, &mut lower)))?,
+            changed
+        );
+        assert_eq!(assigned.rows, expected.rows);
+        assert_eq!(assigned.inertia, expected.inertia);
+    }
+    Ok(())
+}
+
 fn elapsed_ms(mut phase: impl FnMut()) -> [f64; 5] {
     phase();
     std::array::from_fn(|_| {
