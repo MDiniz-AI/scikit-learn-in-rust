@@ -147,6 +147,24 @@ pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Res
         Features::Dense(a) => a.dot(&coef.t()),
         Features::Sparse(a) => a.dot_transposed(coef),
     };
+    // For wide, packed rows, check the final values while they are still
+    // in registers. On short rows the blockwise check below vectorizes better.
+    if intercept.len() >= 16
+        && !z.is_empty()
+        && let (Some(rows), Some(offset)) = (z.as_slice_mut(), intercept.as_slice())
+    {
+        let finite = rows.chunks_exact_mut(offset.len()).all(|row| {
+            row.iter_mut().zip(offset).fold(true, |ok, (v, &b)| {
+                *v += b;
+                ok & v.is_finite()
+            })
+        });
+        return if finite {
+            Ok(z)
+        } else {
+            Err("X must be finite")
+        };
+    }
     z += intercept;
     crate::check(&z, coef.nrows())?;
     Ok(z)
