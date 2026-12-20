@@ -131,6 +131,34 @@ pub fn class_prf<'py>(
 }
 
 #[pyfunction]
+#[pyo3(signature = (labels, probabilities, metric, option, epsilon, sample_weight=None))]
+pub fn probability_score(
+    py: Python<'_>,
+    labels: Classes<'_>,
+    probabilities: X<'_>,
+    metric: &str,
+    option: bool,
+    epsilon: f64,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let loss = match metric {
+        "log" => ProbabilityLoss::Log {
+            epsilon,
+            normalize: option,
+        },
+        "brier" => ProbabilityLoss::Brier {
+            scale_by_half: option,
+        },
+        _ => return Err(invalid("unknown probability loss")),
+    };
+    let y = labels.as_array().to_owned();
+    let p = probabilities.as_array().to_owned();
+    let w = sample_weight.map(|v| v.as_array().to_owned());
+    py.detach(|| probability_loss(&y, &p, w.as_ref(), loss))
+        .map_err(invalid)
+}
+
+#[pyfunction]
 #[pyo3(signature = (metric, labels, scores, sample_weight=None))]
 pub fn ranking_score(
     py: Python<'_>,
