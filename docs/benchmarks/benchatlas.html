@@ -7,8 +7,8 @@
   <meta name="description" content="Compare two Rust builds and scikit-learn on 36 BenchAtlas datasets. Inspect quality, elapsed and CPU time for training and prediction, and peak memory. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css?v=4">
-  <script src="benchatlas.js?v=12" defer></script>
+  <link rel="stylesheet" href="benchatlas.css?v=5">
+  <script src="benchatlas.js?v=13" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -103,6 +103,22 @@
       </table>
       <p class="key">Electricity has one CPU measurement per replay. A tie counts for neither clock. Clock overhead can affect very short calls.</p>
       <p id="clockDifferences"></p>
+    </details>
+    <details id="recurring" hidden>
+      <summary id="recurringTitle"></summary>
+      <div class="versus">
+        <label for="gapPhase">Phase</label>
+        <select id="gapPhase">
+          <option value="fit">Fit</option>
+          <option value="predict">Response</option>
+        </select>
+        <a href="#overview">Change comparison ↑</a>
+      </div>
+      <p id="recurringNote" class="key" aria-live="polite"></p>
+      <table id="recurringTable" class="paired" aria-describedby="recurringNote" hidden>
+        <caption>Extra milliseconds for Rust, largest current CPU gap first. Open either run to inspect the timed calls.</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">Run</th><th scope="col">Elapsed</th><th scope="col">CPU</th></tr></thead>
+      </table>
     </details>
     <details id="gaps" hidden>
       <summary id="gapTitle"></summary>

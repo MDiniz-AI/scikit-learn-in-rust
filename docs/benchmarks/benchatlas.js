@@ -170,7 +170,8 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (run === 'v6') showClocks(rows, other);
+    if (['v6', 'v7'].includes(run)) showClocks(rows, other);
+    if (run === 'v7') showRecurring(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -209,6 +210,71 @@ function showClocks(rows, other) {
       differences.append(element('br'));
     }
   }
+}
+
+function clockGaps(rows, other, phase) {
+  const gaps = new Map();
+  for (const row of rows) {
+    if (row.model === 'online') continue;
+    const elapsed = typical(row, 'rust', phase) - typical(row, other, phase);
+    const cpu = cpuTime(row, 'rust', phase) - cpuTime(row, other, phase);
+    if (elapsed > 0 && cpu > 0) gaps.set(caseId(row), {row, elapsed, cpu});
+  }
+  return gaps;
+}
+
+function showRecurring(rows, other, run) {
+  const prior = comparisons[run].prior;
+  const panel = el('recurring');
+  const note = el('recurringNote');
+  const table = el('recurringTable');
+  const phase = el('gapPhase');
+  panel.hidden = false;
+  el('recurringTitle').textContent = `Where did Rust trail ${referenceName(other)} on both clocks in ${prior} and ${run}?`;
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    table.hidden = true;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const previous = await recording(prior);
+      if (phase.onchange !== compare) return;
+      const before = clockGaps(previous.rows, other, phase.value);
+      const now = clockGaps(rows, other, phase.value);
+      const repeated = [...now.keys()].filter(id => before.has(id))
+        .sort((a,b) => now.get(b).cpu - now.get(a).cpu);
+      note.textContent = `${before.size} batch cases took longer on both clocks in ${prior}, ${now.size} in ${run}. ${repeated.length} did so in both. Ties and interleaved replays are excluded.`;
+      for (const body of [...table.tBodies]) body.remove();
+      for (const id of repeated) {
+        const row = now.get(id).row;
+        const label = `${datasets[row.name]} · ${variant(row)}`;
+        const group = table.createTBody();
+        for (const [version, data] of [[run, now], [prior, before]]) {
+          const tr = group.insertRow();
+          if (version === run) {
+            const th = element('th', label);
+            th.scope = 'rowgroup';
+            th.rowSpan = 2;
+            tr.append(th);
+          }
+          const link = element('a', version);
+          link.href = caseURL(row, version);
+          link.setAttribute('aria-label', `${version}: ${label}`);
+          tr.insertCell().append(link);
+          tr.insertCell().textContent = number(data.get(id).elapsed);
+          tr.insertCell().textContent = number(data.get(id).cpu);
+        }
+      }
+      table.hidden = !repeated.length;
+    } catch (error) {
+      if (phase.onchange === compare) {
+        note.textContent = error.message;
+        panel.ontoggle = compare;
+      }
+    }
+  };
+  phase.onchange = panel.ontoggle = compare;
+  compare();
 }
 
 function showJoint(joint, other, prior) {
@@ -532,7 +598,8 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  for (const panel of [el('gaps'), el('joint'), el('clocks')]) {
+  el('gapPhase').onchange = null;
+  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring')]) {
     panel.hidden = true;
     panel.open = false;
   }
