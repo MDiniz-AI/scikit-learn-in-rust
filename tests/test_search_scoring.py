@@ -15,6 +15,25 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("scoring", ["balanced_accuracy", "f1_macro", "recall_weighted", "precision_micro"])
+def test_weighted_class_scores_follow_both_sides_of_each_fold(kind, scoring):
+    x = np.arange(24).reshape(-1, 1)
+    y = np.array(["rare", "common", "middle", "common"] * 6)
+    weights = np.array([8., 1., 2., 1., 5., 2.] * 4)
+    grid = {"constant": ["rare", "common", "middle"]}
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=3, random_state=12)
+    opts.update(scoring=scoring, return_train_score=True, cv=list(ref.KFold(3).split(x)))
+    searches = [getattr(lib, kind)(DummyClassifier(strategy="constant"), grid, **opts)
+                for lib in (rust, ref)]
+    actual, control = [s.fit(x, y, sample_weight=weights) for s in searches]
+    for key in control.cv_results_:
+        if key.endswith("_score"):
+            assert_allclose(actual.cv_results_[key], control.cv_results_[key], atol=1e-15)
+    assert actual.best_params_ == control.best_params_
+    assert pickle.loads(pickle.dumps(actual)).score(x, y) == pytest.approx(control.score(x, y))
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
 def test_selection_and_refitted_score_follow_the_fitted_metric(kind):
     x = np.arange(12).reshape(-1, 1)
     y = [0., 0., 10.] * 4
