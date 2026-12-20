@@ -320,6 +320,59 @@ impl Tree {
             .filter_map(|(i, node)| matches!(node, Node::Leaf { .. }).then_some(i))
     }
 
+    // Only isolation trees have a logarithmic depth bound. Each level
+    // exchanges the row and scratch slices; siblings use disjoint ranges.
+    pub(super) fn isolation_leaves(
+        &self,
+        x: &impl Table,
+        node: usize,
+        depth: usize,
+        rows: &mut [usize],
+        scratch: &mut [usize],
+        visit: &mut impl FnMut(usize, usize, &[usize]),
+    ) {
+        match self.nodes[node] {
+            Node::Leaf { count, .. } => visit(depth, count, rows),
+            Node::Split {
+                feature,
+                threshold,
+                missing_left,
+                right,
+            } => {
+                // Write to both free ends, then retain only the selected
+                // copy. The final row has just one free slot.
+                let (mut lo, mut hi) = (0, rows.len());
+                for &i in rows.iter() {
+                    let left = goes_left(x.at(i, feature), threshold, missing_left);
+                    scratch[lo] = i;
+                    scratch[hi - 1] = i;
+                    lo += usize::from(left);
+                    hi -= usize::from(!left);
+                }
+                if lo > 0 {
+                    self.isolation_leaves(
+                        x,
+                        node + 1,
+                        depth + 1,
+                        &mut scratch[..lo],
+                        &mut rows[..lo],
+                        visit,
+                    );
+                }
+                if hi < rows.len() {
+                    self.isolation_leaves(
+                        x,
+                        right,
+                        depth + 1,
+                        &mut scratch[hi..],
+                        &mut rows[hi..],
+                        visit,
+                    );
+                }
+            }
+        }
+    }
+
     pub fn apply(&self, x: &impl Table, row: usize) -> Hit {
         let (mut index, mut depth) = (0, 0);
         loop {
