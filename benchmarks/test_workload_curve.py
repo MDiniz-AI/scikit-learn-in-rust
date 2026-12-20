@@ -11,6 +11,26 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_wrapper_cache_must_be_present_and_match_the_source(self):
+        import py_compile
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from atlas.builds import wrapper_digest
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "__init__.py")
+            path.write_text("version = 1\n")
+            package = SimpleNamespace(__file__=path)
+            digest = wrapper_digest(package)
+            with self.assertRaisesRegex(ValueError, "checked-hash"):
+                wrapper_digest(package, check_bytecode=True)
+            py_compile.compile(str(path), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+            self.assertEqual(wrapper_digest(package, check_bytecode=True), digest)
+            path.write_text("version = 2\n")
+            with self.assertRaisesRegex(ValueError, "checked-hash"):
+                wrapper_digest(package, check_bytecode=True)
+
     def test_screen_identifies_both_halves_of_each_rust_installation(self):
         from unittest.mock import patch
         from atlas.builds import check_builds

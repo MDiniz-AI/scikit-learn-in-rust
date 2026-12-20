@@ -102,7 +102,7 @@ def compare(case, args, rng, builds, frozen=None):
             sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
-                  profile_csr=args.profile_csr)
+                  profile_csr=args.profile_csr, check_bytecode=args.check_bytecode)
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -111,7 +111,10 @@ def compare(case, args, rng, builds, frozen=None):
         trial, predictions, margins = {}, {}, {}
         for engine in order:
             params = dict(config, options=sklearn_options) if engine == "sklearn" else config
-            command = [sys.executable, __file__, "--worker", engine, json.dumps(params)]
+            command = [sys.executable]
+            if args.check_bytecode:
+                command.append("-B")
+            command.extend([__file__, "--worker", engine, json.dumps(params)])
             if engine == "baseline":
                 command.append(str(args.baseline.resolve()))
             # The historical Cover fit can take minutes per call, including warm-up.
@@ -178,6 +181,8 @@ def main():
                         help="require different Python sources over an identical native extension")
     parser.add_argument("--check-ridge", action="store_true",
                         help="check dense multi-output and sparse indicator Ridge against independent solves")
+    parser.add_argument("--check-bytecode", action="store_true",
+                        help="disable worker cache writes and require checked-hash bytecode for Rust wrappers")
     parser.add_argument("--verify-screen", type=Path,
                         help="require identical inputs and holdout labels to this frozen screen")
     parser.add_argument("--profile-csr", action="store_true",
@@ -236,6 +241,8 @@ def main():
                 runner_sha256=runner_digest)
     if args.wrappers_only:
         host["wrappers_only"] = True
+    if args.check_bytecode:
+        host["check_bytecode"] = True
     args.output.parent.mkdir(parents=True, exist_ok=True)
     builds = {}
     observed = set()

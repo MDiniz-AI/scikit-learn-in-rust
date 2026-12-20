@@ -1,15 +1,26 @@
 """Identify Rust workers without importing either installed package in the parent."""
 from hashlib import sha256
+from importlib.util import MAGIC_NUMBER, cache_from_source, source_hash
 from pathlib import Path
 from re import fullmatch
 
 
-def wrapper_digest(package):
+def wrapper_digest(package, *, check_bytecode=False):
     root = Path(package.__file__).resolve().parent
     digest = sha256()
     for path in sorted(root.rglob("*.py")):
+        source = path.read_bytes()
+        if check_bytecode:
+            # PEP 552: require a checked source hash, not a timestamp that
+            # could still match a same-size edit. Workers run with -B so a
+            # cold import cannot create the very cache we are checking.
+            cache = Path(cache_from_source(str(path)))
+            header = MAGIC_NUMBER + (3).to_bytes(4, "little") + source_hash(source)
+            if not cache.is_file() or cache.read_bytes()[:16] != header:
+                raise ValueError(f"expected checked-hash bytecode for {path.name}; "
+                                 "run python -m compileall -f --invalidation-mode checked-hash")
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
-        digest.update(sha256(path.read_bytes()).digest())
+        digest.update(sha256(source).digest())
     return digest.hexdigest()
 
 

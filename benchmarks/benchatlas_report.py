@@ -140,6 +140,8 @@ def verify_replay(host, rows, screen):
     # Version 2 sampled RSS but did not record the sampler's version.
     if previous.get("psutil") and host.get("psutil") != previous["psutil"]:
         raise ValueError("changed replay setting: psutil")
+    if previous.get("check_bytecode") and not host.get("check_bytecode"):
+        raise ValueError("missing replay bytecode check")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
     if len(cases) != len(frozen):
         raise ValueError("expected unique cases in the reference screen")
@@ -397,6 +399,8 @@ def render(host, rows, old, new, *, prior=None):
             f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
             f"one thread requested per engine.\n")
     version = host.get("benchmark_version", 0)
+    if host.get("check_bytecode"):
+        yield "Workers disabled bytecode writes and verified checked-hash caches for both Rust wrappers.\n"
     if version >= 3:
         yield from comparisons(rows, joint=version >= 4)
         if version >= 5 and prior is not None:
