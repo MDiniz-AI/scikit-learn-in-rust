@@ -63,6 +63,23 @@ def test_area_uses_original_integer_widths_and_does_not_overflow_high_endpoints(
         rust.auc(descending[[2, 0, 1]], [0., 1., 1.])
 
 
+@pytest.mark.parametrize("step", [1, -1])
+def test_area_keeps_signed_integer_cancellation_and_extreme_float_scales(step):
+    tiny = float.fromhex("0x1p-1074")
+    high = 2**62
+    for x, y, expected in [
+        ([0, 1], [high, 1 - high], .5),
+        ([2**63, 2**63 + 3], [high, -high - 1], -1.5),
+        ([0, 1], [tiny, tiny], tiny),
+        ([0, 2], [tiny, 0.], tiny),
+        ([-2.**1023, 2.**1023], [2.**-1023, 2.**-1023], 2.),
+        ([-2**1023, 2**1023], [2.**-1023, 2.**-1023], 2.),
+    ]:
+        assert rust.auc(x[::step], y[::step]) == expected
+    with pytest.raises(ValueError, match="neither increasing nor decreasing"):
+        rust.auc([-1e308, 1e308, 0.], [1., 1., 1.])
+
+
 @pytest.mark.parametrize("x,y", [
     ([], []), ([1], [1]), ([0, 1], [1]), ([[0, 1]], [[1, 2]]),
     ([0, 1, 0], [1, 2, 3]), ([1, 2], [0, 1j]),
