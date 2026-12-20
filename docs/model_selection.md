@@ -181,6 +181,7 @@ R² in this example.
 | Prediction task | Supported names |
 |---|---|
 | Classification | `accuracy` |
+| Binary ranking | `average_precision`, `roc_auc` |
 | Regression | `r2`, `explained_variance`, `neg_mean_absolute_error`, `neg_mean_squared_error`, `neg_root_mean_squared_error`, `neg_mean_absolute_percentage_error`, `neg_mean_poisson_deviance`, `neg_mean_gamma_deviance` |
 
 For another metric, pass a callable `scoring(estimator, X, y)` that
@@ -195,6 +196,41 @@ and so on. Only held-out scores determine the winner. The default skips
 the extra scoring calls and releases the training block before preparing
 the validation rows. [Check a weighted kernel search](../tests/test_search_scoring.py)
 where the training scores would select a different penalty.
+
+### Which class should rank first?
+
+Three alerts have scores `0.8, 0.4, 0.4`. The first two are real. The
+last is a false alarm with twice the weight of either real alert.
+The first threshold finds half the positive weight at perfect precision.
+The second includes **both** tied scores, so precision drops to 2/4.
+Average precision is `(1 + 1/2) / 2 = 0.75`.
+
+```python
+from sklearn_rust.metrics import average_precision_score, roc_auc_score
+
+y = ["alert", "alert", "normal"]
+scores = [0.8, 0.4, 0.4]
+w = [1., 1., 2.]
+assert average_precision_score(y, scores, pos_label="alert", sample_weight=w) == 0.75
+# ROC AUC expects the score of the larger label, "normal".
+assert roc_auc_score(y, [-s for s in scores], sample_weight=w) == 0.75
+```
+
+ROC AUC awards half credit for a tied pair. Both functions accept finite
+margins or probabilities and nonnegative weights with positive total mass.
+With no positive weight, AP warns and returns zero. If either class has
+no weight, ROC AUC warns and returns NaN. In Rust, use
+`metrics::native::average_precision_score_with_sample_weight` with 0/1
+labels or `roc_auc_score_with_sample_weight` with two labels. Rust returns
+an error for undefined AUC.
+
+In a binary search, both named scorers prefer `decision_function` and
+fall back to `predict_proba`. `average_precision` asks for label `1`,
+even when the fitted classes are `[1, 2]`. For another positive class,
+pass a callable that selects that class's probability column. `roc_auc`
+uses the higher label. On the [weighted 72-row example](../tests/test_search_scoring.py),
+the same four folds select Ridge `alpha=0.01` for AP and `alpha=100`
+for AUC.
 
 ## Which row won the search?
 

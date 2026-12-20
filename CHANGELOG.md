@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Measure weighted binary average precision and ROC AUC in Rust and
+  Python. Select models by `average_precision` or `roc_auc` in either
+  Python search. [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
 - Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
   named metric or a callable. `return_train_score=True` adds training
   scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).
@@ -50,6 +53,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Histogram boosting skips cuts that cannot produce a large enough
+  right child and handles binary columns together. Fits on Bike, Housing
+  and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)
+  with identical Rust predictions.
 - `QuantileRegressor` can fit disjoint one-hot groups independently on
   dense or CSR data. Disable the intercept and use at most one unit
   entry per row. Sample weights and the L1 penalty still apply.

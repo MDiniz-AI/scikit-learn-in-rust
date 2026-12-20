@@ -7,6 +7,18 @@ use crate::{Labels, Result, Vector};
 /// increase in recall. Returns zero for no positives and one for all positives.
 /// Sorting takes O(n log n) time and O(n) space.
 pub fn average_precision_score(actual: &Labels, scores: &Vector) -> Result<f64> {
+    validate(actual, scores)?;
+    let mut ranked: Vec<_> = scores.iter().copied().zip(actual.iter().copied()).collect();
+    ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    // total_cmp places the two signed zeros next to each other; == groups them.
+    let groups = ranked.chunk_by(|a, b| a.0 == b.0).map(|group| {
+        let positives: usize = group.iter().map(|&(_, label)| label).sum();
+        [group.len() - positives, positives]
+    });
+    Ok(super::binary_ranking::average_precision_from_counts(groups))
+}
+
+pub(super) fn validate(actual: &Labels, scores: &Vector) -> Result<()> {
     if actual.is_empty() || actual.len() != scores.len() {
         return Err("expected two nonempty vectors of equal length");
     }
@@ -17,12 +29,5 @@ pub fn average_precision_score(actual: &Labels, scores: &Vector) -> Result<f64> 
         return Err("average precision requires finite scores");
     }
 
-    let mut ranked: Vec<_> = scores.iter().copied().zip(actual.iter().copied()).collect();
-    ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-    // total_cmp places the two signed zeros next to each other; == groups them.
-    let groups = ranked.chunk_by(|a, b| a.0 == b.0).map(|group| {
-        let positives: usize = group.iter().map(|&(_, label)| label).sum();
-        [group.len() - positives, positives]
-    });
-    Ok(super::binary_ranking::average_precision_from_counts(groups))
+    Ok(())
 }

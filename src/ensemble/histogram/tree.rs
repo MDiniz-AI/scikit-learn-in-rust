@@ -128,8 +128,49 @@ const MIN_HESSIAN: f64 = 1e-3;
 struct Search<'a> {
     bins: &'a Bins,
     derivatives: &'a [(f64, f64)],
+    unit_curvature: bool,
+    indicators: bool,
     options: HistBoostingOptions,
     residual_leaves: bool,
+}
+
+type Histogram = [Stats; 256];
+
+// Binary indicator columns repeatedly update the same bins. Keep both
+// sides in registers and preserve the sample order in each of the sums.
+#[inline(never)]
+fn indicators<const N: usize>(
+    rows: &[usize],
+    derivatives: &[(f64, f64)],
+    columns: [&[u8]; N],
+    histograms: &mut [Histogram; N],
+) {
+    let mut low = [(0., 0.); N];
+    let mut high = low;
+    let mut ones = [0; N];
+    for &i in rows {
+        let (g, h) = derivatives[i];
+        for k in 0..N {
+            let bit = columns[k][i];
+            ones[k] += bit as usize;
+            low[k].0 += if bit == 0 { g } else { 0. };
+            low[k].1 += if bit == 0 { h } else { 0. };
+            high[k].0 += if bit != 0 { g } else { 0. };
+            high[k].1 += if bit != 0 { h } else { 0. };
+        }
+    }
+    for k in 0..N {
+        histograms[k][0] = Stats {
+            g: low[k].0,
+            h: low[k].1,
+            count: rows.len() - ones[k],
+        };
+        histograms[k][1] = Stats {
+            g: high[k].0,
+            h: high[k].1,
+            count: ones[k],
+        };
+    }
 }
 
 impl Search<'_> {
@@ -157,7 +198,12 @@ impl Search<'_> {
         let mut best = None;
         let (blocks, tail) = columns.as_chunks::<4>();
         self.scan(blocks, rows, base, &mut best)?;
-        self.scan(tail.as_chunks::<1>().0, rows, base, &mut best)?;
+        match tail.len() {
+            0 => (),
+            1 => self.scan(tail.as_chunks::<1>().0, rows, base, &mut best)?,
+            2 => self.scan(tail.as_chunks::<2>().0, rows, base, &mut best)?,
+            _ => self.scan(tail.as_chunks::<3>().0, rows, base, &mut best)?,
+        }
         Ok(best)
     }
 
@@ -182,23 +228,49 @@ impl Search<'_> {
                 hist[..=self.bins.thresholds[feature].len()].fill(Stats::default());
                 hist[MISSING as usize] = Stats::default();
             }
-            for &i in rows {
-                let (g, h) = self.derivatives[i];
-                for k in 0..N {
-                    let bin = &mut histograms[k][columns[k][i] as usize];
-                    bin.g += g;
-                    bin.h += h;
-                    bin.count += 1;
+            if self.indicators
+                && rows.len() >= 256
+                && block
+                    .iter()
+                    .all(|&j| self.bins.thresholds[j].len() == 1 && !self.bins.has_missing[j])
+            {
+                indicators(rows, self.derivatives, columns, &mut histograms);
+            } else {
+                let unit = self.unit_curvature && rows.len() >= 256;
+                for &i in rows {
+                    let (g, h) = self.derivatives[i];
+                    for k in 0..N {
+                        let bin = &mut histograms[k][columns[k][i] as usize];
+                        bin.g += g;
+                        bin.h += h;
+                        if !unit {
+                            bin.count += 1;
+                        }
+                    }
+                }
+                if unit {
+                    // Only unit curvature makes the sum an exact count.
+                    // Zero-weight rows still contribute to ordinary counts.
+                    for (hist, &feature) in histograms.iter_mut().zip(block) {
+                        for bin in &mut hist[..=self.bins.thresholds[feature].len()] {
+                            bin.count = bin.h as usize;
+                        }
+                        hist[MISSING as usize].count = hist[MISSING as usize].h as usize;
+                    }
                 }
             }
             for (hist, &feature) in histograms.iter().zip(block) {
-                self.consider(feature, hist, &mut suffix, base, best)?;
+                if hist[MISSING as usize].count == 0 {
+                    self.consider::<false>(feature, hist, &mut suffix, base, best)?;
+                } else {
+                    self.consider::<true>(feature, hist, &mut suffix, base, best)?;
+                }
             }
         }
         Ok(())
     }
 
-    fn consider(
+    fn consider<const MISSING_ROWS: bool>(
         &self,
         feature: usize,
         hist: &[Stats; 256],
@@ -214,7 +286,11 @@ impl Search<'_> {
         for j in (0..n).rev() {
             suffix[j] = hist[j].add(suffix[j + 1]);
         }
-        let missing = hist[MISSING as usize];
+        let missing = if MISSING_ROWS {
+            hist[MISSING as usize]
+        } else {
+            Stats::default()
+        };
         // Discrete gradients tie often. For median and quantile trees,
         // match the reference's pass over all missing-right cuts first.
         // Its fallback uses the training column, not just this node.
@@ -227,11 +303,18 @@ impl Search<'_> {
                 continue;
             }
             let right = suffix[j + 1];
+            // Even with every missing row, this and all later cuts leave
+            // too few observations on the right.
+            if right.count + missing.count < cfg.min_samples_leaf {
+                break;
+            }
             for move_missing in [false, true] {
-                if move_missing && missing.count == 0 {
+                if move_missing && !MISSING_ROWS {
                     break;
                 }
-                let (a, b) = if move_missing {
+                let (a, b) = if !MISSING_ROWS {
+                    (prefix, right)
+                } else if move_missing {
                     (prefix.add(missing), right)
                 } else {
                     (prefix, right.add(missing))
@@ -244,7 +327,8 @@ impl Search<'_> {
                     return Err("histogram split gain overflow");
                 }
                 if gain > best.as_ref().map_or(0., |s| s.gain)
-                    || (right_first
+                    || (MISSING_ROWS
+                        && right_first
                         && !move_missing
                         && best.as_ref().is_some_and(|s| {
                             s.feature == feature && s.missing_left && s.gain == gain
@@ -279,17 +363,21 @@ pub(super) fn grow(
     residual_leaves: bool,
     mut apply: impl FnMut(&[usize], &mut f64) -> Result<()>,
 ) -> Result<HistTree> {
+    let mut root = Stats::default();
+    let mut unit_curvature = train.len() as u64 <= 1 << 53;
+    for &i in train {
+        let (g, h) = derivatives[i];
+        unit_curvature &= h == 1.;
+        root = root.add(Stats { g, h, count: 1 });
+    }
     let search = Search {
         bins,
         derivatives,
+        unit_curvature,
+        indicators: bins.thresholds.iter().any(|cuts| cuts.len() == 1),
         options,
         residual_leaves,
     };
-    let mut root = Stats::default();
-    for &i in train {
-        let (g, h) = derivatives[i];
-        root = root.add(Stats { g, h, count: 1 });
-    }
     if !root.g.is_finite() || !root.h.is_finite() {
         return Err("histogram derivatives overflow");
     }

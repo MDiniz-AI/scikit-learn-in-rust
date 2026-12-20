@@ -11,6 +11,7 @@ pub(crate) mod deviance;
 pub mod pairwise;
 mod regression_stats;
 mod rolling_error_rank;
+mod weighted_ranking;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::{
     self as backend, classification, clustering, ranking, regression, scorer,
@@ -36,6 +37,9 @@ pub mod native {
         mean_absolute_percentage_error, mean_pinball_loss, r2_score,
     };
     pub use super::rolling_error_rank::RollingErrorRank;
+    pub use super::weighted_ranking::{
+        average_precision_score_with_sample_weight, roc_auc_score_with_sample_weight,
+    };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;
 
@@ -105,17 +109,7 @@ pub mod native {
     /// half credit. Both classes must be present and scores must be finite.
     /// Sorting costs O(n log n) time and O(n) space.
     pub fn roc_auc_score(actual: &Labels, scores: &Vector) -> Result<f64> {
-        if actual.is_empty() || scores.len() != actual.len() {
-            return Err("expected one score per nonempty observation");
-        }
-        let lo = *actual.iter().min().unwrap();
-        let hi = *actual.iter().max().unwrap();
-        if lo == hi || actual.iter().any(|&y| y != lo && y != hi) {
-            return Err("binary ROC AUC requires exactly two labels");
-        }
-        if scores.iter().any(|s| !s.is_finite()) {
-            return Err("ROC AUC requires finite scores");
-        }
+        let hi = super::binary_ranking::auc_positive(actual, scores)?;
         let mut ranked: Vec<_> = scores.iter().copied().zip(actual.iter().copied()).collect();
         ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let groups = ranked.chunk_by(|a, b| a.0 == b.0).map(|group| {
