@@ -48,6 +48,10 @@ def validate_quality(row, host, key):
         raise ValueError("use --three-way with --baseline")
     if not all(isfinite(q["score"]) for q in quality.values()):
         raise ValueError(f"non-finite score for {key}")
+    if host.get("benchmark_version", 0) >= 4 and row["estimator"] == "RidgeClassifier":
+        gaps = row.get("margin_gap", {})
+        if set(gaps) != {"baseline", "sklearn"} or not all(0 <= v <= 1e-7 for v in gaps.values()):
+            raise ValueError(f"invalid RidgeClassifier margin comparison for {key}")
     if "seen_coordinates" in host:
         seen, unseen = host["seen_coordinates"], host["unseen_coordinates"]
         if seen + unseen != row["shape"][2] or min(seen, unseen) <= 0 or row["metric"] != "rmse":
@@ -133,6 +137,9 @@ def verify_replay(host, rows, screen):
                   "profile_csr", "sklearn", "python", "numpy", "scipy", "pandas", "pyarrow"):
         if host[field] != previous[field]:
             raise ValueError(f"changed replay setting: {field}")
+    # Version 2 sampled RSS but did not record the sampler's version.
+    if previous.get("psutil") and host.get("psutil") != previous["psutil"]:
+        raise ValueError("changed replay setting: psutil")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
     if len(cases) != len(frozen):
         raise ValueError("expected unique cases in the reference screen")
@@ -158,6 +165,12 @@ def verify_replay(host, rows, screen):
                 for field in ("iterations", "centers_sha256", "inertia", "warnings"):
                     if trial[engine].get(field) != original[engine].get(field):
                         raise ValueError(f"{key}: changed {engine} {field}")
+        if host.get("benchmark_version", 0) >= 4:
+            for trial, original in zip(row["trials"], ref["trials"], strict=True):
+                if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
+                    raise ValueError(f"{key}: changed historical Rust extension")
+                if trial["rust"]["warnings"] != original["rust"]["warnings"]:
+                    raise ValueError(f"{key}: changed candidate warnings")
     if cases:
         raise ValueError(f"missing replay cases: {sorted(cases)}")
 
@@ -199,7 +212,30 @@ def quality_cost(row, engine):
     return score if row["metric"] in LOWER else -score
 
 
-def comparisons(rows):
+def joint_counts(rows, other):
+    """Require all earlier conditions on the very same case."""
+    matched = [r for r in rows if quality_cost(r, "rust") <= quality_cost(r, other)]
+    faster = [r for r in matched if all(timing(r, "rust", p) < timing(r, other, p)
+                                        for p in ("fit", "predict"))]
+    return len(matched), len(faster), sum(peak(r, "rust") < peak(r, other) for r in faster)
+
+
+def joint_comparisons(rows, groups):
+    yield "\n### Which cases met all four conditions?\n"
+    yield ("Each column shows **equal or better quality / also faster fit and response / "
+           "also lower peak RSS**. All conditions must hold on the same case against "
+           "the same reference. Ties count for quality only.\n")
+    yield "| Estimator | Cases | vs. scikit-learn | vs. old Rust |"
+    yield "|---|---:|---:|---:|"
+    estimators = defaultdict(list)
+    for row in rows:
+        estimators[row["estimator"]].append(row)
+    for label, cases in [*groups, *sorted(estimators.items())]:
+        counts = [" / ".join(map(str, joint_counts(cases, e))) for e in ("sklearn", "baseline")]
+        yield f"| {label} | {len(cases)} | {counts[0]} | {counts[1]} |"
+
+
+def comparisons(rows, *, joint=False):
     costs = (("Response", lambda r, e: timing(r, e, "predict"), "ms"),
              ("Fit", lambda r, e: timing(r, e, "fit"), "ms"),
              ("Peak worker RSS", peak, "MiB"))
@@ -220,6 +256,8 @@ def comparisons(rows):
                 gaps = [measure(r, "rust") - measure(r, other) for r in group]
                 counts.append(f"{sum(d < 0 for d in gaps)} / {gaps.count(0)} / {sum(d > 0 for d in gaps)}")
             yield f"| {label} ({len(group)}) | {name} | {counts[0]} | {counts[1]} |"
+    if joint:
+        yield from joint_comparisons(rows, groups)
     losses = [r for r in rows if quality_cost(r, "rust") > quality_cost(r, "sklearn")]
     if losses:
         yield "\n### Lower quality than scikit-learn\n"
@@ -298,8 +336,9 @@ def render(host, rows, old, new):
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
             f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
             f"one thread requested per engine.\n")
-    if host.get("benchmark_version", 0) >= 3:
-        yield from comparisons(rows)
+    version = host.get("benchmark_version", 0)
+    if version >= 3:
+        yield from comparisons(rows, joint=version >= 4)
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
     sparse_count = len(sparse_rows)
