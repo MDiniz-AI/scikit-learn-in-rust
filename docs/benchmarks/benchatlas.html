@@ -324,6 +324,28 @@
         <p class="key"><a href="../research/logistic-blocks-python.jsonl" download>Block size trials ↓</a></p>
       </div>
     </div>
+    <div class="two" id="fraud-selection">
+      <div>
+        <h3>Fraud alerts · better rankings, worse log loss</h3>
+        <p>Both libraries chose the same logistic regression penalty in each of three earlier windows: 100 on Credit Card Fraud, 0.1 on IEEE-CIS. We <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/662#issuecomment-7893719275">froze those choices</a> before scoring the later transactions.</p>
+        <p>Rust’s ranking improved on both holdouts. On IEEE, tighter stopping explained most of the gain and scikit-learn’s default still scored highest. <b>Log loss rose for both libraries on both datasets.</b></p>
+        <p class="key"><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/fraud-selection.md">Validation, stopping controls and costs</a> · <a href="../research/fraud-selection.jsonl" download>Selection ↓</a> · <a href="../research/fraud-holdout.jsonl" download>Holdouts ↓</a></p>
+      </div>
+      <div>
+        <table id="fraud-measures" class="paired">
+          <caption>Later transactions · Fraud AP ↑ and IEEE ROC AUC ↑</caption>
+          <thead><tr><th scope="col">Dataset · engine</th><th scope="col">Default</th><th scope="col">Selected</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fraud · Rust</th><td>0.737544</td><td>0.746091</td></tr>
+            <tr><th scope="row">Fraud · scikit-learn</th><td>0.740412</td><td>0.746091</td></tr>
+            <tr><th scope="row">IEEE · Rust</th><td>0.768767</td><td>0.770500</td></tr>
+            <tr><th scope="row">IEEE · scikit-learn</th><td>0.770620</td><td>0.770497</td></tr>
+          </tbody>
+        </table>
+        <p>Each engine tried four penalties on three training windows. The selected models use a tighter tolerance. The v6 cases keep the default settings.</p>
+        <p class="key">Inspect defaults: <a href="?run=v6&amp;case=fraud-linear#results">Fraud</a> · <a href="?run=v6&amp;case=ieee-linear#results">IEEE-CIS</a></p>
+      </div>
+    </div>
     <div class="two" id="binary">
       <div>
         <h3>Binary logistic regression · the same 464,800 probabilities</h3>
