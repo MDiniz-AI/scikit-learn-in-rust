@@ -4,7 +4,8 @@ import math
 import numbers
 import warnings
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from time import perf_counter
 from typing import Any, Generic, Protocol, TypeVar
 
@@ -224,7 +225,51 @@ def _fold_indices(est, x, train, test):
     return np.ix_(train, train), np.ix_(test, train)
 
 
-def _fit_score(est, x, y, train, test, routed):
+_Scoring = str | Callable[..., float] | None
+_PREDICTION_METRICS = {
+    "accuracy": metrics.accuracy_score,
+    "r2": metrics.r2_score,
+    "explained_variance": metrics.explained_variance_score,
+    "neg_mean_absolute_error": metrics.mean_absolute_error,
+    "neg_mean_squared_error": metrics.mean_squared_error,
+    "neg_root_mean_squared_error": metrics.root_mean_squared_error,
+    "neg_mean_absolute_percentage_error": metrics.mean_absolute_percentage_error,
+    "neg_mean_poisson_deviance": metrics.mean_poisson_deviance,
+    "neg_mean_gamma_deviance": metrics.mean_gamma_deviance,
+}
+
+
+def _estimator_score(estimator, X, y=None, **params):
+    return _with_target(estimator.score, X, y, params)
+
+
+def _prediction_score(metric, sign, estimator, X, y, *, sample_weight=None):
+    return sign * metric(y, estimator.predict(X), sample_weight=sample_weight)
+
+
+def _search_scorer(scoring, estimator):
+    if scoring is None:
+        if not hasattr(estimator, "score"):
+            raise TypeError("With scoring=None the estimator must provide a score method")
+        return _estimator_score
+    if callable(scoring):
+        return scoring
+    if not isinstance(scoring, str) or scoring not in _PREDICTION_METRICS:
+        raise ValueError("Expected scoring=None, a scalar scorer or one of "
+                         + ", ".join(_PREDICTION_METRICS))
+    return partial(_prediction_score, _PREDICTION_METRICS[scoring], -1 if scoring.startswith("neg_") else 1)
+
+
+def _score_value(scorer, est, x, y, params):
+    result = scorer(est, x, **params) if y is None else scorer(est, x, y, **params)
+    if isinstance(result, np.ndarray) and result.size == 1:
+        result = result.item()
+    if not isinstance(result, numbers.Real):
+        raise ValueError("A search scorer must return a single real number")
+    return float(result)
+
+
+def _fit_score(est, x, y, train, test, routed, scorer):
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
     _with_target(est.fit, _take_rows(x, fit_idx), _take_rows(y, train), routed.fit(train))
@@ -233,7 +278,7 @@ def _fit_score(est, x, y, train, test, routed):
     x_test, y_test = _take_rows(x, score_idx), _take_rows(y, test)
     score_params = routed.score(test)
     fitted = perf_counter()
-    score = float(_with_target(est.score, x_test, y_test, score_params))
+    score = _score_value(scorer, est, x_test, y_test, score_params)
     return score, fitted - start, perf_counter() - fitted
 
 
@@ -279,6 +324,9 @@ class _Decision(Protocol[_Input, _Output]):
 
 class _BaseSearchCV(_Estimator, Generic[_Model]):
     estimator: _Model
+    scoring: _Scoring = None  # Also the default for earlier pickles.
+    scorer_: Callable[..., float]
+    multimetric_: bool
     refit: bool
     best_estimator_: _Model
     best_params_: dict[str, Any]
@@ -298,7 +346,7 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         # objects in the results, but fit fresh steps in every fold and refit.
         return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
 
-    def _evaluate(self, x, y, candidates, splits, routed):
+    def _evaluate(self, x, y, candidates, splits, routed, scorer):
         scores = np.empty((len(candidates), len(splits)))
         # Only scores need a column per fold. Reuse timing storage per row.
         times = np.empty((2, len(splits)))
@@ -307,7 +355,7 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         for i, params in enumerate(candidates):
             for j, (train, test) in enumerate(splits):
                 scores[i, j], times[0, j], times[1, j] = _fit_score(
-                    self._candidate(params), x, y, train, test, routed)
+                    self._candidate(params), x, y, train, test, routed, scorer)
             means[:, i] = times.mean(axis=1)
             stds[:, i] = times.std(axis=1)
         results = dict(_parameter_columns(candidates))
@@ -330,12 +378,14 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         classifier = self._estimator_type == "classifier"
         y = None if y is None else _indexable(y)
         x = _search_input(X, y)
-        routed = _SearchParams(self.estimator, fit_params, _row_count(x))
+        scorer = _search_scorer(self.scoring, self.estimator)
+        weight_target = getattr(self.estimator, "score") if self.scoring is None else scorer
+        routed = _SearchParams(weight_target, fit_params, _row_count(x))
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")
         x, splits = _search_splits(self.cv, x, y, classifier=classifier, groups=groups)
-        results, count = self._evaluate(x, y, params, splits, routed)
+        results, count = self._evaluate(x, y, params, splits, routed, scorer)
         del splits  # Release explicit fold snapshots before refitting.
         # Select from the reported ranks, including the all-undefined tie.
         best = int(results["rank_test_score"].argmin())
@@ -349,6 +399,8 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         else:
             self.__dict__.pop("best_estimator_", None)
             self.__dict__.pop("refit_time_", None)
+        self.scorer_ = scorer
+        self.multimetric_ = False
         self.n_splits_ = count
         self.cv_results_ = results
         self.best_index_ = best
@@ -405,7 +457,8 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
         return self._response("decision_function")
 
     def score(self, X: _Rows, y: ArrayLike | None = None) -> float:
-        return _with_target(getattr(self._refitted(), "score"), X, y)
+        """Apply the fitted selection rule to the refitted winner."""
+        return _score_value(getattr(self, "scorer_", _estimator_score), self._refitted(), X, y, {})
 
 
 def _parameter_space(space, *, distributions=False):
@@ -437,12 +490,14 @@ def _grid_candidates(space):
 
 
 class GridSearchCV(_BaseSearchCV[_Model]):
-    """Exhaustive search over specified parameter values for an estimator."""
-    _params = ("estimator", "param_grid", "cv", "refit")
+    """Exhaustive search. Maximize one score, defaulting to estimator.score."""
+    _params = ("estimator", "param_grid", "scoring", "cv", "refit")
 
-    def __init__(self, estimator: _Model, param_grid: _Space, *, cv: Any = None, refit: bool = True):
+    def __init__(self, estimator: _Model, param_grid: _Space, *, scoring: _Scoring = None,
+                 cv: Any = None, refit: bool = True):
         self.estimator = estimator
         self.param_grid = param_grid
+        self.scoring = scoring
         self.cv = cv
         self.refit = refit
 
@@ -518,14 +573,16 @@ def _parameter_samples(space, n_iter, random_state):
 
 class RandomizedSearchCV(_BaseSearchCV[_Model]):
     """Sample finite grid positions once each, or draw with replacement if any value has ``rvs``."""
-    _params = ("estimator", "param_distributions", "n_iter", "cv", "refit", "random_state")
+    _params = ("estimator", "param_distributions", "n_iter", "scoring", "cv", "refit", "random_state")
 
     def __init__(self, estimator: _Model, param_distributions: _Space, *,
-                 n_iter: int | np.integer[Any] = 10, cv: Any = None, refit: bool = True,
+                 n_iter: int | np.integer[Any] = 10, scoring: _Scoring = None,
+                 cv: Any = None, refit: bool = True,
                  random_state: int | np.integer[Any] | np.random.RandomState | None = None):
         self.estimator = estimator
         self.param_distributions = param_distributions
         self.n_iter = n_iter
+        self.scoring = scoring
         self.cv = cv
         self.refit = refit
         self.random_state = random_state

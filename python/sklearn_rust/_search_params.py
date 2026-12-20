@@ -44,7 +44,7 @@ def _take_rows(value, rows):
 class _SearchParams:
     """Plan once per search; gather only the current fit or score's arguments."""
 
-    def __init__(self, estimator, params, n):
+    def __init__(self, scorer, params, n):
         self.full = params.copy()
         self._rows = set()
         for key, value in params.items():
@@ -63,12 +63,15 @@ class _SearchParams:
             self._rows.add(key)
 
         # A named step's weight is private to that step. Only an unprefixed
-        # weight can also affect the estimator's default validation score.
+        # weight can also affect the score. A custom scorer may support
+        # weights even when the estimator's own score method does not.
         self._weighted = params.get("sample_weight") is not None
-        if self._weighted and "sample_weight" not in signature(estimator.score).parameters:
-            warnings.warn("The estimator's score does not support sample_weight; "
-                          "validation scores will be unweighted.", UserWarning, stacklevel=4)
-            self._weighted = False
+        if self._weighted:
+            accepts = getattr(scorer, "_accept_sample_weight", None)
+            self._weighted = accepts() if accepts else "sample_weight" in signature(scorer).parameters
+            if not self._weighted:
+                warnings.warn("The scorer does not support sample_weight; "
+                              "validation scores will be unweighted.", UserWarning, stacklevel=4)
 
     def _take(self, key, rows):
         value = self.full[key]
