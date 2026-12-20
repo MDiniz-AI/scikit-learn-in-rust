@@ -83,6 +83,72 @@ fn a_sparse_signal_does_not_require_a_dense_design_or_gram() -> Result<()> {
 }
 
 #[test]
+fn disjoint_indicators_match_the_best_breakpoint_and_dual_bound() -> Result<()> {
+    // Columns 0 and 1 have opposite signs; column 2 has ties at zero.
+    // Include an explicit zero, an empty row and a zero-mass column.
+    let x = CsrMatrix::new(
+        (12, 5),
+        vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 11, 12],
+        vec![0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 2, 3],
+        vec![1., 1., 1., 1., 1., 1., 1., 1., 1., 0., 1., 1.],
+    )?;
+    let y = array![1., -2., 0., 4., -7., -5., 4., -9., 0., 6., -13., 20.];
+    let w = array![2., 1., 1., 3., 2., 1., 1., 3., 1., 2., 4., 0.];
+    let dense = x.to_dense();
+    let mass = &w / w.sum();
+    for (q, alpha) in [(0.1, 0.), (0.5, 0.), (0.75, 0.03), (0.95, 0.2)] {
+        let cfg = QuantileRegressor {
+            fit_intercept: false,
+            ..QuantileRegressor::new().with_quantile(q).with_alpha(alpha)
+        };
+        let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+        assert!(fit.converged && fit.max_violation <= cfg.tol);
+        assert_eq!((fit.intercept, fit.coef[3], fit.coef[4]), (0., 0., 0.));
+        assert_eq!(cfg.fit_with_sample_weight(&dense, &y, &w)?.coef, fit.coef);
+        let corr = dense.t().dot(&fit.dual);
+        assert!(corr.iter().all(|c| c.abs() <= alpha + 1e-12));
+        for (&u, &weight) in fit.dual.iter().zip(&mass) {
+            assert!(((q - 1.) * weight - 1e-14..=q * weight + 1e-14).contains(&u));
+        }
+        let loss = |i: usize, b: f64| {
+            let r = y[i] - b;
+            mass[i] * (q * r).max((q - 1.) * r)
+        };
+        let mut optimum = loss(10, 0.);
+        for (j, col) in dense.columns().into_iter().enumerate() {
+            let cost = |b: f64| {
+                let errors = col.iter().enumerate().map(|(i, x)| x * loss(i, b));
+                alpha * b.abs() + errors.sum::<f64>()
+            };
+            let best = y.iter().copied().map(cost).fold(cost(0.), f64::min);
+            assert!((cost(fit.coef[j]) - best).abs() < 1e-12);
+            optimum += best;
+        }
+        assert!((fit.objective - optimum).abs() < 1e-12);
+        assert!((y.dot(&fit.dual) - optimum).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pivot_limit_uses_global_gain_even_for_disjoint_columns() -> Result<()> {
+    let x = array![[1., 0.], [0., 1.], [0., 1.], [0., 1.]];
+    let y = array![99., 2., 3., 4.];
+    let cfg = QuantileRegressor {
+        fit_intercept: false,
+        max_iter: 1,
+        ..QuantileRegressor::new().with_alpha(0.)
+    };
+    let fit = cfg.fit(&x, &y)?;
+    assert!(!fit.converged && fit.n_iter == 1);
+    assert_eq!(fit.coef, array![0., 3.]);
+    let full = QuantileRegressor { max_iter: 2, ..cfg }.fit(&x, &y)?;
+    assert!(full.converged && full.n_iter == 2);
+    assert_eq!(full.coef, array![99., 3.]);
+    Ok(())
+}
+
+#[test]
 fn invalid_inputs_and_iteration_limit() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.], [4.]];
     let y = array![2., 4., 6., 8., 10.];

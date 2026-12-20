@@ -197,6 +197,27 @@ def test_weighted_quantiles_against_highs(noisy, q, alpha, intercept):
         assert_allclose(fit.objective_, fit.dual_ @ y, atol=1e-9)
 
 
+@pytest.mark.parametrize("q, alpha", [(.17, 0.), (.5, 0.), (.53, .016), (.87, .08)])
+def test_indicator_quantiles_match_highs_with_missing_groups_and_ties(q, alpha):
+    rng = np.random.default_rng(649)
+    groups = rng.integers(0, 17, 511)
+    x = sparse.csr_matrix((np.ones(len(groups)), (np.arange(len(groups)), groups)), shape=(511, 19))
+    x.data[::13] = 0.  # Stored zeros and rows with no active column.
+    y = np.round((groups - 8) * .5 + rng.normal(size=len(groups)))
+    w = rng.uniform(.3, 2., len(y))
+    w[groups == 8] = 0.
+    options = dict(quantile=q, alpha=alpha, fit_intercept=False)
+    reference = ref.QuantileRegressor(**options).fit(x, y, sample_weight=w)
+    fit = rust.QuantileRegressor(**options).fit(x, y, sample_weight=w)
+    assert fit.converged_ and fit.max_violation_ <= fit.tol
+    assert fit.n_iter_ <= x.shape[1]
+    assert_allclose(fit.predict(x), reference.predict(x), atol=1e-9)
+    expected = mean_pinball_loss(y, reference.predict(x), sample_weight=w, alpha=q)
+    assert_allclose(fit.objective_, expected + alpha * abs(reference.coef_).sum(), atol=1e-10)
+    assert_allclose(fit.dual_ @ y, fit.objective_, atol=1e-10)
+    assert np.max(abs(x.T @ fit.dual_)) <= alpha + fit.tol
+
+
 def test_nonunique_quantile_fit_and_failed_refit(noisy):
     x, y, w = noisy
     x = np.column_stack((x, x))
