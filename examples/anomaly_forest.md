@@ -88,7 +88,8 @@ draws exactly `max_samples_` rows with replacement and tries up to twice the
 width in feature draws at each split. It preserves seeded Python fits and
 is the default for older pickles. Both paths use Rust's `StdRng`.
 Python accepts `"auto"` or a positive integer for `max_samples`, capped at
-the training size with either option. Set `bootstrap=False` to use the same
+the training size. A fraction in `(0, 1]` rounds down and must select at
+least one row. Set `bootstrap=False` to use the same
 row sampling policy as scikit-learn's default. Equal seeds need not select
 the same rows or splits.
 
@@ -98,6 +99,33 @@ tries. The [restart test](../tests/isolation_state.rs) checks identical
 serialized trees across formats. The [reference test](../benchmarks/tests/anomaly_reference.rs)
 compares the possible scores of Rust and scikit-learn without replacement,
 allowing their choices of missing direction to differ at a given seed.
+
+## Which columns can each tree use?
+
+Here each tree sees ten rows and three of the seven features. The indices
+refer to the original input. Pass all seven columns when scoring new rows.
+
+```python
+import numpy as np
+from sklearn_rust import IsolationForest
+
+x = np.arange(140.).reshape(20, 7)
+forest = IsolationForest(n_estimators=2, max_samples=.5, max_features=.5,
+                         bootstrap=False, random_state=42).fit(x)
+assert forest.max_samples_ == 10
+assert [ids.tolist() for ids in forest.estimators_features_] == [[5, 6, 0], [0, 2, 1]]
+```
+
+`max_features=1` selects one column. The default `1.0` selects all columns
+and preserves the original seeded fits. Fractions round down to at least
+one column. For integer seeds the feature subsets match scikit-learn’s
+draw order. A separate random stream controls row draws and splits.
+
+Rust’s `fit_with_options(&x, false, Some(3))` and `fit_sparse_with_options`
+take a column count. `feature_subsets()` returns `None` at full width.
+The tree stores original column indices, so neither training nor scoring
+needs a copy of each tree’s input matrix.
+See [how half-width trees ranked anomalies on AnnThyroid and Shuttle](../docs/research/isolation-sampling.md#what-if-each-tree-sees-half-the-columns).
 
 ## Which tree owns column three?
 

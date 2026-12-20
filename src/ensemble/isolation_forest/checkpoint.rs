@@ -10,6 +10,8 @@ impl<'de> Deserialize<'de> for FittedIsolationForest {
         #[serde(rename = "FittedIsolationForest", deny_unknown_fields)]
         struct State {
             trees: Vec<Tree>,
+            #[serde(default)]
+            feature_subsets: Option<Vec<Vec<usize>>>,
             width: usize,
             bootstrap: bool,
             max_samples: usize,
@@ -17,6 +19,7 @@ impl<'de> Deserialize<'de> for FittedIsolationForest {
         }
         let State {
             trees,
+            feature_subsets,
             width,
             bootstrap,
             max_samples,
@@ -30,13 +33,23 @@ impl<'de> Deserialize<'de> for FittedIsolationForest {
         {
             return Err(D::Error::custom("invalid isolation forest settings"));
         }
+        if let Some(sets) = &feature_subsets
+            && (sets.len() != trees.len()
+                || sets[0].is_empty()
+                || sets[0].len() >= width
+                || sets.iter().any(|ids| ids.len() != sets[0].len()))
+        {
+            return Err(D::Error::custom("invalid isolation feature subsets"));
+        }
         let limit = depth_limit(max_samples);
-        for tree in &trees {
-            tree.validate(width, max_samples, limit)
+        for (i, tree) in trees.iter().enumerate() {
+            let subset = feature_subsets.as_ref().map(|sets| sets[i].as_slice());
+            tree.validate(width, max_samples, limit, subset)
                 .map_err(D::Error::custom)?;
         }
         Ok(Self {
             trees,
+            feature_subsets,
             width,
             bootstrap,
             max_samples,

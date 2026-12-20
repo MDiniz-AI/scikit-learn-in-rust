@@ -13,7 +13,8 @@ pub struct Isolation(FittedIsolationForest);
 #[pymethods]
 impl Isolation {
     #[new]
-    #[pyo3(signature = (x, n_estimators, max_samples, contamination, seed, bootstrap=true))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, n_estimators, max_samples, contamination, seed, bootstrap=true, max_features=None))]
     fn new(
         py: Python<'_>,
         x: &MissingInput,
@@ -22,17 +23,16 @@ impl Isolation {
         contamination: Option<f64>,
         seed: u64,
         bootstrap: bool,
+        max_features: Option<usize>,
     ) -> PyResult<Self> {
         let config = IsolationForest::new()
             .with_n_estimators(n_estimators)
             .with_max_samples(max_samples)
             .with_contamination(contamination)
             .with_random_state(seed);
-        py.detach(|| match (&x.0, bootstrap) {
-            (Storage::Dense(x), true) => config.fit_with_replacement(x),
-            (Storage::Sparse(x), true) => config.fit_sparse_with_replacement(x),
-            (Storage::Dense(x), false) => config.fit(x),
-            (Storage::Sparse(x), false) => config.fit_sparse(x),
+        py.detach(|| match &x.0 {
+            Storage::Dense(x) => config.fit_with_options(x, bootstrap, max_features),
+            Storage::Sparse(x) => config.fit_sparse_with_options(x, bootstrap, max_features),
         })
         .map(Self)
         .map_err(invalid)
@@ -99,5 +99,18 @@ impl Isolation {
     #[getter]
     fn max_samples(&self) -> usize {
         self.0.max_samples
+    }
+
+    #[getter]
+    fn n_estimators(&self) -> usize {
+        self.0.n_estimators()
+    }
+
+    fn subsets<'py>(&self, py: Python<'py>) -> Option<Vec<Bound<'py, PyArray1<usize>>>> {
+        self.0.feature_subsets().map(|sets| {
+            sets.iter()
+                .map(|ids| PyArray1::from_slice(py, ids))
+                .collect()
+        })
     }
 }

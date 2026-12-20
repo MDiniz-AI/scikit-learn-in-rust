@@ -1,6 +1,6 @@
 //! Isolation by random axis-aligned partitions.
 use super::random_partition::{Table, Tree};
-use crate::{Array1, Matrix, Result, Vector, csr::CsrMatrix};
+use crate::{Array1, Matrix, Result, Vector, csr::CsrMatrix, mt19937::Mt19937};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use statrs::consts::EULER_MASCHERONI;
 
@@ -51,6 +51,8 @@ fn depth_limit(samples: usize) -> usize {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedIsolationForest {
     trees: Vec<Tree>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    feature_subsets: Option<Vec<Vec<usize>>>,
     width: usize,
     bootstrap: bool,
     pub max_samples: usize,
@@ -79,7 +81,7 @@ impl IsolationForest {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<FittedIsolationForest> {
-        self.fit_trees(x, false)
+        self.fit_with_options(x, false, None)
     }
 
     /// Fit without expanding CSR rows. An absent entry is zero; only a
@@ -88,14 +90,14 @@ impl IsolationForest {
         &self,
         x: &CsrMatrix<ALLOW_NAN>,
     ) -> Result<FittedIsolationForest> {
-        self.fit_trees(x, false)
+        self.fit_sparse_with_options(x, false, None)
     }
 
     /// Sample rows and candidate features with replacement. This preserves
     /// the Python binding's seeded finite-data results (ferrolearn-tree 0.5).
     /// Requests for more than the training size are capped at that size.
     pub fn fit_with_replacement(&self, x: &Matrix) -> Result<FittedIsolationForest> {
-        self.fit_trees(x, true)
+        self.fit_with_options(x, true, None)
     }
 
     /// The draws of [`Self::fit_with_replacement`] on compressed rows.
@@ -103,12 +105,43 @@ impl IsolationForest {
         &self,
         x: &CsrMatrix<ALLOW_NAN>,
     ) -> Result<FittedIsolationForest> {
-        self.fit_trees(x, true)
+        self.fit_sparse_with_options(x, true, None)
     }
 
-    fn fit_trees(&self, x: &impl Table, bootstrap: bool) -> Result<FittedIsolationForest> {
+    /// Choose a fixed number of distinct columns per tree. `None` or the
+    /// full width keeps the original draws. A subset requires a 32-bit seed.
+    /// `bootstrap` selects the row and split draws of [`Self::fit_with_replacement`].
+    pub fn fit_with_options(
+        &self,
+        x: &Matrix,
+        bootstrap: bool,
+        max_features: Option<usize>,
+    ) -> Result<FittedIsolationForest> {
+        self.fit_trees(x, bootstrap, max_features)
+    }
+
+    /// [`Self::fit_with_options`] on CSR rows, without extracting submatrices.
+    pub fn fit_sparse_with_options<const ALLOW_NAN: bool>(
+        &self,
+        x: &CsrMatrix<ALLOW_NAN>,
+        bootstrap: bool,
+        max_features: Option<usize>,
+    ) -> Result<FittedIsolationForest> {
+        self.fit_trees(x, bootstrap, max_features)
+    }
+
+    fn fit_trees(
+        &self,
+        x: &impl Table,
+        bootstrap: bool,
+        max_features: Option<usize>,
+    ) -> Result<FittedIsolationForest> {
         let (rows, width) = x.dimensions();
         x.validate(width)?;
+        let count = max_features.unwrap_or(width);
+        if !(1..=width).contains(&count) {
+            return Err("max_features must be in 1..=n_features");
+        }
         if self.n_estimators == 0 {
             return Err("n_estimators must be positive");
         }
@@ -128,12 +161,23 @@ impl IsolationForest {
         }
         let depth = depth_limit(n);
         let mut rng = StdRng::seed_from_u64(self.random_state);
+        // Bagging draws columns from an independent seed per tree. Keep
+        // original column IDs in the splits so prediction needs no mapping.
+        let mut columns = if count < width {
+            let seed = self
+                .random_state
+                .try_into()
+                .map_err(|_| "expected 32-bit seed")?;
+            Some((Mt19937::new(seed), Vec::new()))
+        } else {
+            None
+        };
         let mut features = Vec::new();
         if bootstrap {
-            width.checked_mul(2).ok_or("too many feature draws")?;
+            count.checked_mul(2).ok_or("too many feature draws")?;
         } else {
             features
-                .try_reserve_exact(width)
+                .try_reserve_exact(count)
                 .map_err(|_| "too many features")?;
         }
         let mut trees = Vec::new();
@@ -141,17 +185,26 @@ impl IsolationForest {
             .try_reserve_exact(self.n_estimators)
             .map_err(|_| "too many trees")?;
         for _ in 0..self.n_estimators {
+            let subset = columns.as_mut().map(|(seeds, draws)| {
+                let seed = seeds.interval(i32::MAX as usize - 1) as u32;
+                // A truncated permutation can retain space for every column.
+                let mut ids = Mt19937::new(seed).subset(width, count);
+                ids.shrink_to_fit();
+                draws.push(ids);
+                draws.last().unwrap().as_slice()
+            });
             trees.push(if bootstrap {
-                Tree::bootstrap(x, n, depth, &mut rng)
+                Tree::bootstrap(x, n, depth, &mut rng, subset)
             } else {
                 let mut sample: Vec<_> = (0..rows).collect();
                 sample.shuffle(&mut rng);
                 sample.truncate(n);
-                Tree::fit(x, sample, depth, &mut rng, &mut features)
+                Tree::fit(x, sample, depth, &mut rng, &mut features, subset)
             });
         }
         let mut fit = FittedIsolationForest {
             trees,
+            feature_subsets: columns.map(|(_, draws)| draws),
             width,
             bootstrap,
             max_samples: n,
@@ -173,6 +226,15 @@ impl IsolationForest {
 }
 
 impl FittedIsolationForest {
+    /// Sampled column IDs in draw order, or `None` if every tree saw all columns.
+    pub fn feature_subsets(&self) -> Option<&[Vec<usize>]> {
+        self.feature_subsets.as_deref()
+    }
+
+    pub fn n_estimators(&self) -> usize {
+        self.trees.len()
+    }
+
     /// Negative of 2^(-mean(path length)/c(max_samples)).
     pub fn score_samples(&self, x: &Matrix) -> Result<Vector> {
         x.validate(self.width)?;

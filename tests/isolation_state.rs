@@ -65,14 +65,45 @@ fn compressed_rows_reproduce_the_same_serialized_trees_and_missing_routes() -> R
             config.fit_with_replacement(&dense)?,
             config.fit_sparse_with_replacement(&x)?,
         ),
+        (
+            config.fit_with_options(&dense, false, Some(3))?,
+            config.fit_sparse_with_options(&x, false, Some(3))?,
+        ),
+        (
+            config.fit_with_options(&dense, true, Some(2))?,
+            config.fit_sparse_with_options(&x, true, Some(2))?,
+        ),
     ] {
         let bytes = serde_json::to_vec(&b)?;
         assert_eq!(bytes, serde_json::to_vec(&a)?);
         let restored: FittedIsolationForest = serde_json::from_slice(&bytes)?;
+        assert_eq!(restored.feature_subsets(), a.feature_subsets());
         assert_eq!(
             restored.decision_function_sparse(&x)?,
             a.decision_function(&dense)?
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn isolation_subset_must_cover_the_tree_splits() -> Result {
+    let x = Matrix::from_shape_fn((23, 7), |(i, j)| (i + j) as f64);
+    let model = IsolationForest::new()
+        .with_n_estimators(2)
+        .with_random_state(42)
+        .fit_with_options(&x, false, Some(3))?;
+    let mut saved = to_value(&model)?;
+    assert_eq!(saved["feature_subsets"], json!([[5, 6, 0], [0, 2, 1]]));
+    for sets in [
+        json!([]),
+        json!([[5, 6, 0], [0]]),
+        json!([[5, 5, 0], [0, 2, 1]]),
+        json!([[5, 6, 7], [0, 2, 1]]),
+        json!([[1, 2, 3], [0, 2, 1]]),
+    ] {
+        saved["feature_subsets"] = sets;
+        assert!(from_value::<FittedIsolationForest>(saved.clone()).is_err());
     }
     Ok(())
 }
