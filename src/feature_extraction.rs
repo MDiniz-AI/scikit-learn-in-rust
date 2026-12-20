@@ -10,6 +10,8 @@ mod hashed_text;
 pub use hashed_text::{DocumentHasher, HashAnalyzer, HashingOptions, HashingVectorizer};
 mod patches;
 pub use patches::{PatchExtractor, PatchSelection};
+mod retrieval;
+pub use retrieval::TfidfIndex;
 mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 mod vocabulary;

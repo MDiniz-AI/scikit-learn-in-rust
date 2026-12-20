@@ -240,6 +240,74 @@ def test_unsmoothed_unseen_column_and_refit_without_idf():
                         text.TfidfTransformer(norm=norm, use_idf=False).fit(counts).transform(query).toarray())
 
 
+@pytest.mark.parametrize("norm", ["l1", "l2", None])
+@pytest.mark.parametrize("use_idf", [True, False])
+def test_indexed_tfidf_matches_full_stable_ranking_and_owns_its_state(norm, use_idf):
+    # The first two documents become identical after summing duplicate
+    # columns. The last has a negative log TF, below even untouched zeros.
+    docs = sparse.csr_matrix(([2., 1., 1., 1., 3., 2., .1],
+                              [2, 0, 2, 0, 2, 1, 0], [0, 3, 5, 6, 6, 7]), shape=(5, 3))
+    original = [a.copy() for a in (docs.data, docs.indices, docs.indptr)]
+    queries = np.array([[0., 0., 0.], [1., 0., 0.], [0., 3., 2.], [.1, 0., 0.]])
+    options = dict(norm=norm, use_idf=use_idf, sublinear_tf=True)
+    reference = text.TfidfTransformer(**options).fit(docs.toarray())
+    product = (reference.transform(queries) @ reference.transform(docs.toarray()).T).toarray()
+    order = np.argsort(-product, axis=1, kind="stable")
+    model = rust.TfidfTransformer(**options)
+    index = model.fit_index(docs)
+    assert index.n_documents == 5
+    assert_allclose(model.transform(queries), reference.transform(queries).toarray())
+    for a, before in zip((docs.data, docs.indices, docs.indptr), original):
+        assert_array_equal(a, before)
+    docs.data[:] = 0.
+    model.fit([[1., 2.]])
+    for candidate in (index, pickle.loads(pickle.dumps(index))):
+        for k in (1, np.int64(3), 5):
+            scores, ids = candidate.top_k(sparse.csc_array(queries), k)
+            assert ids.dtype == np.intp and scores.dtype == np.float64
+            assert_array_equal(ids, order[:, :k])
+            assert_allclose(scores, np.take_along_axis(product, ids, axis=1), atol=1e-15)
+            ids[:] = 0
+            scores[:] = np.nan
+
+
+def test_index_uses_fitted_weights_for_a_separate_corpus_and_validates_queries():
+    model = rust.TfidfTransformer(norm=None)
+    with pytest.raises(NotFittedError):
+        model.index([[1., 1.]])
+    model.fit([[1., 0.], [1., 0.], [1., 1.]])
+    docs = np.eye(2)
+    handle = model.index(docs)
+    scores, ids = handle.top_k([[1., 1.]], k=2)
+    assert_array_equal(ids, [[1, 0]])
+    assert_allclose(scores, [model.idf_[::-1] ** 2])
+    for bad in (0, -1, 3, 2**100, True, 1., "2"):
+        with pytest.raises(ValueError, match="k"):
+            handle.top_k(docs, bad)
+    for bad in ([[1.]], [[np.nan, 1.]], [[1., -1.]], np.array([[1j, 1.]])):
+        with pytest.raises(ValueError):
+            handle.top_k(bad, 1)
+        with pytest.raises(ValueError):
+            model.index(bad)
+    with pytest.raises(ValueError):
+        model.fit_index([[-1., 0.]])
+    assert_array_equal(model.index(docs).top_k([[1., 1.]], 2)[0], scores)
+
+
+def test_indexed_empty_hashed_rows_and_nonfinite_unsmoothed_terms():
+    docs = sparse.csr_array((3, 100_000_000))
+    cold = rust.TfidfTransformer(use_idf=False).fit_index(docs)
+    queries = sparse.csr_array(([3.], ([0], [99_999_999])), shape=(1, docs.shape[1]))
+    scores, ids = cold.top_k(queries, k=2)
+    assert_array_equal(ids, [[0, 1]])
+    assert_array_equal(scores, [[0., 0.]])
+    model = rust.TfidfTransformer(norm=None, smooth_idf=False).fit([[1., 0.]])
+    with pytest.raises(ValueError, match="finite"):
+        model.index([[0., 1.]])
+    with pytest.raises(ValueError, match="finite"):
+        model.index([[1., 0.]]).top_k([[0., 1.]], k=1)
+
+
 def test_tfidf_failed_refit_keeps_weights_and_disabled_idf_uses_only_stored_columns():
     model = rust.TfidfVectorizer(norm="l1").fit(["red green", "red blue"])
     before = model.transform(["blue red"])

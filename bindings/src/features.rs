@@ -4,7 +4,9 @@ use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{PatchExtractor, PatchSelection, TfidfOptions, TfidfTransformer},
+    feature_extraction::{
+        PatchExtractor, PatchSelection, TfidfIndex, TfidfOptions, TfidfTransformer,
+    },
     preprocessing::Norm,
 };
 
@@ -193,6 +195,11 @@ impl Tfidf {
     fn idf(&self) -> Vec<f64> {
         self.0.idf().to_vec()
     }
+    fn index(&self, py: Python<'_>, x: &Input) -> PyResult<TfidfPostings> {
+        py.detach(|| self.0.index(x.view()))
+            .map(TfidfPostings)
+            .map_err(invalid)
+    }
     fn transform<'py>(
         &self,
         py: Python<'py>,
@@ -208,6 +215,29 @@ impl Tfidf {
             let z = py.detach(|| self.0.transform(x.view())).map_err(invalid)?;
             Ok(z.into_pyarray(py).into_any())
         }
+    }
+}
+
+type Matches<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<usize>>);
+
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct TfidfPostings(TfidfIndex);
+
+#[pymethods]
+impl TfidfPostings {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[getter]
+    fn n_documents(&self) -> usize {
+        self.0.n_documents()
+    }
+
+    fn top_k<'py>(&self, py: Python<'py>, x: &Input, k: usize) -> PyResult<Matches<'py>> {
+        let (scores, ids) = py.detach(|| self.0.top_k(x.view(), k)).map_err(invalid)?;
+        Ok((scores.into_pyarray(py), ids.into_pyarray(py)))
     }
 }
 
