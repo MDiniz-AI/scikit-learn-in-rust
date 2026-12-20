@@ -104,6 +104,10 @@ allocator to return those pages to the OS immediately. RSS alone cannot
 separate retained pages from live allocations. Sampling covers a separate
 warm-up and can miss short peaks.
 
+[Training snapshot experiments](logistic-snapshot.md) tested whether
+sharing repeated feature values could shrink that copy. Reconstructing
+the rows repeatedly cost more CPU on several inputs.
+
 ## Reproduce
 
 Use the [v4 environment and datasets](benchatlas-v4/README.md) and
