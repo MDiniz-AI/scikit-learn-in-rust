@@ -12,6 +12,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Refit binary and multiclass logistic regression from previous coefficients
+  with Rust `fit_from` or Python `warm_start=True`. Each fit recomputes
+  class weights, penalties and convergence. [Older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md)
+  keep the default cold start.
 - Fit Python `LogisticRegression` with `l1_ratio=1` for L1 or a fraction
   for elastic net. `solver="auto"` uses orthant-wise L-BFGS for a positive
   L1 penalty and L-BFGS otherwise. [Compare weighted predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_model.py)
