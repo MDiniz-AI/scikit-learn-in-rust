@@ -1,0 +1,42 @@
+"""Compare phases from two release unit-test executables containing the Lloyd profile."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import platform
+import random
+import subprocess
+
+from workload_curve import cpu_name, engine_orders
+
+
+def profile(executable):
+    out = subprocess.check_output(
+        [str(executable), "profile_dense_lloyd", "--ignored", "--nocapture", "--test-threads=1"],
+        text=True, timeout=60,
+    )
+    # The first line can include the Rust test harness's progress prefix.
+    rows = [json.loads(line[line.index('{"rows":'):])
+            for line in out.splitlines() if '{"rows":' in line]
+    keys = [(r["features"], r["centers"], r["rows"]) for r in rows]
+    if keys != [(p, k, 4096) for p in (32, 784) for k in range(7, 11)]:
+        raise ValueError("the test executable did not return all eight Lloyd cases")
+    return rows
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--old", type=Path, required=True)
+    parser.add_argument("--new", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    binaries = dict(old=args.old.resolve(), new=args.new.resolve())
+    digests = {name: sha256(path.read_bytes()).hexdigest() for name, path in binaries.items()}
+    if digests["old"] == digests["new"]:
+        parser.error("supply the release test executables from two different builds")
+    with args.output.open("x") as out:
+        print(json.dumps(dict(cpu=cpu_name(), host=platform.platform(), threads=1,
+                              rounds=4, repeats=5, test_sha256=digests)), file=out)
+        for order in engine_orders(binaries, 4, random.Random(596), True):
+            trial = {e: profile(binaries[e]) for e in order}
+            print(json.dumps(trial, allow_nan=False), file=out, flush=True)
