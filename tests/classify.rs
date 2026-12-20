@@ -209,6 +209,28 @@ fn weighted_softmax_matches_strided_fits_and_ordered_scores_across_batches() -> 
 }
 
 #[test]
+fn dense_logistic_rejects_nonfinite_features_even_at_zero_slopes() -> Result<()> {
+    for classes in [2, 3, 7, 9] {
+        let x = Matrix::from_shape_fn((90, 24), |(i, j)| f64::from(i % classes == j));
+        let y = Labels::from_shape_fn(90, |i| i % classes);
+        let model = LogisticRegression::new().fit(&x, &y)?;
+        assert!(model.weight_matrix().column(23).iter().all(|&w| w == 0.));
+        for (n, invalid) in [(7, f64::NAN), (8, f64::INFINITY), (65, f64::NEG_INFINITY)] {
+            let mut q = Matrix::zeros((n, 24));
+            q[[n - 1, 23]] = invalid;
+            let message = model.predict_proba(&q).unwrap_err();
+            assert!(message.contains("NaN"), "{message}");
+            assert_eq!(model.decision_function(&q).unwrap_err(), message);
+        }
+        let mut q = Matrix::zeros((65, 24));
+        q[[64, 0]] = f64::MAX;
+        assert!(model.predict(&q).unwrap_err().contains("overflow"));
+        assert!(model.predict(&Matrix::zeros((0, 24))).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn late_classes_keep_original_label_ids() -> Result<()> {
     let x = array![[-3.], [-2.], [-1.], [1.], [2.], [3.]];
     let y = array![42, 42, 42, 7, 7, 7];

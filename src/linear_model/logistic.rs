@@ -595,11 +595,28 @@ impl LogisticModel {
         self.stop_reason
     }
 
-    fn validate(&self, x: Features<'_>) -> Result<()> {
+    fn check_query(&self, x: Features<'_>) -> Result<()> {
         if x.shape().1 != self.coef.ncols() {
             return Err("feature count mismatch");
         }
+        // Dense dots visit every feature, including zero slopes. A NaN or
+        // infinity must make a logit non-finite, so check the input separately
+        // only on failure. Keep the full check for short and strided paths.
+        if let Features::Dense(a) = x
+            && a.nrows() >= 8
+            && a.ncols() >= BATCH_MIN_FEATURES
+            && a.is_standard_layout()
+        {
+            return Ok(());
+        }
         x.validate(|_| true)
+    }
+
+    #[cold]
+    fn invalid_logit(x: Features<'_>) -> &'static str {
+        x.validate(|_| true)
+            .err()
+            .unwrap_or("logit overflow; rescale query features")
     }
 
     // Write the requested outputs in one pass instead of allocating a column
@@ -609,7 +626,7 @@ impl LogisticModel {
         x: Features<'_>,
         convert: impl Fn(f64) -> [f64; C] + Sync,
     ) -> Result<Matrix> {
-        self.validate(x)?;
+        self.check_query(x)?;
         let (n, p) = x.shape();
         let slopes = self.coef.as_slice().unwrap();
         let bias = self.intercept[0];
@@ -619,7 +636,7 @@ impl LogisticModel {
         };
         let write = |dst: &mut [f64; C], z: f64| {
             if !z.is_finite() {
-                return Err("logit overflow; rescale query features");
+                return Err(Self::invalid_logit(x));
             }
             *dst = convert(z);
             Ok(())
@@ -726,7 +743,7 @@ impl LogisticModel {
         if self.is_binary() {
             return self.binary_output(x, |z| [z]);
         }
-        self.validate(x)?;
+        self.check_query(x)?;
         let n = x.shape().0;
         let mut out = Matrix::zeros((n, self.coef.nrows()));
         if let Features::Dense(x) = x
@@ -746,7 +763,7 @@ impl LogisticModel {
                 });
         }
         if out.iter().any(|v| !v.is_finite()) {
-            return Err("logit overflow; rescale query features");
+            return Err(Self::invalid_logit(x));
         }
         Ok(out)
     }
