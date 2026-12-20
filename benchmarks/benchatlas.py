@@ -20,6 +20,8 @@ from atlas.ridge import sparse_reference
 
 
 DEFAULT_DATASETS = ("cancer", "concrete", "bike", "housing", "bank")
+# Only the published 35-dataset screen predates the Taxi split.
+ORIGINAL_SCREEN = "d6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693"
 ADDED = ("taxi",)
 ADAPTERS = {
     "tabular": ("adult", "ames", "ecg", "energy", "thyroid", "shuttle", "veterans", "electricity"),
@@ -111,7 +113,8 @@ def compare(case, args, rng, frozen=None):
             command = [sys.executable, __file__, "--worker", engine, json.dumps(params)]
             if engine == "baseline":
                 command.append(str(args.baseline.resolve()))
-            response = subprocess.check_output(command, input=buffers, timeout=600)
+            # The historical Cover fit can take minutes per call, including warm-up.
+            response = subprocess.check_output(command, input=buffers, timeout=600 * (1 + args.repeats))
             header, payload = response.split(b"\n", 1)
             result = json.loads(header)
             dims = result.pop("output_shape")
@@ -221,7 +224,7 @@ def main():
     except PackageNotFoundError:
         pandas = None
     pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
-    host = dict(benchmark_version=2, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=3, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
                 pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
                 rounds=args.rounds, repeats=args.repeats,
@@ -234,7 +237,8 @@ def main():
         print(json.dumps(host), file=report, flush=True)
         for name in names:
             for case in cases(args.root, name, args.models):
-                row = compare(case, args, rng, None if case.name in ADDED else frozen)
+                unrecorded = screen_digest == ORIGINAL_SCREEN and case.name == "taxi"
+                row = compare(case, args, rng, None if unrecorded else frozen)
                 observed.add((case.name, case.model, case.tag))
                 print(json.dumps(row, allow_nan=False), file=report, flush=True)
                 print(name, case.model, case.tag, case.metric)
@@ -246,8 +250,12 @@ def main():
                           f'predict {times[1]:.3f} ms  peak {peak:.1f} MiB', flush=True)
                     for warning in sorted({w for r in runs for w in r["warnings"]}):
                         print(f"    {warning}", flush=True)
-    if args.suite in ("comparable", "local") and frozen is not None and not frozen.keys() <= observed:
-        raise ValueError(f"missing frozen cases: {sorted(frozen.keys() - observed)}")
+    if args.suite in ("comparable", "local") and frozen is not None:
+        missing = frozen.keys() - observed
+        if args.suite == "comparable":
+            missing = {key for key in missing if key[0] not in ADDED}
+        if missing:
+            raise ValueError(f"missing frozen cases: {sorted(missing)}")
     if sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest() != runner_digest:
         raise ValueError("the benchmark runner changed during recording")
 

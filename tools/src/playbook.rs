@@ -319,8 +319,8 @@ fn benchatlas_study() -> Result<()> {
 
 fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
     let link = browser
-        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v2#results\"]').href")?;
-    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v2#results"));
+        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v3#results\"]').href")?;
+    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v3#results"));
     browser.open(link.as_str().unwrap())?;
     let mut share = Value::Null;
     for width in [1280, 320] {
@@ -328,21 +328,43 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
         share = browser.eval(r#"
             const ready=async()=>{
                 const end=performance.now()+5000;
-                while(el('result').hidden && performance.now()<end) await frame();
-                if(el('result').hidden) throw Error(el('status').textContent);
+                while((el('result').hidden || el('versus').disabled) && performance.now()<end) await frame();
+                if(el('result').hidden || el('versus').disabled) throw Error(el('status').textContent);
             };
             const choose=(id,value)=>{
                 el(id).value=value;
                 el(id).dispatchEvent(new Event('change'));
             };
-             choose('run','screen');
-             await ready();
+            choose('run','screen');
+            await ready();
             choose('versus','sklearn');
-            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63')
+            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63' ||
+               !el('comparison').textContent.includes('vs scikit-learn') ||
+               new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v3',71],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
+                 if(run==='v3') {
+                     if(el('versus').value!=='sklearn' || el('variant').value!=='mnist-cluster-pixels' ||
+                        !el('measure').textContent.includes('0403547d') ||
+                        !el('jsonl').href.endsWith('/research/benchatlas-v3/screen.jsonl') ||
+                        el('counts').querySelectorAll('i').length!==284 ||
+                        [...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='41,42,64,14')
+                         throw Error('wrong v3 recording or scikit-learn overview');
+                     el('gaps').open=true;
+                     choose('gapMetric','fit');
+                     if(el('gapRows').rows.length!==5 ||
+                        !el('gapRows').rows[0].querySelector('a[href*="case=cover-linear"]'))
+                         throw Error('wrong order of v3 fit gaps');
+                     choose('gapMetric','quality');
+                     if(el('gapRows').rows.length!==13 || document.documentElement.scrollWidth>innerWidth)
+                         throw Error('invalid v3 quality gaps');
+                     choose('versus','baseline');
+                     if(el('gapRows').rows.length!==1 ||
+                        !el('gapRows').querySelector('a[href*="case=energy-ridge-fold3&vs=baseline"]'))
+                         throw Error('wrong historical Rust quality comparison');
+                 }
                  if(run==='v2' &&
                     (el('dataset').value!=='taxi' || !el('shape').textContent.includes('2,255,891') ||
                      !el('check').textContent.includes('7.4136 min') ||
@@ -351,11 +373,20 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==280 ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
-                 if(run==='forest' &&
-                    (el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
-                     el('counts').querySelectorAll('i').length!==36 ||
-                     !el('jsonl').href.endsWith('/research/extra-trees.jsonl')))
-                     throw Error('the Extra Trees recheck is missing');
+                 if(run==='forest') {
+                     if(el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
+                        el('counts').querySelectorAll('i').length!==36 ||
+                        !el('jsonl').href.endsWith('/research/extra-trees.jsonl'))
+                         throw Error('the Extra Trees recheck is missing');
+                     el('gaps').open=true;
+                     choose('gapMetric','quality');
+                     if(!el('gapTable').hidden) throw Error('identical forest predictions counted as losses');
+                     choose('versus','sklearn');
+                     if(el('gapTable').hidden || el('gapRows').rows.length!==5 ||
+                        !el('gapRows').querySelector('a[href*="case=fraud-extra&vs=sklearn"]') ||
+                        document.documentElement.scrollWidth>innerWidth)
+                         throw Error('wrong lower-quality forest cases');
+                 }
                  if(run==='housing' &&
                     (el('variant').value!=='housing-extra-local' || !el('shape').textContent.includes('11 features') ||
                      !el('numbers').textContent.includes('Response CPU') ||
@@ -396,6 +427,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                     throw Error('missing BenchAtlas results: '+run);
             }
             choose('dataset','news');
+            choose('versus','sklearn');
             return el('share').href;
         "#)?;
     }
@@ -405,11 +437,24 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
             "const end=performance.now()+5000;
              while(el('result').hidden && performance.now()<end) await frame();
              return el('run').value==='paired' && el('dataset').value==='news' &&
+                 el('versus').value==='sklearn' && el('comparison').textContent.includes('vs scikit-learn') &&
                  el('calls').rows.length===15 && el('share').href===location.href"
         )? == true,
         "the shared News link lost its paired trials"
     );
-    println!("Verified 180 BenchAtlas cases at 1280 and 320 px and the four-round permalink");
+    browser.open(&format!(
+        "{url}benchmarks/benchatlas.html?case=fraud-extra#results"
+    ))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('result').hidden && performance.now()<end) await frame();
+             return el('run').value==='screen' && el('variant').value==='fraud-extra' &&
+                 el('measure').textContent.includes('746357ff')"
+        )? == true,
+        "legacy case links must open the original recording"
+    );
+    println!("Verified 251 BenchAtlas cases at 1280 and 320 px and paired and legacy links");
     Ok(())
 }
 
@@ -3779,6 +3824,7 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.html",
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas.js",
+        "research/benchatlas-v3/screen.jsonl",
         "research/benchatlas-v2/screen.jsonl",
         "research/extra-trees.jsonl",
         "research/housing-neighborhood.jsonl",
