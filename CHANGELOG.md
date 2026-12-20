@@ -61,6 +61,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   contiguous slices. Distances retain the original feature order and
   equal distances still select the first center. MNIST pixel fit took
   6.28 s instead of 20.30 s on an Apple M5 Pro with the same assignments.
+  [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md)
+  saved another 36.3% of pixel fit time against the previous wheel by
+  skipping center scans when no rival can tie or beat the winner.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
