@@ -6,7 +6,10 @@ use crate::{
     linear_model::least_squares::Centering, metrics::pairwise,
 };
 use nalgebra::DMatrix;
-use ndarray::{Array3, linalg::general_mat_mul, s};
+use ndarray::{Array3, Zip, linalg::general_mat_mul, s};
+
+#[cfg(target_os = "macos")]
+mod accelerate;
 
 fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
     Matrix::from_shape_fn(data.y.dim(), |(i, t)| {
@@ -35,13 +38,14 @@ pub(super) fn tall_ridge(
     if !penalty.is_normal() {
         return None;
     }
-    let (mut gram, rhs) = products(data.x, &c, responses(data, &c), false);
+    let (mut gram, rhs) = products(data.x, &c, responses(data, &c), false, true);
     // λmax(AᵀA) ≤ trace(AᵀA); λmin(AᵀA + penalty I) ≥ penalty.
     let trace = gram.diag().sum();
     if !(trace + penalty).is_finite() || penalty < f64::EPSILON.sqrt() * trace {
         return None;
     }
     gram.diag_mut().mapv_inplace(|v| v + penalty);
+    // Cholesky reads only the lower triangle.
     let factor = DMatrix::from_row_slice(p, p, gram.as_slice()?).cholesky()?;
     let solution = factor.solve(&DMatrix::from_row_slice(p, rhs.ncols(), rhs.as_slice()?));
     let solution = Matrix::from_shape_fn(rhs.dim(), |ij| solution[ij]);
@@ -50,7 +54,13 @@ pub(super) fn tall_ridge(
 
 // A = diag(root) (X - mx), B = diag(root) (Y - my).
 // Tall: return AᵀA and AᵀB. Wide: return AAᵀ and B, avoiding p² storage.
-fn products(x: Features<'_>, c: &Centering, b: Matrix, dual: bool) -> (Matrix, Matrix) {
+fn products(
+    x: Features<'_>,
+    c: &Centering,
+    b: Matrix,
+    dual: bool,
+    for_cholesky: bool,
+) -> (Matrix, Matrix) {
     let (n, p) = x.shape();
     let dim = n.min(p);
     let mut gram = Matrix::zeros((dim, dim));
@@ -60,19 +70,44 @@ fn products(x: Features<'_>, c: &Centering, b: Matrix, dual: bool) -> (Matrix, M
             // Accumulate rows of A (or columns in the dual) in bounded
             // blocks. Center before multiplying, even for large offsets.
             let len = n.max(p);
-            let mut block = Matrix::zeros((len.min(256), dim));
-            for start in (0..len).step_by(256) {
-                let size = (len - start).min(256);
+            let lower_only = for_cholesky && !dual && dim >= 128 && cfg!(target_os = "macos");
+            let block_rows = if lower_only { 128 } else { 256 };
+            let mut block = Matrix::zeros((len.min(block_rows), dim));
+            for start in (0..len).step_by(block_rows) {
+                let size = (len - start).min(block_rows);
                 let mut a = block.slice_mut(s![..size, ..]);
-                for ((i, j), v) in a.indexed_iter_mut() {
-                    let (i, j) = if dual { (j, start + i) } else { (start + i, j) };
-                    *v = if c.root[i] == 0. {
-                        0.
-                    } else {
-                        c.root[i] * (x[[i, j]] - c.mx[j])
-                    };
+                if dual {
+                    for ((j, i), v) in a.indexed_iter_mut() {
+                        let j = start + j;
+                        *v = if c.root[i] == 0. {
+                            0.
+                        } else {
+                            c.root[i] * (x[[i, j]] - c.mx[j])
+                        };
+                    }
+                } else {
+                    let rows = x.slice(s![start..start + size, ..]);
+                    let roots = c.root.slice(s![start..start + size]);
+                    for ((mut dst, src), &root) in
+                        a.rows_mut().into_iter().zip(rows.rows()).zip(roots)
+                    {
+                        if root == 0. {
+                            dst.fill(0.);
+                        } else {
+                            Zip::from(dst)
+                                .and(src)
+                                .and(&c.mx)
+                                .for_each(|v, &x, &mean| *v = root * (x - mean));
+                        }
+                    }
                 }
-                general_mat_mul(1., &a.t(), &a, 1., &mut gram);
+                #[cfg(target_os = "macos")]
+                let accelerated = lower_only && accelerate::add_gram(a.view(), &mut gram);
+                #[cfg(not(target_os = "macos"))]
+                let accelerated = false;
+                if !accelerated {
+                    general_mat_mul(1., &a.t(), &a, 1., &mut gram);
+                }
                 if !dual {
                     general_mat_mul(
                         1.,
@@ -177,7 +212,7 @@ pub(super) fn fit(
     if opts.fit_intercept && c.root.iter().filter(|&&v| v > 0.).count() < 2 {
         return Err("a deleted fit has zero weight");
     }
-    let (gram, rhs) = products(data.x, &c, responses(data, &c), dual);
+    let (gram, rhs) = products(data.x, &c, responses(data, &c), dual, false);
     let (mut values, mut vectors) = symmetric_eigen(&gram)?;
     drop(gram);
     values.mapv_inplace(|v| v.max(0.));
