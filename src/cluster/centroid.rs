@@ -433,14 +433,84 @@ fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
         })
 }
 
-const CENTER_LANES: usize = 8;
+// Keep several independent sums in flight per pass over a row, without
+// rounding every partial group up to another eight centers.
+enum Tiles {
+    Eight(Vec<[f64; 8]>),
+    Ten(Vec<[f64; 10]>),
+    Twelve(Vec<[f64; 12]>),
+}
+
+impl Tiles {
+    fn new(centers: &Matrix) -> Option<Self> {
+        let k = centers.nrows();
+        // Prefer the original eight lanes when padding costs the same.
+        match [8, 10, 12]
+            .into_iter()
+            .min_by_key(|&n| k.next_multiple_of(n))?
+        {
+            8 => Self::pack(centers).map(Self::Eight),
+            10 => Self::pack(centers).map(Self::Ten),
+            _ => Self::pack(centers).map(Self::Twelve),
+        }
+    }
+
+    fn pack<const N: usize>(centers: &Matrix) -> Option<Vec<[f64; N]>> {
+        let (k, p) = centers.dim();
+        let len = k.div_ceil(N) * p;
+        if len > (8 << 20) / size_of::<[f64; N]>() {
+            return None;
+        }
+        let mut tiles = Vec::new();
+        tiles.try_reserve_exact(len).ok()?;
+        for first in (0..k).step_by(N) {
+            for j in 0..p {
+                // Padding duplicates the final center, so it cannot win a tie.
+                tiles.push(std::array::from_fn(|i| {
+                    centers[[(first + i).min(k - 1), j]]
+                }));
+            }
+        }
+        Some(tiles)
+    }
+
+    fn nearest(&self, row: &[f64]) -> (usize, f64) {
+        // Keep reduction to a single winner outside the arithmetic kernel.
+        // Inlining it here can make LLVM unpack and repack the vector sums
+        // on every feature for widths that aren't powers of two.
+        #[inline(never)]
+        fn distances<const N: usize>(tile: &[[f64; N]], row: &[f64]) -> [f64; N] {
+            let mut sums = [0.; N];
+            // Vectorize across centers while retaining feature-order sums.
+            // Subtracting the coordinates first also preserves near ties.
+            for (&value, axis) in row.iter().zip(tile) {
+                for i in 0..N {
+                    sums[i] += (value - axis[i]).powi(2);
+                }
+            }
+            sums
+        }
+        fn scan<const N: usize>(tiles: &[[f64; N]], row: &[f64]) -> (usize, f64) {
+            closest(
+                tiles
+                    .chunks_exact(row.len())
+                    .flat_map(|tile| distances(tile, row)),
+            )
+        }
+        match self {
+            Self::Eight(tiles) => scan(tiles, row),
+            Self::Ten(tiles) => scan(tiles, row),
+            Self::Twelve(tiles) => scan(tiles, row),
+        }
+    }
+}
 
 pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
     // CSR distances need only the stored input coordinates.
     energy: Vec<(f64, usize)>,
-    tiles: Vec<[f64; CENTER_LANES]>,
+    tiles: Option<Tiles>,
 }
 
 impl<'a> Distances<'a> {
@@ -458,49 +528,24 @@ impl<'a> Distances<'a> {
             x,
             centers,
             energy,
-            tiles: Vec::new(),
+            tiles: None,
         })
     }
 
     fn for_search(x: Features<'a>, centers: &'a Matrix, rows: usize) -> Result<Self> {
         let mut metric = Self::new(x, centers)?;
         let (k, p) = centers.dim();
-        let tiles = k.div_ceil(CENTER_LANES) * p;
-        // Limit the extra center storage to 8 MiB and amortize it over
-        // the row scan. Leave small or strided searches on the direct path.
+        // Amortize packing over the row scan. Leave small or strided
+        // searches on the direct path.
         if p >= 16
-            && k >= CENTER_LANES / 2
+            && k >= 4
             && rows >= k.max(32)
-            && tiles <= (8 << 20) / std::mem::size_of::<[f64; CENTER_LANES]>()
             && centers.is_standard_layout()
             && matches!(x, Features::Dense(a) if a.is_standard_layout())
-            && metric.tiles.try_reserve_exact(tiles).is_ok()
         {
-            for first in (0..k).step_by(CENTER_LANES) {
-                for j in 0..p {
-                    // Padding repeats the last distance, so it cannot
-                    // beat the real center under first-wins ties.
-                    metric.tiles.push(std::array::from_fn(|i| {
-                        centers[[(first + i).min(k - 1), j]]
-                    }));
-                }
-            }
+            metric.tiles = Tiles::new(centers);
         }
         Ok(metric)
-    }
-
-    fn tiled_nearest(&self, row: &[f64]) -> (usize, f64) {
-        closest(self.tiles.chunks_exact(row.len()).flat_map(|tile| {
-            let mut sums = [0.; CENTER_LANES];
-            // Vectorize across centers while retaining feature-order sums.
-            // Subtracting the coordinates first also preserves near ties.
-            for (&value, axis) in row.iter().zip(tile) {
-                for i in 0..CENTER_LANES {
-                    sums[i] += (value - axis[i]).powi(2);
-                }
-            }
-            sums
-        }))
     }
 
     fn nearest(&self, i: usize) -> (usize, f64) {
@@ -510,8 +555,8 @@ impl<'a> Distances<'a> {
         {
             let p = x.ncols();
             let row = &data[i * p..(i + 1) * p];
-            if !self.tiles.is_empty() {
-                return self.tiled_nearest(row);
+            if let Some(tiles) = &self.tiles {
+                return tiles.nearest(row);
             }
             // For spatial data, load the query coordinates once. Subtract
             // directly rather than cancelling squared norms at large offsets.
