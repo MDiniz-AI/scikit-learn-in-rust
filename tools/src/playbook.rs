@@ -3789,6 +3789,7 @@ pub fn live() -> Result<()> {
         "research/binary-logistic-after.jsonl",
         "research/ridge-products.jsonl",
         "research/ridge-products-classifiers.jsonl",
+        "research/ridge-output-check.jsonl",
         "research/bike-calendar.jsonl",
         "research/bike-calendar-lookup.jsonl",
         "research/csr-input-buffers.jsonl",

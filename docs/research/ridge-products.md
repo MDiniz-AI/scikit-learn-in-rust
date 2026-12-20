@@ -140,6 +140,31 @@ solve are outside the timers. Peak RSS is the largest worker sample
 during either warm-up, including runtime, data and model. Sampling can
 miss short allocations.
 
+## A second change we dropped
+
+Combining intercept addition and finite-value checks saved time in a
+standalone loop with 16 or more outputs. We then measured the full
+public response on M5 and on OGBN-Arxiv (48,603 queries, 40 classes).
+The [decision rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/620#issuecomment-7885410535)
+required at least 6/8 faster rounds and a median reduction of at least
+3% on one workload, with no consistent regression on the other.
+
+In this [separate eight-round run](ridge-output-check.jsonl),
+`0403547d` is the baseline. The experimental wheel is
+[`5b6a422e`](https://github.com/dmoliveira/scikit-learn-in-rust/commit/5b6a422e1b5495d995fa55b940e363c8fb728268).
+The two Rust wheels returned identical M5 forecasts and Arxiv labels
+and margins. Times are full responses in milliseconds.
+
+| Dataset | Separate passes | Combined passes | scikit-learn | Faster combined rounds |
+|---|---:|---:|---:|---:|
+| M5 | 1.182 | 1.203 | 1.109 | 4 / 8 |
+| OGBN-Arxiv | 7.174 | 7.005 | 5.023 | 6 / 8 |
+
+On M5 the median rose 1.74%. On Arxiv it fell only 2.36%. Neither
+met the threshold, so the merged code keeps the separate passes.
+The same M5 baseline took 0.912 ms in the first run and 1.182 ms in
+the second. Compare engines within each run.
+
 ## Replay
 
 Use the [v2 environment and wheel setup](benchatlas-v2/README.md#rerun-from-source)
@@ -160,3 +185,8 @@ python benchmarks/benchatlas.py "$ATLAS" --datasets fashion cifar esc arxiv \
 python3 benchmarks/benchatlas_report.py docs/research/ridge-products.jsonl \
   --csv target/ridge-products.csv
 ```
+
+To replay the discarded change, install `0403547d` at `$OLD` and
+`5b6a422e` in the active environment. In the first command, update
+both revision arguments, use `--datasets m5 arxiv` and choose a new
+output path.
