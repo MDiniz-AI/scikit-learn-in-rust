@@ -899,31 +899,46 @@ class LassoLarsIC(_Linear):
 
 
 class LogisticRegression(_Classifier, _Estimator):
-    """Binary logistic or multinomial softmax regression with an L2 penalty.
+    """Binary logistic or multinomial softmax regression on dense or CSR input.
 
-    Uses L-BFGS on dense or sparse features. Specify alpha (scikit-learn 1.10)
-    or the older inverse strength C. Use class weights or 'balanced'.
+    Specify alpha or the older inverse strength C. Set l1_ratio to 0 for
+    L2, 1 for L1 or a fraction for elastic net. The intercept is unpenalized.
+    With solver="auto", a positive L1 penalty selects orthant-wise L-BFGS
+    (solver_="owl-qn"). Otherwise solver_ is "lbfgs".
     """
     _sparse_input = True
     classes_: NDArray[Any]
     coef_: NDArray[np.float64]
     intercept_: NDArray[np.float64]
     converged_: bool
+    solver_: str
     # A single fit uses int32; the CV subclass returns native fold counts.
     n_iter_: NDArray[np.int32] | NDArray[np.uintp]
-    _params: tuple[str, ...] = ("alpha", "C", "fit_intercept", "max_iter", "tol", "class_weight")
+    _params: tuple[str, ...] = ("alpha", "C", "l1_ratio", "fit_intercept", "max_iter", "tol",
+                                "class_weight", "solver")
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
-    def __init__(self, *, alpha=1.0, C="deprecated", fit_intercept=True, max_iter=100,
-                 tol=1e-4, class_weight=None):
+    def __init__(self, *, alpha=1.0, C="deprecated", l1_ratio=0., fit_intercept=True,
+                 max_iter=100, tol=1e-4, class_weight=None, solver="auto"):
         self.alpha = alpha
         self.C = C
+        self.l1_ratio = l1_ratio
         self.fit_intercept = fit_intercept
         self.max_iter = max_iter
         self.tol = tol
         self.class_weight = class_weight
+        self.solver = solver
+
+    def __setstate__(self, state):
+        # Single-fit pickles predate these options. CV has its own penalty grid.
+        self.__dict__.update(state)
+        if "alpha" in state:
+            self.__dict__.setdefault("l1_ratio", 0.)
+            self.__dict__.setdefault("solver", "auto")
+            if "_model" in state:
+                self.__dict__.setdefault("solver_", "lbfgs")
 
     def fit(self: _Logit, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Logit:
         if y is None:
@@ -934,16 +949,23 @@ class LogisticRegression(_Classifier, _Estimator):
             if alpha != 1.0 or not isinstance(self.C, Real) or not cast(float, self.C) > 0:
                 raise ValueError("Specify either alpha or positive C")
             alpha = 1.0 / self.C
+        if not isinstance(self.l1_ratio, Real) or not 0 <= float(self.l1_ratio) <= 1:
+            raise ValueError("Expected l1_ratio in [0, 1]")
+        elastic = alpha != 0 and self.l1_ratio != 0
+        if self.solver not in ("auto", "lbfgs") or (self.solver == "lbfgs" and elastic):
+            raise ValueError("Use solver='auto' for an L1 penalty or 'lbfgs' for L2 only")
         x = _features(self._checked_matrix(X))
         classes, codes = _linear_labels(y)
         settings = (alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.class_weight == "balanced")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
-        model = _native.Logit(x, codes, settings, weights)
+        model = _native.Logit(x, codes, settings, weights, self.l1_ratio)
         steps, converged, gradient, loss = model.diagnostics()
         if not converged:
-            warnings.warn(f"L-BFGS stopped after {steps} steps with gradient norm {gradient:.3g}",
+            method = "OWL-QN" if elastic else "L-BFGS"
+            warnings.warn(f"{method} stopped after {steps} steps with gradient norm {gradient:.3g}",
                           RuntimeWarning, stacklevel=2)
+        self.solver_ = "owl-qn" if elastic else "lbfgs"
         self.classes_ = classes
         self.coef_, self.intercept_ = model.weights(), np.asarray(model.intercept())
         self.n_iter_, self.converged_ = np.array([steps], dtype=np.int32), converged
