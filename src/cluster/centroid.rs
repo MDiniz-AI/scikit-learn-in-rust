@@ -338,9 +338,27 @@ impl<'a> Batch<'a> {
                 }
             }
         }
-        for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            let w = self.weight(i);
-            self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+        if let Features::Dense(x) = self.x
+            && let Some(data) = x.as_slice()
+            && x.ncols() >= 16
+        {
+            let p = x.ncols();
+            let dest = sums.as_slice_mut().unwrap();
+            for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                let start = self.row(i) * p;
+                let weight = self.weight(i);
+                for (total, &value) in dest[j * p..(j + 1) * p]
+                    .iter_mut()
+                    .zip(&data[start..start + p])
+                {
+                    *total += weight * value;
+                }
+            }
+        } else {
+            for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                let w = self.weight(i);
+                self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+            }
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
             // Lloyd's empty-cluster repair moves the furthest observations.
@@ -415,12 +433,14 @@ fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
         })
 }
 
-// Cache the energy of each dense center. A CSR distance then needs only
-// the stored input coordinates, without a dense temporary per sample.
+const CENTER_LANES: usize = 8;
+
 pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
+    // CSR distances need only the stored input coordinates.
     energy: Vec<(f64, usize)>,
+    tiles: Vec<[f64; CENTER_LANES]>,
 }
 
 impl<'a> Distances<'a> {
@@ -434,10 +454,53 @@ impl<'a> Distances<'a> {
                 .map(|row| (row.dot(&row), row.iter().filter(|&&v| v != 0.).count()))
                 .collect(),
         };
-        Ok(Self { x, centers, energy })
+        Ok(Self {
+            x,
+            centers,
+            energy,
+            tiles: Vec::new(),
+        })
     }
-    fn for_search(x: Features<'a>, centers: &'a Matrix, _rows: usize) -> Result<Self> {
-        Self::new(x, centers)
+
+    fn for_search(x: Features<'a>, centers: &'a Matrix, rows: usize) -> Result<Self> {
+        let mut metric = Self::new(x, centers)?;
+        let (k, p) = centers.dim();
+        let tiles = k.div_ceil(CENTER_LANES) * p;
+        // Limit the extra center storage to 8 MiB and amortize it over
+        // the row scan. Leave small or strided searches on the direct path.
+        if p >= 16
+            && k >= CENTER_LANES / 2
+            && rows >= k.max(32)
+            && tiles <= (8 << 20) / std::mem::size_of::<[f64; CENTER_LANES]>()
+            && centers.is_standard_layout()
+            && matches!(x, Features::Dense(a) if a.is_standard_layout())
+            && metric.tiles.try_reserve_exact(tiles).is_ok()
+        {
+            for first in (0..k).step_by(CENTER_LANES) {
+                for j in 0..p {
+                    // Padding repeats the last distance, so it cannot
+                    // beat the real center under first-wins ties.
+                    metric.tiles.push(std::array::from_fn(|i| {
+                        centers[[(first + i).min(k - 1), j]]
+                    }));
+                }
+            }
+        }
+        Ok(metric)
+    }
+
+    fn tiled_nearest(&self, row: &[f64]) -> (usize, f64) {
+        closest(self.tiles.chunks_exact(row.len()).flat_map(|tile| {
+            let mut sums = [0.; CENTER_LANES];
+            // Vectorize across centers while retaining feature-order sums.
+            // Subtracting the coordinates first also preserves near ties.
+            for (&value, axis) in row.iter().zip(tile) {
+                for i in 0..CENTER_LANES {
+                    sums[i] += (value - axis[i]).powi(2);
+                }
+            }
+            sums
+        }))
     }
 
     fn nearest(&self, i: usize) -> (usize, f64) {
@@ -447,6 +510,9 @@ impl<'a> Distances<'a> {
         {
             let p = x.ncols();
             let row = &data[i * p..(i + 1) * p];
+            if !self.tiles.is_empty() {
+                return self.tiled_nearest(row);
+            }
             // For spatial data, load the query coordinates once. Subtract
             // directly rather than cancelling squared norms at large offsets.
             return match row {
