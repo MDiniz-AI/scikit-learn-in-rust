@@ -44,6 +44,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   column co-occurrences once instead of revisiting the training rows
   at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)
   took 54 ms instead of 1,016 ms in four one-thread rounds with the same RMSPE.
+- Sparse `MultinomialNB` visits each term's class weights together.
+  On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md),
+  `predict_proba` took 15.5 ms instead of 52.5 ms with identical probabilities.
 
 ### Fixed
 
