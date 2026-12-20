@@ -63,6 +63,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Changed
 
+- The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
+  includes both clocks and repeated predictions from resident models.
+  The candidate saved 7.39% training CPU on Fraud but increased response
+  CPU on HAR and Concrete, so we kept the existing implementation.
 - Histogram boosting skips cuts that cannot produce a large enough
   right child and handles binary columns together. Fits on Bike, Housing
   and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)
