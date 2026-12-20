@@ -22,6 +22,30 @@ fn percentile(values: &[f64], q: f64) -> f64 {
     quantiles::landmark(values, 0, q)
 }
 
+fn percentiles(limit: usize) -> impl Iterator<Item = f64> {
+    // Preserve linspace's order of operations: one ULP can turn a jump
+    // into an interior rank.
+    let step = 100. / limit as f64;
+    (1..limit).map(move |j| j as f64 * step / 100.)
+}
+
+fn quantile_cuts(limit: usize, percentile: impl Fn(f64) -> f64) -> Vec<f64> {
+    let mut cuts: Vec<_> = percentiles(limit)
+        .map(percentile)
+        .filter(|v| !v.is_nan())
+        .collect();
+    cuts.dedup();
+    clip(cuts)
+}
+
+fn clip(mut cuts: Vec<f64>) -> Vec<f64> {
+    // Match the reference order: deduplicate first, then clip.
+    for cut in &mut cuts {
+        *cut = cut.min(MAX_CUT);
+    }
+    cuts
+}
+
 fn thresholds<T>(
     sorted: &[T],
     limit: usize,
@@ -35,17 +59,7 @@ fn thresholds<T>(
             continue;
         }
         if cuts.len() == limit - 1 {
-            // More distinct values than bins. Preserve linspace's order
-            // of operations: one ULP can turn a jump into an interior rank.
-            let step = 100. / limit as f64;
-            cuts.clear();
-            cuts.extend(
-                (1..limit)
-                    .map(|j| percentile(j as f64 * step / 100.))
-                    .filter(|v| !v.is_nan()),
-            );
-            cuts.dedup();
-            break;
+            return quantile_cuts(limit, percentile);
         }
         // Adjacent floats still have to fall on opposite sides of <=.
         let mid = lo.midpoint(hi);
@@ -53,11 +67,43 @@ fn thresholds<T>(
             cuts.push(if mid == hi && hi.is_finite() { lo } else { mid });
         }
     }
-    // Match the reference order: deduplicate first, then clip.
-    for cut in &mut cuts {
-        *cut = cut.min(MAX_CUT);
+    clip(cuts)
+}
+
+// Select the middle requested rank, then recurse on disjoint slices.
+// No sort is needed inside a bin. Ranks are strictly increasing.
+fn select_ranks(values: &mut [f64], start: usize, ranks: &[usize]) {
+    if ranks.is_empty() {
+        return;
     }
-    cuts
+    let mid = ranks.len() / 2;
+    let rank = ranks[mid];
+    let (left, _, right) = values.select_nth_unstable_by(rank - start, f64::total_cmp);
+    select_ranks(left, start, &ranks[..mid]);
+    select_ranks(right, rank + 1, &ranks[mid + 1..]);
+}
+
+fn unweighted(values: &mut [f64], limit: usize) -> Vec<f64> {
+    // A prefix can prove that there are more distinct values than bins.
+    // If it cannot, use the full sort. The ranks always use every draw.
+    if values.len() >= 4096 {
+        let probe = &mut values[..2 * limit];
+        probe.sort_unstable_by(f64::total_cmp);
+        if probe.windows(2).filter(|v| v[0] != v[1]).count() >= limit {
+            // With at most 255 bins the pairs cannot overlap. Keep both
+            // neighbors for jumps and for NumPy's infinity convention.
+            let ranks: Vec<_> = percentiles(limit)
+                .flat_map(|q| {
+                    let j = (q * values.len() as f64) as usize;
+                    [j - 1, j]
+                })
+                .collect();
+            select_ranks(values, 0, &ranks);
+            return quantile_cuts(limit, |q| percentile(values, q));
+        }
+    }
+    values.sort_unstable_by(f64::total_cmp);
+    thresholds(values, limit, |&v| v, |q| percentile(values, q))
 }
 
 pub(super) struct Bins {
@@ -119,8 +165,7 @@ impl Bins {
                 } else {
                     values.extend(column.iter().copied().filter(|v| !v.is_nan()));
                 }
-                values.sort_unstable_by(f64::total_cmp);
-                thresholds(&values, limit, |&v| v, |q| percentile(&values, q))
+                unweighted(&mut values, limit)
             };
             // Growth counts every row, including those with zero mass.
             let mut bins = vec![MISSING; x.nrows()];
@@ -153,6 +198,17 @@ impl Bins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cuts_follow_exact_ranks_and_keep_late_values_outside_the_prefix() {
+        let mut jumps: Vec<_> = (0..8192).rev().map(|i| i as f64).collect();
+        assert_eq!(unweighted(&mut jumps, 4), [2047.5, 4095.5, 6143.5]);
+        let mut ties = vec![4.; 8192];
+        ties[8189..].copy_from_slice(&[-8., 3., 9.]);
+        assert_eq!(unweighted(&mut ties, 4), [-2.5, 3.5, 6.5]);
+        ties[4096] = 2.;
+        assert_eq!(unweighted(&mut ties, 4), [4.]);
+    }
 
     #[test]
     fn weighted_draws_index_the_partition_and_bins_index_the_original_rows() -> Result<()> {
