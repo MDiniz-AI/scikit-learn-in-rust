@@ -101,18 +101,62 @@ class TfidfVectorizer(_Tfidf, _Text):
         return transformer
 
 
+def _counts(X: _Rows) -> Any:
+    _check_real(X)
+    return _features(X)
+
+
+class TfidfIndex:
+    """A snapshot of fitted term weights and document rows, built by ``fit_index`` or ``index``."""
+
+    def __init__(self, postings: Any) -> None:
+        self._postings = postings
+
+    @property
+    def n_documents(self) -> int:
+        """Number of indexed documents, including empty rows."""
+        return self._postings.n_documents
+
+    def top_k(self, X: _Rows, k: int) -> tuple[NDArray[np.float64], NDArray[np.intp]]:
+        """Return scores and row indices of shape (n_queries, k), best match first.
+
+        X contains query counts in the original feature order. Scores are
+        dot products (cosine similarities with L2 normalization). Ties,
+        including zero scores, prefer earlier documents.
+        """
+        k = _integer(k, "k", 1)
+        if k > self.n_documents:
+            raise ValueError("k exceeds the number of indexed documents")
+        scores, ids = self._postings.top_k(_counts(X), k)
+        return scores, ids.view(np.intp)
+
+
 class TfidfTransformer(_Tfidf, _OneToOne):
     """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
 
-    def fit(self, X, y=None):
-        x = _features(X)
-        model = _native.Tfidf(x, self._weighting())
+    def _publish(self, model, x):
         self._store_idf(model)
         return self._store(model, x)
 
+    def fit(self, X, y=None):
+        x = _counts(X)
+        return self._publish(_native.Tfidf(x, self._weighting()), x)
+
     def transform(self, X):
-        return _output(self._fitted(), _features(X), self.sparse_output)
+        return _output(self._fitted(), _counts(X), self.sparse_output)
+
+    def fit_index(self, X: _Rows) -> TfidfIndex:
+        """Fit on document counts and return an independent search index."""
+        x = _counts(X)
+        model = _native.Tfidf(x, self._weighting())
+        index = TfidfIndex(model.index(x))
+        self._publish(model, x)
+        return index
+
+    def index(self, X: _Rows) -> TfidfIndex:
+        """Index document counts with the already fitted weights, without refitting."""
+        return TfidfIndex(self._fitted().index(_counts(X)))
 
 
 _Dictionary = TypeVar("_Dictionary", bound="DictVectorizer")
