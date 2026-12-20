@@ -328,8 +328,8 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
         share = browser.eval(r#"
             const ready=async()=>{
                 const end=performance.now()+5000;
-                while(el('result').hidden && performance.now()<end) await frame();
-                if(el('result').hidden) throw Error(el('status').textContent);
+                while((el('result').hidden || el('versus').disabled) && performance.now()<end) await frame();
+                if(el('result').hidden || el('versus').disabled) throw Error(el('status').textContent);
             };
             const choose=(id,value)=>{
                 el(id).value=value;
@@ -338,7 +338,9 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
              choose('run','screen');
              await ready();
             choose('versus','sklearn');
-            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63')
+            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63' ||
+               !el('comparison').textContent.includes('vs scikit-learn') ||
+               new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
              for(const [run,expected] of [['screen',70],['v2',71],['forest',9],['housing',2],['binary',5],['ridge',6],['quality',13],['paired',4]]) {
                  choose('run',run);
@@ -396,6 +398,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                     throw Error('missing BenchAtlas results: '+run);
             }
             choose('dataset','news');
+            choose('versus','sklearn');
             return el('share').href;
         "#)?;
     }
@@ -405,6 +408,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
             "const end=performance.now()+5000;
              while(el('result').hidden && performance.now()<end) await frame();
              return el('run').value==='paired' && el('dataset').value==='news' &&
+                 el('versus').value==='sklearn' && el('comparison').textContent.includes('vs scikit-learn') &&
                  el('calls').rows.length===15 && el('share').href===location.href"
         )? == true,
         "the shared News link lost its paired trials"

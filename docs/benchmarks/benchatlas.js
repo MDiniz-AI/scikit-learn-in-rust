@@ -39,6 +39,7 @@ const comparisons = {
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'}
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
+const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
   r.estimator, r.model === 'calendar' && 'calendar',
@@ -226,12 +227,19 @@ function change(oldValue, newValue) {
   return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
 }
 
-function display(row, host, updateURL) {
+function caseURL(row) {
   const run = el('run').value;
+  const other = el('versus').value;
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('run', run);
   url.searchParams.set('case', caseId(row));
+  if (other !== defaultReference(run)) url.searchParams.set('vs', other);
   url.hash = 'results';
+  return url;
+}
+
+function display(row, host, updateURL) {
+  const url = caseURL(row);
   el('share').href = url;
   if (updateURL) history.replaceState(null, '', url);
   el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
@@ -242,8 +250,10 @@ function display(row, host, updateURL) {
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
-  const delta = measure => change(measure(row, 'baseline'), measure(row, 'rust'));
-  el('comparison').textContent = `New vs old Rust: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
+  const other = el('versus').value;
+  const reference = other === 'sklearn' ? 'scikit-learn' : 'old Rust';
+  const delta = measure => change(measure(row, other), measure(row, 'rust'));
+  el('comparison').textContent = `New Rust vs ${reference}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
   el('raw').textContent = JSON.stringify({host, row}, null, 2);
   el('status').textContent = '';
@@ -280,17 +290,23 @@ function unavailable(message) {
   el('unavailable').hidden = false;
 }
 
-async function chooseRun(run, requested) {
+async function chooseRun(run, requested, reference) {
   el('run').value = run;
   const versionTwo = run === 'v2';
+  el('versus').value = ['baseline', 'sklearn'].includes(reference) ? reference : defaultReference(run);
   el('versus').disabled = true;
+  el('counts').replaceChildren();
+  el('legend').hidden = true;
   for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
     el('overviewTitle').textContent = comparisons[run]?.title ?? 'Where did new Rust use less?';
     el('versus').disabled = false;
-    el('versus').onchange = () => overview(comparable, run);
+    el('versus').onchange = () => {
+      overview(comparable, run);
+      if (!el('result').hidden) el('variant').onchange();
+    };
     overview(comparable, run);
   }).catch(error => {
     if (el('run').value === run) el('counts').textContent = error.message;
@@ -338,4 +354,4 @@ async function chooseRun(run, requested) {
 
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
-chooseRun(params.get('run') || 'screen', params.get('case'));
+chooseRun(params.get('run') || 'screen', params.get('case'), params.get('vs'));
