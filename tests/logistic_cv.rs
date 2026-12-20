@@ -136,6 +136,32 @@ fn saturated_mistakes_tie_at_the_probability_floor_across_penalties() -> Result<
 }
 
 #[test]
+fn brier_scores_scale_only_two_classes_and_keep_absent_validation_labels() -> Result<()> {
+    // Uniform predictions cost 1/4 for binary targets, 2/3 for three classes.
+    // Every validation label is the same, so class count must come from fit.
+    let x = Matrix::zeros((9, 1));
+    for (classes, expected) in [(2, -0.25), (3, -2. / 3.)] {
+        let y = Labels::from_shape_fn(9, |i| if i < 6 { i % classes } else { 0 });
+        let split = Split {
+            train: (0..6).collect(),
+            test: vec![8, 6, 7],
+        };
+        let cfg = LogisticRegressionCV {
+            scoring: LogisticScore::NegBrierScore,
+            fit_intercept: false,
+            refit: false,
+            alphas: vec![3., 1.],
+            ..Default::default()
+        };
+        let fit = cfg.fit_with_splits(&x, &y, &[split], None)?;
+        assert!(fit.scores.iter().all(|&s| (s - expected).abs() < 1e-15));
+        assert_eq!(fit.alpha, 3.);
+        assert!((fit.score(&x, &y, None, cfg.scoring)? - expected).abs() < 1e-15);
+    }
+    Ok(())
+}
+
+#[test]
 fn ranking_keeps_margin_order_after_probability_saturation() -> Result<()> {
     let x = array![[-2.], [-1.], [1.], [2.], [1e5], [9e4], [9e4], [8e4], [7e4]];
     let y = array![4, 4, 9, 9, 9, 4, 9, 4, 9];

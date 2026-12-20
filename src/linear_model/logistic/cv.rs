@@ -21,6 +21,8 @@ pub enum LogisticScore {
     Accuracy,
     /// Mean log probability of the observed class, clipped at f64 precision.
     NegLogLoss,
+    /// Negative Brier loss, halved for two classes only.
+    NegBrierScore,
     /// Rank binary margins for the larger class label, grouping ties.
     AveragePrecision,
     /// Each validation set needs positive weight in both classes.
@@ -44,6 +46,14 @@ impl LogisticScore {
                 let log_p = -likelihood(scores.as_slice_mut().unwrap(), truth);
                 log_p.clamp(f64::EPSILON.ln(), (1. - f64::EPSILON).ln())
             }),
+            Self::NegBrierScore => Scorer::Row(|mut scores, truth| {
+                // The logit gradient is p - one_hot(truth). Its squared
+                // norm gives the Brier loss. Binary models store only the
+                // positive-class residual, so the half scaling is implicit.
+                let residuals = scores.as_slice_mut().unwrap();
+                likelihood(residuals, truth);
+                -residuals.iter().map(|v| v * v).sum::<f64>()
+            }),
             Self::Accuracy => Scorer::Row(|scores, truth| {
                 let pred = if scores.len() == 1 {
                     usize::from(scores[0] > 0.)
@@ -66,7 +76,7 @@ impl LogisticScore {
 }
 
 impl LogisticModel {
-    /// Weighted accuracy, mean log probability or binary ranking score.
+    /// Weighted accuracy, negative probability loss or binary ranking score.
     /// Both rankings treat the larger fitted class as positive.
     pub fn score<'a>(
         &self,
