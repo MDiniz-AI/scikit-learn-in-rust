@@ -21,6 +21,7 @@ fn metric(scoring: Option<&str>) -> PyResult<LogisticScore> {
     match scoring {
         None | Some("warn" | "accuracy") => Ok(LogisticScore::Accuracy),
         Some("neg_log_loss") => Ok(LogisticScore::NegLogLoss),
+        Some("neg_brier_score") => Ok(LogisticScore::NegBrierScore),
         Some("average_precision") => Ok(LogisticScore::AveragePrecision),
         Some("roc_auc") => Ok(LogisticScore::RocAuc),
         _ => Err(invalid("unknown logistic scoring metric")),
