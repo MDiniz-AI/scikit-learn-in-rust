@@ -33,9 +33,17 @@ def taxi(path, info):
     y, truth = minutes[train].to_numpy(), minutes[test].to_numpy()
     by_zone = minutes[train].groupby(zone[train]).median()
     control = zone[test].map(by_zone).fillna(np.median(y)).to_numpy()
+    # Prespecify a second L1 control. The training cell must have 30 trips;
+    # sparse cells fall back to the pickup-zone median.
+    hour, weekend = pickup.dt.hour, pickup.dt.dayofweek.ge(5)
+    cells = minutes[train].groupby([zone[train], hour[train], weekend[train]]).agg(["size", "median"])
+    keys = pd.MultiIndex.from_arrays([zone[test], hour[test], weekend[test]])
+    by_time = cells.loc[cells["size"] >= 30, "median"].reindex(keys).to_numpy()
+    time_control = np.where(np.isfinite(by_time), by_time, control)
     source = dict(info, split="Jan 25–31 pickup holdout; training labels end before Jan 25",
                   raw_rows=len(data), excluded_pickup_outside_month=int((~in_month).sum()),
                   excluded_invalid=int((in_month & ~valid).sum()), excluded_embargo=int(embargo.sum()),
-                  queries_with_unseen_pickup_zone=int((~zone[test].isin(by_zone.index)).sum()))
+                  queries_with_unseen_pickup_zone=int((~zone[test].isin(by_zone.index)).sum()),
+                  pickup_time_median_mae=float(np.mean(np.abs(truth - time_control))))
     yield Case("taxi", "ridge", "mae", x, y, q, truth, source,
                naive=float(np.mean(np.abs(truth - control))))
