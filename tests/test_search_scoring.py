@@ -1,0 +1,139 @@
+"""The validation metric, not estimator.score, selects the refitted model."""
+import pickle
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from scipy.sparse import csr_matrix
+from sklearn import model_selection as ref
+from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.linear_model import Ridge
+from sklearn.metrics import make_scorer, mean_absolute_error
+
+import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+def test_selection_and_refitted_score_follow_the_fitted_metric(kind):
+    x = np.arange(12).reshape(-1, 1)
+    y = [0., 0., 10.] * 4
+    space = {"strategy": ["mean", "median"]}
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=2, random_state=19)
+    search = getattr(rust, kind)(rust.DummyRegressor(), space, cv=4, **opts)
+    assert search.fit(x, y).best_params_ == {"strategy": "mean"}
+    key = "neg_mean_absolute_error"
+    search.set_params(scoring=key).fit(x, y)
+    expected = getattr(ref, kind)(DummyRegressor(), space, cv=4, scoring=key, **opts).fit(x, y)
+    assert search.best_params_ == expected.best_params_ == {"strategy": "median"}
+    assert search.multimetric_ is False
+    assert search.best_score_ == pytest.approx(-10. / 3.)
+    assert_allclose(search.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"])
+    restored = pickle.loads(pickle.dumps(search))
+    restored.set_params(scoring=None)
+    assert restored.score(x, y) == pytest.approx(expected.score(x, y))
+    assert restored.scorer_(restored.best_estimator_, x, y) == restored.score(x, y)
+    assert restored.fit(x, y).best_params_ == {"strategy": "mean"}
+
+
+@pytest.mark.parametrize("scoring", [
+    "neg_root_mean_squared_error", "neg_mean_squared_error", "explained_variance", "r2",
+    "neg_mean_absolute_percentage_error", "neg_mean_poisson_deviance", "neg_mean_gamma_deviance",
+    make_scorer(mean_absolute_error, greater_is_better=False),
+])
+def test_signed_weighted_validation_scores_on_sparse_rows(scoring):
+    x = csr_matrix(np.random.default_rng(653).normal(size=(43, 4)))
+    y = np.linspace(3., 6., 43)
+    w = (np.arange(43) % 7).astype(float)
+    opts = dict(param_grid={"alpha": [1., 80.]}, scoring=scoring, cv=4)
+    expected = ref.GridSearchCV(Ridge(solver="lsqr", tol=1e-13), **opts).fit(x, y, sample_weight=w)
+    actual = rust.GridSearchCV(rust.Ridge(), **opts).fit(x, y, sample_weight=w)
+    for i in range(4):
+        key = f"split{i}_test_score"
+        assert_allclose(actual.cv_results_[key], expected.cv_results_[key], atol=1e-10, rtol=0)
+    assert actual.best_params_ == expected.best_params_
+    assert actual.score(x, y) == pytest.approx(expected.score(x, y), abs=1e-10)
+
+
+def test_callable_takes_weights_independently_of_estimator_score():
+    class Guess(DummyClassifier):
+        def score(self, x, y):
+            raise AssertionError("selection must use the supplied scorer")
+
+    x = np.ones((12, 1))
+    y = ["a", "a", "b"] * 4
+    w = [1., 1., 6.] * 4
+    grid = {"constant": ["a", "b"]}
+    opts = dict(cv=2, scoring="accuracy")
+    expected = ref.GridSearchCV(Guess(strategy="constant"), grid, **opts).fit(x, y, sample_weight=w)
+    search = rust.GridSearchCV(Guess(strategy="constant"), grid, **opts).fit(x, y, sample_weight=w)
+    assert_array_equal(search.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"])
+    assert search.best_params_ == {"constant": "b"}
+
+    def unweighted(est, X, y):
+        return np.mean(est.predict(X) == np.asarray(y))
+
+    with pytest.warns(UserWarning, match="does not support sample_weight") as caught:
+        search.set_params(scoring=unweighted).fit(x, y, sample_weight=w)
+    assert len(caught) == 1
+    assert search.scorer_ is unweighted
+    assert search.best_params_ == {"constant": "a"}
+
+
+def test_targetless_scorer_and_failed_reselection_keep_the_last_refit():
+    x = np.arange(10.).reshape(-1, 1)
+    search = rust.GridSearchCV(rust.KMeans(n_init=1, random_state=9), {"n_clusters": [1, 2]},
+                               cv=2, scoring=lambda est, rows: -len(est.cluster_centers_))
+    search.fit(x)
+    assert search.best_params_ == {"n_clusters": 1}
+    for invalid in ("unknown", ["r2"], lambda est, rows: {"bad": 0.}):
+        with pytest.raises(ValueError, match="scor"):
+            search.set_params(scoring=invalid).fit(x)
+        assert search.score(x) == -1.
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+def test_train_diagnostics_keep_pairwise_columns_and_never_choose_the_winner(kind):
+    rng = np.random.default_rng(654)
+    x = rng.normal(size=(18, 7))
+    gram = x @ x.T
+    y = rng.normal(size=len(x))
+    w = np.linspace(.25, 2., len(x))
+    splits = [(train[::-1], test) for train, test in ref.KFold(3).split(x)]
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=2, random_state=7)
+    opts.update(return_train_score=True, refit=False, scoring="neg_mean_absolute_error")
+    space = {"alpha": [.01, 100.]}
+    expected = getattr(ref, kind)(KernelRidge(kernel="precomputed"), space, cv=splits, **opts)
+    search = getattr(rust, kind)(rust.KernelRidge(kernel="precomputed"), space, cv=iter(splits), **opts)
+    actual = search.fit(gram, y, sample_weight=w).cv_results_
+    control = expected.fit(gram, y, sample_weight=w).cv_results_
+    assert actual.keys() == control.keys()
+    for key in control:
+        if key.endswith("_score"):
+            assert_allclose(actual[key], control[key], atol=1e-10, rtol=0)
+    assert search.best_params_ == expected.best_params_ == {"alpha": 100.}
+    assert actual["params"][actual["mean_train_score"].argmax()] == {"alpha": .01}
+    search.set_params(return_train_score=False, cv=splits).fit(gram, y)
+    assert not any("train_score" in key for key in search.cv_results_)
+
+
+def test_optional_training_calls_follow_validation_and_use_the_same_fit():
+    seen = []
+
+    def observe(model, x, y, sample_weight):
+        seen.append((model, x[:, 0].tolist(), list(sample_weight)))
+        return 0.
+
+    x = np.arange(6).reshape(-1, 1)
+    folds = [(np.array([5, 0, 2, 2]), np.array([1, 4]))]
+    search = rust.GridSearchCV(rust.DummyRegressor(), {}, cv=folds, scoring=observe, refit=False)
+    for training in (False, True):
+        seen.clear()
+        search.set_params(return_train_score=training).fit(x, x[:, 0], sample_weight=x[:, 0] + 1)
+        assert len(seen) == 1 + training
+        assert seen[0][1:] == ([1, 4], [2, 5])
+        if training:
+            assert seen[0][0] is seen[1][0]
+            assert seen[1][1:] == ([5, 0, 2, 2], [6, 1, 3, 3])
+    with pytest.raises(ValueError, match="return_train_score"):
+        search.set_params(return_train_score="False").fit(x, x[:, 0])

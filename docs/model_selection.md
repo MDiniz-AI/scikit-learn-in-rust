@@ -151,6 +151,51 @@ Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does
 Which grows with the number of folds: bytes held by the plan, bytes
 generated in one traversal, or both?
 
+## When does the metric change the winner?
+
+Each fold below contains the same three targets: zero, zero and ten.
+The mean minimizes squared error. The median minimizes absolute error.
+
+```python
+import numpy as np
+from sklearn_rust import DummyRegressor, GridSearchCV
+
+x = np.arange(12).reshape(-1, 1)
+y = [0., 0., 10.] * 4
+search = GridSearchCV(DummyRegressor(), {"strategy": ["mean", "median"]}, cv=4)
+assert search.fit(x, y).best_params_ == {"strategy": "mean"}
+
+search.set_params(scoring="neg_mean_absolute_error", return_train_score=True)
+search.fit(x, y)
+assert search.best_params_ == {"strategy": "median"}
+np.testing.assert_allclose(search.cv_results_["mean_test_score"], [-40 / 9, -10 / 3])
+np.testing.assert_allclose(search.score(x, y), -10 / 3)
+```
+
+Both Python searches maximize a single score. The default, `scoring=None`,
+uses `estimator.score`. Losses carry a minus sign so a smaller error gets
+a higher rank. `search.score(X, y)` applies the fitted rule to the refitted
+winner. `search.best_estimator_.score(X, y)` still returns its own score,
+R² in this example.
+
+| Prediction task | Supported names |
+|---|---|
+| Classification | `accuracy` |
+| Regression | `r2`, `explained_variance`, `neg_mean_absolute_error`, `neg_mean_squared_error`, `neg_root_mean_squared_error`, `neg_mean_absolute_percentage_error`, `neg_mean_poisson_deviance`, `neg_mean_gamma_deviance` |
+
+For another metric, pass a callable `scoring(estimator, X, y)` that
+returns one real number. Omit `y` for a targetless fit. For example, a
+scorer can call `predict_proba` and evaluate the probabilities. Both
+searches expose the callable as `scorer_`.
+
+With `return_train_score=True`, compare `mean_train_score` to
+`mean_test_score` for the same candidate. `cv_results_` also contains
+`std_train_score` and each fold's `split0_train_score`, `split1_train_score`
+and so on. Only held-out scores determine the winner. The default skips
+the extra scoring calls and releases the training block before preparing
+the validation rows. [Check a weighted kernel search](../tests/test_search_scoring.py)
+where the training scores would select a different penalty.
+
 ## Which row won the search?
 
 Python's `GridSearchCV` sorts parameter **names** within each dictionary
@@ -181,7 +226,7 @@ means are NaN, row zero wins by order with a warning; there's no
 numerical evidence that it's better.
 
 Fold fit times include selecting training and test rows. Score times
-cover the estimator's `score` call. Both are reported in seconds, as
+cover the held-out scoring call. Both are reported in seconds, as
 means and population deviations. `refit_time_` covers the final full-data
 fit. With `refit=False` the table is available without a prediction
 model or refit time. [Compare the two searches with scikit-learn](../tests/test_search_results.py).
@@ -244,9 +289,9 @@ It tries the constants in reverse order. The same two winners emerge.
 | `guess__sample_weight=w` | `w[train]` for `guess` | Unweighted | All weights for `guess` |
 | `groups=g` | Splitter only | Splitter only | Omitted |
 
-`GridSearchCV` and `RandomizedSearchCV` use the estimator's own `score`.
-For weighted validation it must declare a `sample_weight` keyword. If
-that name is absent, search warns once and scores without weights.
+For weighted validation, the selected scorer must accept `sample_weight`.
+With `scoring=None` this is the estimator's own `score`. If the scorer
+cannot use weights, search warns once and scores without them.
 Supply a vector with one weight per original row: some estimators accept
 a scalar for training even though their score requires a vector.
 
