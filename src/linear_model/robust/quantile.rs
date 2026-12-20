@@ -5,6 +5,8 @@ use super::{LinearModel, validate};
 use crate::{Result, Vector, csr::Features};
 use nalgebra::{DMatrix, DVector};
 
+mod indicator;
+
 #[derive(Clone, Copy, Debug)]
 pub struct QuantileRegressor {
     pub quantile: f64,
@@ -219,6 +221,11 @@ impl Problem<'_> {
     }
 
     fn solve(&self) -> Result<QuantileFit> {
+        if !self.cfg.fit_intercept
+            && let Some(fit) = self.indicators()
+        {
+            return Ok(fit);
+        }
         let (n, p) = self.x.shape();
         let dim = p + usize::from(self.cfg.fit_intercept);
         let q = self.cfg.quantile;
