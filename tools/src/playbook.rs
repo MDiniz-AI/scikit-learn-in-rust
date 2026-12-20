@@ -352,6 +352,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         el('counts').querySelectorAll('i').length!==284 ||
                         [...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='41,42,64,14')
                          throw Error('wrong v3 recording or scikit-learn overview');
+                     el('joint').open=true;
+                     const totals=()=>[...el('jointRows').rows[0].cells].map(c=>c.textContent).join();
+                     if(el('joint').hidden || totals()!=='All,58/71,25,25' ||
+                        el('jointCase').options.length!==26 || document.documentElement.scrollWidth>innerWidth)
+                         throw Error('wrong joint comparison with scikit-learn');
                      el('gaps').open=true;
                      choose('gapMetric','fit');
                      if(el('gapRows').rows.length!==5 ||
@@ -361,6 +366,12 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      if(el('gapRows').rows.length!==13 || document.documentElement.scrollWidth>innerWidth)
                          throw Error('invalid v3 quality gaps');
                      choose('versus','baseline');
+                     if(totals()!=='All,70/71,40,32' || el('jointCase').options.length!==33 ||
+                        el('jointCase').querySelector('option[value="cancer-extra"]'))
+                         throw Error('wrong joint comparison with historical Rust');
+                     choose('jointCase','concrete-hist');
+                     if(el('variant').value!=='concrete-hist' || !el('share').href.includes('case=concrete-hist&vs=baseline'))
+                         throw Error('joint case lost the selected comparator');
                      if(el('gapRows').rows.length!==1 ||
                         !el('gapRows').querySelector('a[href*="case=energy-ridge-fold3&vs=baseline"]'))
                          throw Error('wrong historical Rust quality comparison');

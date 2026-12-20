@@ -106,6 +106,7 @@ function overview(rows, run) {
   const other = el('versus').value;
   const includeQuality = Object.hasOwn(comparisons, run);
   const losses = {};
+  const joint = new Map(rows.map(row => [row, {}]));
   el('counts').replaceChildren();
   for (const [key, [label, measure]] of Object.entries(measures)) {
     const quality = key === 'quality';
@@ -123,6 +124,7 @@ function overview(rows, run) {
       if (gap < 0) lower++;
       if (gap === 0) equal++;
       if (gap > 0) losses[key].push({row, gap, newValue, oldValue});
+      joint.get(row)[key] = quality ? gap <= 0 : gap < 0;
       const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
       const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
       tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
@@ -141,12 +143,41 @@ function overview(rows, run) {
   legend.hidden = false;
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
+    showJoint(joint, other);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
     el('gapMetric').onchange = () => showGaps(losses);
     showGaps(losses);
   }
+}
+
+function showJoint(joint, other) {
+  const winners = [];
+  const counts = new Map();
+  for (const [row, {quality, fit, response, rss}] of joint) {
+    const faster = quality && fit && response;
+    if (faster && rss) winners.push(row);
+    for (const name of ['All', row.estimator]) {
+      if (!counts.has(name)) counts.set(name, [0, 0, 0, 0]);
+      const values = counts.get(name);
+      values[0]++;
+      if (quality) values[1]++;
+      if (faster) values[2]++;
+      if (faster && rss) values[3]++;
+    }
+  }
+  el('jointTitle').textContent = `${winners.length} of ${joint.size} cases matched or beat ${referenceName(other)} on quality with faster fits, faster responses and lower peak RSS`;
+  el('jointRows').replaceChildren();
+  for (const name of [...counts.keys()].sort()) {
+    const [total, quality, faster, lower] = counts.get(name);
+    tableRow('jointRows', name, [`${quality}/${total}`, faster, lower], String);
+  }
+  const select = el('jointCase');
+  select.parentElement.hidden = !winners.length;
+  select.replaceChildren(new Option('Choose a case…', ''),
+    ...winners.map(row => new Option(`${datasets[row.name]} · ${variant(row)}`, caseId(row))));
+  el('joint').hidden = false;
 }
 
 function showGaps(losses) {
@@ -355,8 +386,10 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  el('gaps').hidden = true;
-  el('gaps').open = false;
+  for (const panel of [el('gaps'), el('joint')]) {
+    panel.hidden = true;
+    panel.open = false;
+  }
   for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
@@ -393,6 +426,14 @@ async function chooseRun(run, requested, reference) {
       display(first || group[0], host, updateURL);
     };
     select.onchange = () => showVariants(null, true);
+    el('jointCase').onchange = event => {
+      const row = rows.find(r => caseId(r) === event.target.value);
+      if (!row) return;
+      select.value = row.name;
+      showVariants(row, true);
+      options.focus();
+      event.target.selectedIndex = 0;
+    };
     select.disabled = false;
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :

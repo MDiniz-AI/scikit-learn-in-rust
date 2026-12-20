@@ -7,8 +7,8 @@
   <meta name="description" content="Inspect two Rust builds and scikit-learn on 36 BenchAtlas datasets. Compare prediction quality, fit and response time, and peak memory on each split. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css?v=2">
-  <script src="benchatlas.js?v=8" defer></script>
+  <link rel="stylesheet" href="benchatlas.css?v=3">
+  <script src="benchatlas.js?v=9" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -71,6 +71,18 @@
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
     <p id="v3">Version 3 reruns all 71 cases from version 2, including NYC Yellow Taxi. The two Rust builds are <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/0403547d5b772e81ac3c0ea5f0fc847f0280a9fb"><code>0403547d</code></a>. Python means scikit-learn 1.10.0. Each recording identifies its own builds below.</p>
+    <details id="joint" hidden>
+      <summary id="jointTitle"></summary>
+      <table class="paired" aria-describedby="jointNote">
+        <caption id="jointNote">Read left to right. Keep cases with equal or better quality at six decimals, then require both a faster fit and a faster response, then a lower memory peak. A tie counts only for quality.</caption>
+        <thead><tr><th scope="col">Estimator</th><th scope="col">Quality</th><th scope="col">+ Both times</th><th scope="col">+ Peak RSS</th></tr></thead>
+        <tbody id="jointRows"></tbody>
+      </table>
+      <div class="versus">
+        <label for="jointCase">Inspect a case meeting all four conditions</label>
+        <select id="jointCase"></select>
+      </div>
+    </details>
     <details id="gaps" hidden>
       <summary id="gapTitle"></summary>
       <div class="versus">
