@@ -8,7 +8,7 @@ from scipy.sparse import csr_matrix
 from sklearn import model_selection as ref
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.kernel_ridge import KernelRidge
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import Ridge, RidgeClassifier
 from sklearn.metrics import make_scorer, mean_absolute_error
 
 import sklearn_rust as rust
@@ -137,3 +137,61 @@ def test_optional_training_calls_follow_validation_and_use_the_same_fit():
             assert seen[1][1:] == ([5, 0, 2, 2], [6, 1, 3, 3])
     with pytest.raises(ValueError, match="return_train_score"):
         search.set_params(return_train_score="False").fit(x, x[:, 0])
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("scoring, winner", [("average_precision", .01), ("roc_auc", 100.)])
+def test_binary_rankings_choose_different_weighted_ridge_models(kind, scoring, winner):
+    # Label 1 is the minority class and the *first* fitted class. AP uses
+    # the negated margin, whereas ROC AUC uses the margin of label 2.
+    rng = np.random.default_rng(665)
+    x = rng.normal(size=(72, 7))
+    y = np.where(x[:, 0] + rng.normal(size=72) > 1, 1, 2)
+    w = rng.integers(1, 6, len(y))
+    space = {"alpha": [.01, 100.]}
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=2, random_state=9)
+    opts.update(scoring=scoring, cv=4, return_train_score=True)
+    expected = getattr(ref, kind)(RidgeClassifier(), space, error_score="raise", **opts)
+    expected.fit(x, y, sample_weight=w)
+    search = getattr(rust, kind)(rust.RidgeClassifier(), space, **opts)
+    search.fit(csr_matrix(x), y, sample_weight=w)
+    for key, values in expected.cv_results_.items():
+        if key.endswith("_score"):
+            assert_allclose(search.cv_results_[key], values, rtol=0., atol=1e-13)
+    assert search.best_params_ == expected.best_params_ == {"alpha": winner}
+    restored = pickle.loads(pickle.dumps(search))
+    assert restored.score(x, y) == pytest.approx(expected.score(x, y))
+
+
+@pytest.mark.parametrize("scoring", ["average_precision", "roc_auc"])
+def test_ranking_prefers_margins_then_falls_back_to_positive_probabilities(scoring):
+    class Margins(rust.RidgeClassifier):
+        def predict_proba(self, X):
+            raise AssertionError("decision_function is available")
+
+        def predict(self, X):
+            raise AssertionError("hard classes lose the ordering")
+
+    x = np.arange(12.).reshape(-1, 1)
+    y = np.repeat([1, 2], 6)
+    opts = dict(scoring=scoring, cv=3)
+    assert rust.GridSearchCV(Margins(), {}, **opts).fit(x, y).best_score_ == 1.
+    neighbors = rust.Pipeline([("knn", rust.KNeighborsClassifier(n_neighbors=1))])
+    search = rust.GridSearchCV(neighbors, {}, **opts).fit(x, y)
+    control = ref.GridSearchCV(neighbors, {}, error_score="raise", **opts).fit(x, y)
+    assert_allclose(search.cv_results_["mean_test_score"], control.cv_results_["mean_test_score"])
+    assert search.score(x, y) == 1.
+
+
+def test_ranking_requires_a_binary_response_and_an_available_positive_label():
+    x = np.arange(12.).reshape(-1, 1)
+    y = ["day", "night"] * 6
+    search = rust.GridSearchCV(rust.RidgeClassifier(), {}, scoring="roc_auc", cv=2).fit(x, y)
+    assert search.score(x, y) == pytest.approx(7 / 12)
+    with pytest.raises(ValueError, match="pos_label"):
+        search.set_params(scoring="average_precision").fit(x, y)
+    with pytest.raises(ValueError, match="binary classifier"):
+        search.set_params(scoring="roc_auc").fit(x, [0, 1, 2] * 4)
+    with pytest.raises(ValueError, match="binary classifier"):
+        rust.GridSearchCV(rust.Ridge(), {}, scoring="roc_auc", cv=2).fit(x, [0, 1] * 6)
+    assert search.score(x, y) == pytest.approx(7 / 12)
