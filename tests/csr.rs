@@ -98,6 +98,25 @@ fn indexed_tfidf_matches_full_products_including_zero_and_negative_scores() -> R
 }
 
 #[test]
+fn indexed_ties_use_the_platform_sparse_product() -> Result<()> {
+    let docs = array![[32., 0.], [2., 3.], [0., 3.2]];
+    let options = TfidfOptions {
+        norm: None,
+        use_idf: false,
+        ..Default::default()
+    };
+    let index = TfidfTransformer::fit_with_options(&docs, options)?.index(&docs)?;
+    let (_, ids) = index.top_k(&array![[0.01, 0.1]], 3)?;
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!(ids, array![[2, 0, 1]]);
+    } else {
+        assert_eq!(ids, array![[1, 2, 0]]);
+    }
+
+    Ok(())
+}
+
+#[test]
 fn indexed_counts_reject_overflow_before_ranking() -> Result<()> {
     let x = array![[f64::MAX], [0.]];
     let index = TfidfTransformer::fit_with_options(

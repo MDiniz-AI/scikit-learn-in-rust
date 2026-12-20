@@ -97,7 +97,13 @@ impl TfidfIndex {
                         hits.push(doc);
                         *sum = 0.;
                     }
-                    *sum += weight * value;
+                    // The arm64 SciPy CSR product contracts each multiply
+                    // and add. A single rounding can decide a tied rank.
+                    *sum = if cfg!(target_arch = "aarch64") {
+                        weight.mul_add(value, *sum)
+                    } else {
+                        *sum + weight * value
+                    };
                     if !sum.is_finite() {
                         return Err("TF-IDF dot product overflow");
                     }
@@ -114,7 +120,10 @@ impl TfidfIndex {
                 hits.push(doc);
                 *sum = 0.;
             }
-            let order = |&a: &usize, &b: &usize| sums[b].total_cmp(&sums[a]).then(a.cmp(&b));
+            // All hits are finite. Underflow can produce a negative zero,
+            // which must tie with other zeros in corpus order.
+            let order =
+                |&a: &usize, &b: &usize| sums[b].partial_cmp(&sums[a]).unwrap().then(a.cmp(&b));
             if hits.len() > k {
                 hits.select_nth_unstable_by(k, order);
             }
