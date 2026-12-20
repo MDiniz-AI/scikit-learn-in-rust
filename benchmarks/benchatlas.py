@@ -1,7 +1,8 @@
 """Compare installed Python estimators on verified local BenchAtlas datasets."""
 import argparse
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, version
+from importlib import import_module
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import platform
@@ -37,9 +38,8 @@ def cases(root, name, models):
     if name in prepared.METRICS:
         yield from prepared.cases(root, name, models)
         return
-    import importlib
     group = next(k for k, names in ADAPTERS.items() if name in names)
-    loader = getattr(importlib.import_module("atlas." + group), name)
+    loader = getattr(import_module("atlas." + group), name)
     yield from loader(*raw(root, name))
 
 
@@ -102,7 +102,7 @@ def compare(case, args, rng, builds, frozen=None):
             sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
-                  profile_csr=args.profile_csr, wrappers_only=args.wrappers_only)
+                  profile_csr=args.profile_csr, check_bytecode=args.check_bytecode)
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -111,7 +111,10 @@ def compare(case, args, rng, builds, frozen=None):
         trial, predictions, margins = {}, {}, {}
         for engine in order:
             params = dict(config, options=sklearn_options) if engine == "sklearn" else config
-            command = [sys.executable, __file__, "--worker", engine, json.dumps(params)]
+            command = [sys.executable]
+            if args.check_bytecode:
+                command.append("-B")
+            command.extend([__file__, "--worker", engine, json.dumps(params)])
             if engine == "baseline":
                 command.append(str(args.baseline.resolve()))
             # The historical Cover fit can take minutes per call, including warm-up.
@@ -178,6 +181,8 @@ def main():
                         help="require different Python sources over an identical native extension")
     parser.add_argument("--check-ridge", action="store_true",
                         help="check dense multi-output and sparse indicator Ridge against independent solves")
+    parser.add_argument("--check-bytecode", action="store_true",
+                        help="disable worker cache writes and require checked-hash bytecode for Rust wrappers")
     parser.add_argument("--verify-screen", type=Path,
                         help="require identical inputs and holdout labels to this frozen screen")
     parser.add_argument("--profile-csr", action="store_true",
@@ -205,7 +210,7 @@ def main():
     names = args.datasets or {"prepared": tuple(prepared.METRICS), "local": DATASETS,
                               "comparable": tuple(n for n in DATASETS if n not in ADDED),
                               None: DEFAULT_DATASETS}[args.suite]
-    from importlib.util import find_spec
+    import psutil
     import scipy
     import sklearn
     rng = random.Random(42)
@@ -221,20 +226,23 @@ def main():
     scripts = [Path(__file__), Path(__file__).with_name("workload_curve.py"),
                *sorted(Path(__file__).with_name("atlas").glob("*.py"))]
     runner_digest = sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest()
-    try:
-        pandas = version("pandas")
-    except PackageNotFoundError:
-        pandas = None
-    pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
-    host = dict(benchmark_version=4, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
-                python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
-                pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
+    # Read the versions the coordinator actually imports. Distribution
+    # metadata can be missing or belong to a different installation.
+    def optional_version(name):
+        return import_module(name).__version__ if find_spec(name) is not None else None
+
+    host = dict(benchmark_version=5, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+                python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
+                pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),
+                psutil=psutil.__version__, sklearn=sklearn.__version__,
                 rounds=args.rounds, repeats=args.repeats,
                 check_ridge=args.check_ridge, profile_csr=args.profile_csr, screen_sha256=screen_digest,
                 baseline_revision=args.old_revision, candidate_revision=args.new_revision,
                 runner_sha256=runner_digest)
     if args.wrappers_only:
         host["wrappers_only"] = True
+    if args.check_bytecode:
+        host["check_bytecode"] = True
     args.output.parent.mkdir(parents=True, exist_ok=True)
     builds = {}
     observed = set()
