@@ -71,6 +71,13 @@ Different libraries still draw different trees.
 
 ## Paired implementation checks
 
+[Binary logistic regression](../binary-logistic.md) returned identical
+probabilities across 232,400 queries. Santander fit improved 2.39× and
+response 1.63×; Adult improved 2.03× and 1.76×. Both phases improved in
+all six rounds on those two datasets. Scikit-learn still had the faster
+median fit and response on four of the five cases.
+[Inspect the step counts and trials](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=binary#results).
+
 The [Extra Trees recheck](../extra-trees.md) repeats all nine forest
 cases across six rounds. Median fit and response times improved in
 each case against the previous Rust build, with identical predictions.

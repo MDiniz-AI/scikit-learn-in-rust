@@ -99,6 +99,11 @@ def load(paths):
                     raise ValueError(f"missing rounds for {key}")
                 for trial in row["trials"]:
                     validate_trial(trial, host["repeats"], "cpu_timer" in host)
+                    if row["estimator"] == "LogisticRegression":
+                        first = row["trials"][0]
+                        if (trial["baseline"]["iterations"] != trial["rust"]["iterations"]
+                                or any(trial[e]["iterations"] != first[e]["iterations"] for e in ENGINES)):
+                            raise ValueError(f"different logistic iteration counts for {key}")
                     if row["estimator"] == "KMeans" and any(
                             trial["baseline"].get(k) != trial["rust"].get(k)
                             for k in ("iterations", "inertia", "centers_sha256")):
