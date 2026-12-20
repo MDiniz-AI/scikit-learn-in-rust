@@ -150,6 +150,28 @@ const BINARY_BATCH: usize = 4;
 // Keep short dots scalar: grouping the rows costs more than it saves there.
 const BINARY_MIN_FEATURES: usize = 24;
 
+const SOFTMAX_BATCH: usize = 4;
+
+// Separate scoring from the class reduction in likelihood(). LLVM can then
+// keep adjacent classes in vector lanes and still add features in order.
+#[inline(never)]
+fn softmax_scores<const C: usize>(
+    rows: [&[f64]; SOFTMAX_BATCH],
+    slopes: &[[f64; C]],
+    bias: [f64; C],
+) -> [[f64; C]; SOFTMAX_BATCH] {
+    assert!(rows.iter().all(|row| row.len() == slopes.len()));
+    let mut scores = [bias; SOFTMAX_BATCH];
+    for (j, weights) in slopes.iter().enumerate() {
+        for (row, score) in rows.iter().zip(&mut scores) {
+            for k in 0..C {
+                score[k] += row[j] * weights[k];
+            }
+        }
+    }
+    scores
+}
+
 impl Objective<'_> {
     fn dim(&self) -> usize {
         (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
@@ -273,7 +295,6 @@ impl Objective<'_> {
         params: &[f64],
         gradient: &mut [f64],
     ) -> f64 {
-        const BATCH: usize = 4;
         let p = self.x.shape().1;
         let (slopes, bias) = params.as_chunks::<C>().0.split_at(p);
         let (grad, intercept) = gradient.as_chunks_mut::<C>().0.split_at_mut(p);
@@ -284,21 +305,14 @@ impl Objective<'_> {
         let mut loss = 0.;
         while let Some(first) = active.next() {
             // A short final block repeats one valid row with zero residual.
-            let mut ids = [first; BATCH];
+            let mut ids = [first; SOFTMAX_BATCH];
             let mut count = 1;
             for (slot, i) in ids[1..].iter_mut().zip(active.by_ref()) {
                 *slot = i;
                 count += 1;
             }
             let rows = ids.map(|i| &data[i * p..(i + 1) * p]);
-            let mut scores = [initial; BATCH];
-            for (j, weights) in slopes.iter().enumerate() {
-                for (row, score) in rows.iter().zip(&mut scores) {
-                    for k in 0..C {
-                        score[k] += row[j] * weights[k];
-                    }
-                }
-            }
+            let mut scores = softmax_scores(rows, slopes, initial);
             for (&i, score) in ids.iter().zip(&mut scores[..count]) {
                 let weight = training.weights[i];
                 loss += weight * likelihood(score, self.codes[i]);
