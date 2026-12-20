@@ -170,6 +170,39 @@ fn softmax_sparse_and_dense_have_the_same_solution() -> Result<()> {
 }
 
 #[test]
+fn logistic_restarts_use_class_rows_and_recompute_the_objective() -> Result<()> {
+    let x = array![
+        [1., 0.],
+        [2., 1.],
+        [0., 3.],
+        [0., 4.],
+        [-2., -2.],
+        [-3., -3.]
+    ];
+    let csr = csr::Features::from(&x).to_csr()?;
+    let w = array![1., 2., 0., 1., 1., 3.];
+    let cfg = LogisticRegression::new().with_tol(1e-8).with_max_iter(500);
+    for y in [array![10, 10, 41, 41, 7, 7], array![7, 7, 41, 41, 7, 7]] {
+        let fit = cfg.fit_elastic(&x, &y, Some(&w), 0.25)?;
+        assert!(fit.converged && fit.n_iter > 0);
+        let start = Some((fit.weight_matrix(), fit.intercept_vec()));
+        let same = cfg.fit_from(&csr, &y, Some(&w), 0.25, start)?;
+        assert_eq!(same.n_iter, 0);
+        assert!(same.converged);
+        assert_eq!(same.loss, fit.loss);
+        assert_eq!(same.gradient_norm, fit.gradient_norm);
+        assert_eq!(same.predict_proba(&x)?, fit.predict_proba(&x)?);
+        let changed = cfg.with_alpha(2.).with_fit_intercept(false);
+        let warm = changed.fit_from(&x, &y, None, 0., start)?;
+        let cold = changed.fit(&x, &y)?;
+        assert!(warm.converged && warm.n_iter > 0);
+        assert!(warm.intercept_vec().iter().all(|&v| v == 0.));
+        assert!((warm.loss - cold.loss).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_softmax_matches_strided_fits_and_ordered_scores_across_batches() -> Result<()> {
     // Nonconsecutive labels, a bias option and a zero-weight extreme row.
     // 19 rows exercise two full query batches and a short tail.
