@@ -6,7 +6,8 @@ const recordings = {
   screen: 'd6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693',
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
-  v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9'
+  v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
+  forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701'
 };
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -28,6 +29,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const file = run => run === 'v2' ? '../research/benchatlas-v2/screen.jsonl' :
+  run === 'forest' ? '../research/extra-trees.jsonl' :
   `../research/benchatlas-746357ff/${run}.jsonl`;
 const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
 const variant = r => [
@@ -77,10 +79,11 @@ function element(name, text, className) {
   return node;
 }
 
-function overview(rows, versionTwo) {
+function overview(rows, run) {
   const other = el('versus').value;
+  const includeQuality = run === 'v2' || run === 'forest';
   const facets = [['Fit time', fit], ['Response time', response], ['Peak memory', rss]];
-  if (versionTwo) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
+  if (includeQuality) facets.push(['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]);
   el('counts').replaceChildren();
   for (const [label, measure] of facets) {
     const quality = label === 'Prediction quality';
@@ -107,10 +110,11 @@ function overview(rows, versionTwo) {
   }
   const legend = el('legend');
   const [better, worse] = legend.querySelectorAll('span');
-  better.textContent = versionTwo ? 'Better' : 'Lower';
-  worse.textContent = versionTwo ? 'Worse' : 'Higher';
+  better.textContent = includeQuality ? 'Better' : 'Lower';
+  worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
-  el('v2OverviewNote').hidden = !versionTwo;
+  el('v2OverviewNote').hidden = run !== 'v2';
+  el('forestOverviewNote').hidden = run !== 'forest';
 }
 
 function tableRow(body, label, values, format, bars = false) {
@@ -177,6 +181,7 @@ function describe(row) {
   if (row.source.shared_pca_ms) notes.push(`Shared PCA took another ${number(row.source.shared_pca_ms)} ms.`);
   if (row.model === 'online') notes.push('Fit sums all updates; response sums predictions made before each update. Both share a replay peak.');
   if (row.model === 'retrieve') notes.push('Fit includes indexing; response includes ranking.');
+  if (row.model === 'extra') notes.push('Equal seeds do not make Rust and scikit-learn draw the same trees.');
   if (row.model === 'isolation') notes.push(row.options.bootstrap ?
     'All three sampled rows with replacement. Different libraries still draw different trees.' :
     'Rust sampled rows with replacement. Python used its default without replacement. See the quality follow-up for matched sampling.');
@@ -250,13 +255,15 @@ async function chooseRun(run, requested) {
   const versionTwo = run === 'v2';
   el('versus').disabled = true;
   el('v2OverviewNote').hidden = true;
-  recording(versionTwo ? 'v2' : 'screen').then(({rows}) => {
+  el('forestOverviewNote').hidden = true;
+  recording(versionTwo || run === 'forest' ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
-    el('overviewTitle').textContent = versionTwo ? 'Version 2 on the original 70 cases' : 'Where did new Rust use less?';
+    el('overviewTitle').textContent = versionTwo ? 'Version 2 on the original 70 cases' :
+      run === 'forest' ? 'Extra Trees on nine holdouts' : 'Where did new Rust use less?';
     el('versus').disabled = false;
-    el('versus').onchange = () => overview(comparable, versionTwo);
-    overview(comparable, versionTwo);
+    el('versus').onchange = () => overview(comparable, run);
+    overview(comparable, run);
   }).catch(error => {
     if (el('run').value === run) el('counts').textContent = error.message;
   });
@@ -286,6 +293,7 @@ async function chooseRun(run, requested) {
     spreadsheet(run, rows);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
+      run === 'forest' ? rows.find(r => r.name === 'fraud') :
       versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
     if (!initial) {
       select.selectedIndex = -1;
