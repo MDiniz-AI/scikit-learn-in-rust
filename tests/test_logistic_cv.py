@@ -8,7 +8,7 @@ from scipy import sparse
 from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.linear_model import LogisticRegressionCV as Reference
-from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
+from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 import sklearn_rust as rust
@@ -72,8 +72,28 @@ def test_binary_path_labels_and_undefined_auc():
         model.set_params(cv=[(train, test)]).fit(x, labels, sample_weight=w)
 
 
+@pytest.mark.parametrize("classes", [2, 3])
+def test_extreme_validation_scores_clip_probabilities_before_selecting_alpha(classes):
+    train = np.repeat(np.eye(classes), 2, axis=0)
+    query = 1000 * train
+    x = np.vstack([train, query])
+    labels = np.repeat(np.arange(classes), 2)
+    truth = (labels + np.arange(len(labels)) % 2) % classes
+    y = np.r_[labels, truth]
+    fold = np.arange(len(train))
+    opts = dict(alphas=[1., 10.], cv=[(fold, fold + len(train))], refit=False,
+                scoring="neg_log_loss", tol=1e-8, fit_intercept=False)
+    ref = Reference(**opts, solver="lbfgs").fit(x, y)
+    for design in (x, sparse.csr_array(x)):
+        model = rust.LogisticRegressionCV(**opts, store_paths=False).fit(design, y)
+        assert model.alpha_ == ref.alpha_ == 1.
+        assert_allclose(model.scores_, ref.scores_, rtol=0, atol=1e-14)
+        assert_allclose(model.score(query, truth), -log_loss(truth, model.predict_proba(query)),
+                        rtol=0, atol=1e-14)
+
+
 @pytest.mark.parametrize("multi", [False, True])
-@pytest.mark.parametrize("score", ["accuracy", "neg_log_loss"])
+@pytest.mark.parametrize("score", ["accuracy", "neg_log_loss", "neg_brier_score"])
 @pytest.mark.parametrize("refit", [False, True])
 def test_logistic_validation(multi, score, refit):
     x, y, w = problem(multi)
@@ -94,9 +114,27 @@ def test_logistic_validation(multi, score, refit):
         assert_array_equal(model.predict(design), ref.predict(x))
         if score == "neg_log_loss":
             expected = -log_loss(y, ref.predict_proba(x), sample_weight=w)
+        elif score == "neg_brier_score":
+            expected = -brier_score_loss(y, ref.predict_proba(x), sample_weight=w)
         else:
             expected = np.average(ref.predict(x) == y, weights=w)
         assert_allclose(model.score(design, y, sample_weight=w), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize("multi", [False, True])
+def test_brier_without_paths_uses_fitted_class_order_after_restore(multi):
+    x, y, w = problem(multi)
+    w[::9] = 0.
+    model = rust.LogisticRegressionCV(
+        alphas=(10., 1.), cv=3, scoring="neg_brier_score", store_paths=False, n_jobs=1,
+    ).fit(sparse.csr_array(x), y, sample_weight=w)
+    restored = pickle.loads(pickle.dumps(model))
+    assert restored.coefs_paths_ is None
+    subset = y == "blue"
+    expected = -brier_score_loss(y[subset], restored.predict_proba(x[subset]),
+                                 labels=restored.classes_, sample_weight=w[subset])
+    assert_allclose(restored.score(x[subset], y[subset], sample_weight=w[subset]),
+                    expected, atol=1e-14, rtol=0)
 
 
 def test_logistic_elastic_net_against_newton_coordinate_descent():

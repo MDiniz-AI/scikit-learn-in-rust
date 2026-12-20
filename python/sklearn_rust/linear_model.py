@@ -12,7 +12,7 @@ from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, 
                     _weight_vector)
 from ._row_types import _Rows
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
-from .model_selection import _native_cv, _ranking_score, _RANKING_METRICS
+from .model_selection import _native_cv, _PROBABILITY_LOSSES, _ranking_score, _RANKING_METRICS
 
 _Margin = TypeVar("_Margin", bound="RidgeClassifier")
 _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
@@ -1024,7 +1024,8 @@ class LogisticRegression(_Classifier, _Estimator):
 class LogisticRegressionCV(LogisticRegression):
     """Warm-started paths on stratified or explicit folds.
 
-    Score by accuracy, neg_log_loss, or binary average_precision or roc_auc.
+    Score by accuracy, neg_log_loss, neg_brier_score, or binary average_precision
+    or roc_auc. Probability scores use all fitted classes on each fold.
     Folds rank decision margins for the larger encoded class. As in scikit-learn,
     score() uses the original labels, so average_precision expects label 1.
 
@@ -1060,8 +1061,9 @@ class LogisticRegressionCV(LogisticRegression):
         if self.scoring == "warn":
             warnings.warn("The default scoring will change from accuracy to neg_log_loss. "
                           "Set scoring explicitly to select the metric.", FutureWarning, stacklevel=2)
-        elif self.scoring not in (None, "accuracy", "neg_log_loss", *_RANKING_METRICS):
-            raise ValueError("Expected 'accuracy', 'neg_log_loss', 'average_precision' or 'roc_auc'")
+        elif self.scoring not in (None, "accuracy", *_PROBABILITY_LOSSES, *_RANKING_METRICS):
+            raise ValueError("Expected 'accuracy', 'neg_log_loss', 'neg_brier_score', "
+                             "'average_precision' or 'roc_auc'")
         if self.parallel_folds is not None and self.n_jobs is not None:
             raise ValueError("Specify only one of n_jobs and parallel_folds")
         # Check the rows before consuming a one-shot split plan. Custom
