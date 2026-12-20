@@ -47,6 +47,25 @@ MNIST PCA time, is outside the estimator clocks. The CSV keeps each fold
 and seed separate. The Markdown summary averages their scores, takes
 medians of their times and speedups and reports the largest peak.
 
+## Replay the ECG training decision
+
+From the repository root, run the [training replay](../../../benchmarks/benchatlas_ecg_replay.py)
+and its offline tests with Python 3's standard library:
+
+```sh
+python3 benchmarks/benchatlas_ecg_replay.py docs/research/benchatlas-746357ff/ecg-training.json
+python3 -m unittest discover -s benchmarks -p test_benchatlas_ecg_replay.py
+```
+
+The replay averages the five recorded out-of-fold macro F1 vectors within
+each library and weight choice, then averages the two libraries. It prints
+the ten scores and checks the saved means, pooled grid and chosen rule, using
+an absolute tolerance of 1e-12 for scores. The winning unweighted rule uses
+power 0.5 (macro F1 0.61221809). The replay checks aggregation from archived
+scores. It neither refits models nor revalidates their predictions or
+establishes generalization to new patients. It does not read holdout scores
+or change the probability and log-loss measurements.
+
 ## Measure again
 
 Build each wheel from its revision in a separate checkout. Follow the
