@@ -1,4 +1,6 @@
 """Compare complete stratified paths and refits with scikit-learn."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -6,8 +8,8 @@ from scipy import sparse
 from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.linear_model import LogisticRegressionCV as Reference
-from sklearn.metrics import log_loss
-from sklearn.model_selection import GroupKFold
+from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
+from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 import sklearn_rust as rust
 
@@ -21,6 +23,53 @@ def problem(multiclass):
     if multiclass:
         y[x[:, 3] + rng.normal(size=len(x)) > .9] = "red"
     return x, y, rng.uniform(.2, 3., len(x))
+
+
+@pytest.mark.parametrize("score,metric", [
+    ("average_precision", average_precision_score), ("roc_auc", roc_auc_score),
+])
+@pytest.mark.parametrize("refit", [False, True])
+def test_ranking_paths_use_validation_margins_and_weights(score, metric, refit):
+    x, labels, w = problem(False)
+    y = 1 + (labels == "green").astype(int)
+    folds = list(StratifiedKFold(3, shuffle=True, random_state=7).split(x, y))
+    opts = dict(alphas=(20., 2., .2), scoring=score, cv=folds, refit=refit,
+                tol=1e-9, max_iter=500, class_weight={1: .7, 2: 1.3})
+    ref = Reference(solver="lbfgs", **opts).fit(x, y, sample_weight=w)
+    for design, jobs in [(x, 1), (sparse.csr_array(x), 2)]:
+        model = rust.LogisticRegressionCV(**opts, n_jobs=jobs).fit(design, y, sample_weight=w)
+        assert_allclose(model.scores_, ref.scores_, atol=1e-14)
+        assert_allclose(model.alpha_, ref.alpha_)
+        for k, (_, test) in enumerate(folds):
+            # The path sees encoded labels. Its positive class is 2, even
+            # though public average precision scores label 1.
+            weights = w[test] * np.where(y[test] == 1, .7, 1.3)
+            for j, coef in enumerate(model.coefs_paths_[k, 0, :, 0]):
+                z = x[test] @ coef[:-1] + coef[-1]
+                expected = metric(y[test] == 2, z, sample_weight=weights)
+                assert_allclose(model.scores_[k, 0, j], expected, rtol=0, atol=1e-14)
+        restored = pickle.loads(pickle.dumps(model))
+        assert_allclose(restored.score(design, y, sample_weight=w),
+                        ref.score(x, y, sample_weight=w), rtol=0, atol=1e-14)
+
+
+def test_binary_path_labels_and_undefined_auc():
+    x, labels, w = problem(False)
+    opts = dict(cv=3, alphas=[2., .2], tol=1e-8, scoring="average_precision")
+    model = rust.LogisticRegressionCV(**opts, store_paths=False).fit(x, labels)
+    assert model.coefs_paths_ is None
+    assert_allclose(model.scores_, Reference(**opts, solver="lbfgs").fit(x, labels).scores_)
+    with pytest.raises(ValueError, match="pos_label=1"):
+        model.score(x, labels)
+    with pytest.raises(ValueError, match="binary"):
+        model.fit(x, np.arange(len(x)) % 3)
+    model.set_params(scoring="roc_auc")
+    model.fit(x, labels)
+    assert_allclose(model.score(x, labels), roc_auc_score(labels, model.decision_function(x)))
+    train, test = next(StratifiedKFold(3).split(x, labels))
+    w[test[labels[test] == "blue"]] = 0.
+    with pytest.raises(ValueError, match="both classes"):
+        model.set_params(cv=[(train, test)]).fit(x, labels, sample_weight=w)
 
 
 @pytest.mark.parametrize("multi", [False, True])
