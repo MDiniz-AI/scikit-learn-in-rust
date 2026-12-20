@@ -4,6 +4,7 @@ use super::TfidfTransformer;
 use crate::{
     Array2, Matrix, Result,
     csr::{CsrMatrix, Features},
+    neighbors::{finish_neighbors, push_neighbor},
 };
 
 /// A snapshot of the document weights and the postings for each term.
@@ -59,6 +60,41 @@ impl TfidfIndex {
         self.postings.shape().1
     }
 
+    // Common terms can visit nearly every document several times. Once
+    // the postings cost at least a corpus pass, skip hit bookkeeping and
+    // prune against the running kth score in ascending document order.
+    fn common_terms(
+        &self,
+        terms: &[(usize, f64)],
+        k: usize,
+        sums: &mut [f64],
+        best: &mut Vec<(usize, f64)>,
+    ) -> Result<()> {
+        sums.fill(0.);
+        for &(slot, weight) in terms {
+            for (doc, value) in self.postings.row(slot) {
+                accumulate(&mut sums[doc], weight, value);
+            }
+        }
+        best.clear();
+        let mut cutoff = f64::INFINITY;
+        for (doc, sum) in sums.iter_mut().enumerate() {
+            // Minimize the negative score, canonicalizing signed zeros.
+            let cost = 0. - std::mem::replace(sum, f64::NAN);
+            if !cost.is_finite() {
+                return Err("TF-IDF dot product overflow");
+            }
+            // No later document can win a tie with the current cutoff.
+            if cost < cutoff
+                && let Some(limit) = push_neighbor(best, (doc, cost), k)
+            {
+                cutoff = limit;
+            }
+        }
+        finish_neighbors(best, k);
+        Ok(())
+    }
+
     /// Return descending dot products and zero-based document IDs, both
     /// shaped `(queries, k)`. With L2 weighting these are cosine scores.
     /// Ties, including zero scores, prefer the earlier document.
@@ -82,7 +118,11 @@ impl TfidfIndex {
         // NaN marks an untouched document. Clear only entries used this row.
         let mut sums = vec![f64::NAN; n];
         let mut hits = Vec::new();
+        let mut terms = Vec::new();
+        let mut best = Vec::new();
         for i in 0..rows {
+            terms.clear();
+            let mut visits = 0;
             for (term, weight) in queries.row(i) {
                 let slot = match &self.terms {
                     Some(keys) => match keys.binary_search(&term) {
@@ -91,19 +131,25 @@ impl TfidfIndex {
                     },
                     None => term,
                 };
+                visits += self.postings.row_indices(slot).len();
+                terms.push((slot, weight));
+            }
+            if visits >= n && k <= n / 2 {
+                self.common_terms(&terms, k, &mut sums, &mut best)?;
+                for (rank, &(doc, cost)) in best.iter().enumerate() {
+                    scores[[i, rank]] = 0. - cost;
+                    indices[[i, rank]] = doc;
+                }
+                continue;
+            }
+            for &(slot, weight) in &terms {
                 for (doc, value) in self.postings.row(slot) {
                     let sum = &mut sums[doc];
                     if sum.is_nan() {
                         hits.push(doc);
                         *sum = 0.;
                     }
-                    // The arm64 SciPy CSR product contracts each multiply
-                    // and add. A single rounding can decide a tied rank.
-                    *sum = if cfg!(target_arch = "aarch64") {
-                        weight.mul_add(value, *sum)
-                    } else {
-                        *sum + weight * value
-                    };
+                    accumulate(sum, weight, value);
                     if !sum.is_finite() {
                         return Err("TF-IDF dot product overflow");
                     }
@@ -138,6 +184,16 @@ impl TfidfIndex {
         }
         Ok((scores, indices))
     }
+}
+
+// The arm64 SciPy CSR product contracts each multiply and add.
+// A single rounding can decide a tied rank.
+fn accumulate(sum: &mut f64, weight: f64, value: f64) {
+    *sum = if cfg!(target_arch = "aarch64") {
+        weight.mul_add(value, *sum)
+    } else {
+        *sum + weight * value
+    };
 }
 
 #[cfg(feature = "serde")]

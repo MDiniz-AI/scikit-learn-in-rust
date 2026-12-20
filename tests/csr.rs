@@ -98,6 +98,22 @@ fn indexed_tfidf_matches_full_products_including_zero_and_negative_scores() -> R
 }
 
 #[test]
+fn frequent_and_rare_terms_share_scratch_without_leaking_scores() -> Result<()> {
+    let docs = array![[1., 0.], [3., 0.], [2., 0.], [3., 0.], [3., 0.], [1., 4.]];
+    let opts = TfidfOptions {
+        use_idf: false,
+        norm: None,
+        ..Default::default()
+    };
+    let index = TfidfTransformer::fit_with_options(&docs, opts)?.index(&docs)?;
+    let q = array![[1., 0.], [0., 1.], [1., 1.], [0., 0.]];
+    let (scores, ids) = index.top_k(&q, 2)?;
+    assert_eq!(ids, array![[1, 3], [5, 0], [5, 1], [0, 1]]);
+    assert_eq!(scores, array![[3., 3.], [4., 0.], [5., 3.], [0., 0.]]);
+    Ok(())
+}
+
+#[test]
 fn indexed_ties_use_the_platform_sparse_product() -> Result<()> {
     let docs = array![[32., 0.], [2., 3.], [0., 3.2]];
     let options = TfidfOptions {
