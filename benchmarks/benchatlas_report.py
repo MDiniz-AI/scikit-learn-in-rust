@@ -120,7 +120,8 @@ def load(paths):
                             trial["baseline"].get(k) != trial["rust"].get(k)
                             for k in ("iterations", "inertia", "centers_sha256")):
                         raise ValueError(f"different Rust Lloyd fits for {key}")
-                    check_builds(trial, builds, host.get("wrappers_only", False))
+                    check_builds(trial, builds, host.get("wrappers_only", False),
+                                 legacy=host.get("benchmark_version", 0) < 5)
                 rows.append(row)
     if not rows:
         raise ValueError("no benchmark cases")
@@ -168,6 +169,9 @@ def verify_replay(host, rows, screen):
             for trial, original in zip(row["trials"], ref["trials"], strict=True):
                 if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
                     raise ValueError(f"{key}: changed historical Rust extension")
+                wrapper = original["baseline"].get("wrapper_sha256")
+                if wrapper and trial["baseline"].get("wrapper_sha256") != wrapper:
+                    raise ValueError(f"{key}: changed historical Rust wrapper")
                 if trial["rust"]["warnings"] != original["rust"]["warnings"]:
                     raise ValueError(f"{key}: changed candidate warnings")
     if cases:

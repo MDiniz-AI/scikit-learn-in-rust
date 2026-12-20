@@ -102,7 +102,7 @@ def compare(case, args, rng, builds, frozen=None):
             sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
-                  profile_csr=args.profile_csr, wrappers_only=args.wrappers_only)
+                  profile_csr=args.profile_csr)
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -226,7 +226,7 @@ def main():
     except PackageNotFoundError:
         pandas = None
     pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
-    host = dict(benchmark_version=4, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=5, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
                 pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
                 rounds=args.rounds, repeats=args.repeats,

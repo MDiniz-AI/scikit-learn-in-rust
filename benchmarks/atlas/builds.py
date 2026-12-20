@@ -1,6 +1,7 @@
 """Identify Rust workers without importing either installed package in the parent."""
 from hashlib import sha256
 from pathlib import Path
+from re import fullmatch
 
 
 def wrapper_digest(package):
@@ -12,16 +13,18 @@ def wrapper_digest(package):
     return digest.hexdigest()
 
 
-def check_builds(trial, observed, wrappers_only):
+def check_builds(trial, observed, wrappers_only, *, legacy=False):
     """Require one stable build per Rust engine across all rounds and cases."""
     for engine in ("rust", "baseline"):
         if engine not in trial:
             continue
         run = trial[engine]
-        wrapper = run.get("wrapper_sha256")
-        if wrappers_only and (not isinstance(wrapper, str) or len(wrapper) != 64):
-            raise ValueError(f"missing {engine} wrapper digest")
-        identity = run["extension_sha256"], wrapper
+        identity = run.get("extension_sha256"), run.get("wrapper_sha256")
+        for field, digest in zip(("extension", "wrapper"), identity):
+            if field == "wrapper" and legacy and not wrappers_only and digest is None:
+                continue
+            if not isinstance(digest, str) or not fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError(f"missing or invalid {engine} {field} digest")
         if observed.setdefault(engine, identity) != identity:
             raise ValueError(f"mixed {engine} builds")
     if "baseline" in trial:

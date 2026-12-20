@@ -11,6 +11,26 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_screen_identifies_both_halves_of_each_rust_installation(self):
+        from unittest.mock import patch
+        from atlas.builds import check_builds
+
+        old = dict(extension_sha256="a" * 64, wrapper_sha256="b" * 64)
+        trial = dict(baseline=old, rust=dict(old, extension_sha256="c" * 64))
+        builds = {}
+        check_builds(trial, builds, False)  # Native-only change, same wrapper.
+        with patch.dict(old, wrapper_sha256="d" * 64):
+            with self.assertRaisesRegex(ValueError, "mixed baseline builds"):
+                check_builds(trial, builds, False)
+        for field, bad in (("wrapper", "x" * 64), ("extension", None)):
+            with patch.dict(old, {f"{field}_sha256": bad}):
+                with self.assertRaisesRegex(ValueError, f"baseline {field} digest"):
+                    check_builds(trial, {}, False)
+        del old["wrapper_sha256"]
+        check_builds(trial, {}, False, legacy=True)
+        with self.assertRaisesRegex(ValueError, "baseline wrapper digest"):
+            check_builds(trial, {}, False)
+
     def test_wrapper_study_requires_different_sources_and_the_same_extension(self):
         from unittest.mock import patch
         from atlas.builds import check_builds
