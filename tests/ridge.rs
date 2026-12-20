@@ -23,7 +23,7 @@ fn large_dense_ridge_responses_keep_class_order_and_agree_with_fallbacks() -> Re
         },
         classes: (10..26).collect(),
     };
-    let want = fit.model.predict(&x)?;
+    let want = x.dot(&fit.model.coef.t()) + &fit.model.intercept;
     assert_eq!(fit.decision_function(&x)?, want);
     assert!(fit.predict(&x)?.iter().all(|&label| label == 10));
 
@@ -111,6 +111,60 @@ fn tall_weighted_blocks_match_the_diagonal_ridge_solution() -> Result<()> {
     let predicted = model.predict(&x)?;
     assert!((predicted[[n - 1, 0]] - 8.).abs() < 1e-9);
     assert!((predicted[[n - 1, 1]] - 9.).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn many_ridge_targets_match_weighted_slopes_with_strided_responses() -> Result<()> {
+    // Each feature has 16 groups of four observations with weights
+    // 1, 1, 2, 2 and opposite signs. Its squared norm is 96. The short
+    // final block includes an ignored extreme row and two zero signals.
+    let (p, k) = (48, 23);
+    let n = 16 * 4 * p + 3;
+    let weights = Vector::from_shape_fn(n, |i| match i % 4 {
+        _ if i == n - 1 => 0.,
+        0 | 1 => 1.,
+        _ => 2.,
+    });
+    let slope = |j: usize, t: usize| ((3 * t + j) % 11) as f64 - 5.;
+    let sign = |i: usize| if i.is_multiple_of(2) { 1. } else { -1. };
+    for intercept in [false, true] {
+        let base = if intercept { 1024. } else { 0. };
+        let x = Matrix::from_shape_fn((n, p), |(i, j)| {
+            if i == n - 1 {
+                f64::MAX
+            } else if i < n - 3 && i / 4 % p == j {
+                base + sign(i)
+            } else {
+                base
+            }
+        });
+        let y = Matrix::from_shape_fn((k, n), |(t, i)| {
+            if i == n - 1 {
+                -f64::MAX
+            } else if i < n - 3 {
+                base + sign(i) * slope(i / 4 % p, t)
+            } else {
+                base
+            }
+        });
+        let fit = Ridge::new(32.).solve(&x, y.t(), Some(&weights), intercept)?;
+        for ((t, j), &v) in fit.coef.indexed_iter() {
+            assert!((v - 0.75 * slope(j, t)).abs() < 1e-11);
+        }
+        let mut query = x;
+        query.row_mut(n - 1).fill(base);
+        let pred = fit.predict(&query)?;
+        assert_eq!(pred.dim(), (n, k));
+        for ((i, t), &v) in pred.indexed_iter() {
+            let signal = if i < n - 3 { y[[t, i]] - base } else { 0. };
+            assert!((v - (base + 0.75 * signal)).abs() < 1e-9);
+        }
+        query[[n - 1, p - 1]] = f64::NAN;
+        assert!(fit.predict(&query).is_err());
+        query[[n - 1, p - 1]] = f64::MAX;
+        assert!(fit.predict(&query).is_err());
+    }
     Ok(())
 }
 

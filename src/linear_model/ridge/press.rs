@@ -6,19 +6,34 @@ use crate::{
     linear_model::least_squares::Centering, metrics::pairwise,
 };
 use nalgebra::DMatrix;
-use ndarray::{Array3, Zip, linalg::general_mat_mul, s};
+use ndarray::{Array3, ArrayView1, ArrayView2, ArrayViewMut2, Zip, linalg::general_mat_mul, s};
 
 #[cfg(target_os = "macos")]
-use super::accelerate;
+use crate::linear_model::accelerate;
+
+fn center_rows(
+    mut block: ArrayViewMut2<'_, f64>,
+    rows: ArrayView2<'_, f64>,
+    roots: ArrayView1<'_, f64>,
+    mean: &Vector,
+) {
+    for ((mut dst, src), &root) in block.rows_mut().into_iter().zip(rows.rows()).zip(roots) {
+        if root == 0. {
+            // Even a finite, ignored observation can overflow on subtraction.
+            dst.fill(0.);
+        } else {
+            Zip::from(dst)
+                .and(src)
+                .and(mean)
+                .for_each(|v, &x, &m| *v = root * (x - m));
+        }
+    }
+}
 
 fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
-    Matrix::from_shape_fn(data.y.dim(), |(i, t)| {
-        if c.root[i] == 0. {
-            0.
-        } else {
-            c.root[i] * (data.y[[i, t]] - c.my[t])
-        }
-    })
+    let mut b = Matrix::zeros(data.y.dim());
+    center_rows(b.view_mut(), data.y, c.root.view(), &c.my);
+    b
 }
 
 // A tall design needs only p² centered products, not the n × p left
@@ -38,7 +53,7 @@ pub(super) fn tall_ridge(
     if !penalty.is_normal() {
         return None;
     }
-    let (mut gram, rhs) = products(data.x, &c, responses(data, &c), false, true);
+    let (mut gram, rhs) = products(data, &c, false, true);
     // λmax(AᵀA) ≤ trace(AᵀA); λmin(AᵀA + penalty I) ≥ penalty.
     let trace = gram.diag().sum();
     if !(trace + penalty).is_finite() || penalty < f64::EPSILON.sqrt() * trace {
@@ -55,24 +70,26 @@ pub(super) fn tall_ridge(
 // A = diag(root) (X - mx), B = diag(root) (Y - my).
 // Tall: return AᵀA and AᵀB. Wide: return AAᵀ and B, avoiding p² storage.
 fn products(
-    x: Features<'_>,
+    data: &RegressionData<'_>,
     c: &Centering,
-    b: Matrix,
     dual: bool,
     for_cholesky: bool,
 ) -> (Matrix, Matrix) {
+    let x = data.x;
     let (n, p) = x.shape();
     let dim = n.min(p);
     let mut gram = Matrix::zeros((dim, dim));
-    let mut rhs = Matrix::zeros((if dual { 0 } else { p }, b.ncols()));
+    let mut rhs = Matrix::zeros((if dual { 0 } else { p }, data.y.ncols()));
     match x {
         Features::Dense(x) => {
             // Accumulate rows of A (or columns in the dual) in bounded
             // blocks. Center before multiplying, even for large offsets.
             let len = n.max(p);
-            let lower_only = for_cholesky && !dual && dim >= 128 && cfg!(target_os = "macos");
+            let lower_only = for_cholesky && !dual && dim >= 32 && cfg!(target_os = "macos");
             let block_rows = if lower_only { 128 } else { 256 };
             let mut block = Matrix::zeros((len.min(block_rows), dim));
+            // A tall fit needs AᵀB, not all n × targets centered responses.
+            let mut targets = Matrix::zeros((if dual { 0 } else { block.nrows() }, data.y.ncols()));
             for start in (0..len).step_by(block_rows) {
                 let size = (len - start).min(block_rows);
                 let mut a = block.slice_mut(s![..size, ..]);
@@ -86,19 +103,28 @@ fn products(
                         };
                     }
                 } else {
-                    let rows = x.slice(s![start..start + size, ..]);
                     let roots = c.root.slice(s![start..start + size]);
-                    for ((mut dst, src), &root) in
-                        a.rows_mut().into_iter().zip(rows.rows()).zip(roots)
-                    {
-                        if root == 0. {
-                            dst.fill(0.);
-                        } else {
-                            Zip::from(dst)
-                                .and(src)
-                                .and(&c.mx)
-                                .for_each(|v, &x, &mean| *v = root * (x - mean));
-                        }
+                    center_rows(
+                        a.view_mut(),
+                        x.slice(s![start..start + size, ..]),
+                        roots,
+                        &c.mx,
+                    );
+                    let mut b = targets.slice_mut(s![..size, ..]);
+                    center_rows(
+                        b.view_mut(),
+                        data.y.slice(s![start..start + size, ..]),
+                        roots,
+                        &c.my,
+                    );
+                    #[cfg(target_os = "macos")]
+                    let accelerated = lower_only
+                        && b.ncols() >= 8
+                        && accelerate::add_cross(a.view(), b.view(), &mut rhs);
+                    #[cfg(not(target_os = "macos"))]
+                    let accelerated = false;
+                    if !accelerated {
+                        general_mat_mul(1., &a.t(), &b, 1., &mut rhs);
                     }
                 }
                 #[cfg(target_os = "macos")]
@@ -107,15 +133,6 @@ fn products(
                 let accelerated = false;
                 if !accelerated {
                     general_mat_mul(1., &a.t(), &a, 1., &mut gram);
-                }
-                if !dual {
-                    general_mat_mul(
-                        1.,
-                        &a.t(),
-                        &b.slice(s![start..start + size, ..]),
-                        1.,
-                        &mut rhs,
-                    );
                 }
             }
         }
@@ -135,6 +152,7 @@ fn products(
             }
         }
         Features::Sparse(a) => {
+            let b = responses(data, c);
             for (i, &r) in c.root.iter().enumerate() {
                 if r == 0. {
                     continue;
@@ -154,7 +172,7 @@ fn products(
             }
         }
     }
-    (gram, if dual { b } else { rhs })
+    (gram, if dual { responses(data, c) } else { rhs })
 }
 
 // Map a primal solution directly, or apply Aᵀ to a dual solution. Never
@@ -212,7 +230,7 @@ pub(super) fn fit(
     if opts.fit_intercept && c.root.iter().filter(|&&v| v > 0.).count() < 2 {
         return Err("a deleted fit has zero weight");
     }
-    let (gram, rhs) = products(data.x, &c, responses(data, &c), dual, false);
+    let (gram, rhs) = products(data, &c, dual, false);
     let (mut values, mut vectors) = symmetric_eigen(&gram)?;
     drop(gram);
     values.mapv_inplace(|v| v.max(0.));
