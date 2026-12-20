@@ -274,6 +274,46 @@ so a vector gives the mean squared error for the positive class. Use
 [fraud study](research/fraud-selection.md) shows why checking probabilities
 alongside ranking matters.
 
+### When do two penalties tie on log loss?
+
+The optimizer can still distinguish two very confident mistakes after
+both predicted probabilities round to zero. For model selection,
+`LogisticRegressionCV` clips the observed class probability to the
+float64 range `[eps, 1 - eps]`. This caps the loss of one mistake at
+about 36.04. Consider two mistakes and two correct predictions:
+
+```python
+import numpy as np
+from sklearn_rust import LogisticRegressionCV
+
+X = np.array([-2., -1., 1., 2., -1000., 1000., -1500., 1500.])[:, None]
+y = np.array([0, 0, 1, 1, 1, 0, 0, 1])
+fold = [(np.arange(4), np.arange(4, 8))]
+for metric in ("neg_log_loss", "neg_brier_score"):
+    model = LogisticRegressionCV(
+        alphas=[1., 10.], scoring=metric, cv=fold, refit=False, tol=1e-8,
+    ).fit(X, y)
+    print(metric, model.scores_[0, 0].round(6), model.alpha_)
+```
+
+| Validation score | `alpha=1` | `alpha=10` |
+|---|---:|---:|
+| Negative log loss | −18.021827 | −18.021827 |
+| Negative Brier score | −0.5 | −0.5 |
+
+The first penalty wins each tie. Both scores use all fitted classes,
+even if a validation fold lacks a class. They include the validation
+rows’ sample and class weights. A later `score` call uses its own
+`sample_weight`. With binary string labels, `score` uses the fitted
+class order, just like passing both columns to `brier_score_loss`.
+Scikit-learn 1.10’s binary Brier scorer can require an explicit positive
+label for strings.
+
+In Rust, choose `LogisticScore::NegLogLoss` or
+`LogisticScore::NegBrierScore`. Both dense and sparse paths score one
+row at a time. `store_paths=False` in Python also skips saving the
+coefficients for every fold and penalty.
+
 ### Which class should rank first?
 
 Three alerts have scores `0.8, 0.4, 0.4`. The first two are real. The
