@@ -176,6 +176,7 @@ def verify_replay(host, rows, screen):
                     raise ValueError(f"{key}: changed candidate warnings")
     if cases:
         raise ValueError(f"missing replay cases: {sorted(cases)}")
+    return frozen
 
 
 def title(row, tag=True):
@@ -237,12 +238,34 @@ def quality_cost(row, engine):
     return score if row["metric"] in LOWER else -score
 
 
-def joint_counts(rows, other):
+def joint_level(row, other):
     """Require all earlier conditions on the very same case."""
-    matched = [r for r in rows if quality_cost(r, "rust") <= quality_cost(r, other)]
-    faster = [r for r in matched if all(timing(r, "rust", p) < timing(r, other, p)
-                                        for p in ("fit", "predict"))]
-    return len(matched), len(faster), sum(peak(r, "rust") < peak(r, other) for r in faster)
+    if quality_cost(row, "rust") > quality_cost(row, other):
+        return 0
+    if any(timing(row, "rust", p) >= timing(row, other, p) for p in ("fit", "predict")):
+        return 1
+    return 3 if peak(row, "rust") < peak(row, other) else 2
+
+
+def joint_counts(rows, other):
+    levels = [joint_level(r, other) for r in rows]
+    return tuple(sum(level >= k for level in levels) for k in (1, 2, 3))
+
+
+def repeated_wins(rows, prior):
+    yield "\n### Which joint wins repeated?\n"
+    yield ("Each screen compares its own candidate with the named reference. "
+           "Both means the same dataset, model and variant met all four conditions "
+           "in both screens. Timing variation can change membership.\n")
+    yield "| Reference | Prior | Current | Both | Prior only | Current only |"
+    yield "|---|---:|---:|---:|---:|---:|"
+    for other, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        before, now = [
+            {(r["name"], r["model"], r["tag"]) for r in screen if joint_level(r, other) == 3}
+            for screen in (prior, rows)
+        ]
+        yield (f"| {label} | {len(before)} | {len(now)} | {len(before & now)} | "
+               f"{len(before - now)} | {len(now - before)} |")
 
 
 def joint_comparisons(rows, groups):
@@ -302,7 +325,6 @@ def comparisons(rows, *, joint=False):
             if rust > python:
                 yield (f"| {name} ({unit}) | {title(r)} | {rust:,.3f} | {python:,.3f} | "
                        f"{rust - python:,.3f} |")
-    yield "\n## All datasets\n"
 
 
 def summary(rows):
@@ -365,7 +387,7 @@ def spreadsheet(rows, stream, *, phase_rss=False):
                             q.get("adjusted_macro_f1", ""), *values])
 
 
-def render(host, rows, old, new):
+def render(host, rows, old, new, *, prior=None):
     yield "# BenchAtlas: old Rust / new Rust / Python\n"
     builds = ("use different Python wrappers with one identical release extension"
               if host.get("wrappers_only") else "are release Python extensions")
@@ -377,6 +399,9 @@ def render(host, rows, old, new):
     version = host.get("benchmark_version", 0)
     if version >= 3:
         yield from comparisons(rows, joint=version >= 4)
+        if version >= 5 and prior is not None:
+            yield from repeated_wins(rows, prior)
+        yield "\n## All datasets\n"
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
     sparse_count = len(sparse_rows)
@@ -521,14 +546,13 @@ def main():
     parser.add_argument("--csv", type=Path, help="also write separate per-case rows to a fresh CSV")
     args = parser.parse_args()
     host, rows = load(args.reports)
-    if args.verify_replay:
-        verify_replay(host, rows, args.verify_replay)
+    prior = verify_replay(host, rows, args.verify_replay) if args.verify_replay else None
     if args.csv:
         with args.csv.open("x", encoding="utf-8", newline="") as stream:
             spreadsheet(rows, stream, phase_rss=host.get("benchmark_version", 0) >= 5)
     old = args.old or host.get("baseline_revision") or "baseline"
     new = args.new or host.get("candidate_revision") or "candidate"
-    print("\n".join(render(host, rows, old, new)))
+    print("\n".join(render(host, rows, old, new, prior=prior)))
 
 
 if __name__ == "__main__":

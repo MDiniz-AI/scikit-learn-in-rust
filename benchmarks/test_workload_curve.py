@@ -164,6 +164,15 @@ class WorkloadControls(unittest.TestCase):
                 case("mae", 0.49, 1, 1, 2), case("accuracy", 0.4999999, 1, 1, 1)]
         self.assertEqual(joint_counts(rows, "sklearn"), (4, 2, 1))
 
+    def test_repeated_wins_match_cases_by_variant_not_table_position(self):
+        from benchatlas_report import load, repeated_wins, verify_replay
+
+        docs = Path(__file__).resolve().parents[1] / "docs/research"
+        host, current = load([docs / "benchatlas-v4/screen.jsonl"])
+        prior = verify_replay(host, current, docs / "benchatlas-v3/screen.jsonl")
+        self.assertIn("| scikit-learn | 25 | 24 | 20 | 5 | 4 |",
+                      list(repeated_wins(current, prior[::-1])))
+
     def test_forest_replay_requires_the_recorded_bytes_even_when_shapes_match(self):
         from forest_gap import housing
         raw = np.arange(108_000, dtype="<f8")
