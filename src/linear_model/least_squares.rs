@@ -106,7 +106,7 @@ pub struct MultiLinearModel {
 }
 
 impl MultiLinearModel {
-    fn from_centered(coef: Matrix, mx: &Vector, my: Vector) -> Result<Self> {
+    pub(super) fn from_centered(coef: Matrix, mx: &Vector, my: Vector) -> Result<Self> {
         let intercept = my - coef.dot(mx);
         if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
             return Err("nonfinite least-squares fit");

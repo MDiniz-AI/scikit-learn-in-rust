@@ -181,6 +181,10 @@ impl<const ALLOW_NAN: bool> CsrMatrix<ALLOW_NAN> {
             .zip(self.values[range].iter().copied())
     }
 
+    pub(crate) fn row_indices(&self, i: usize) -> &[usize] {
+        &self.indices[self.offsets[i]..self.offsets[i + 1]]
+    }
+
     pub(crate) fn value(&self, i: usize, j: usize) -> f64 {
         let start = self.offsets[i];
         self.indices[start..self.offsets[i + 1]]

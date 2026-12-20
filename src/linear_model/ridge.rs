@@ -12,6 +12,7 @@ use ndarray::ArrayView2;
 
 mod cv;
 pub use cv::{RidgeCV, RidgeClassifierCV, RidgeSelection};
+mod indicator;
 mod press;
 mod slope;
 use slope::SignedColumn;
@@ -83,6 +84,13 @@ impl Ridge {
 
 impl RegressionData<'_> {
     fn full_ridge(&self, intercept: bool, alpha: f64) -> Result<MultiLinearModel> {
+        if let Features::Sparse(x) = self.x
+            && self.weights.is_none()
+            && self.y.ncols() == 1
+            && let Some(fit) = indicator::solve(x, self.y.column(0), intercept, alpha)
+        {
+            return Ok(fit);
+        }
         let rows: Vec<_> = (0..self.y.nrows()).collect();
         self.ridge(&rows, intercept, tolerance(self.x), alpha)
     }

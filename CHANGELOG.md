@@ -32,6 +32,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-square-root-change-the-winner).
   Existing saved searches default to automatic selection.
 
+### Changed
+
+- Tall, unweighted sparse `Ridge` fits with indicator columns can count
+  column co-occurrences once instead of revisiting the training rows
+  at every solver step. The fitted objective and intercept are the same.
+
 ### Fixed
 
 - Dense `LinearRegression` and multi-output `Ridge` check the solve when
