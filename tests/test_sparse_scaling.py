@@ -35,6 +35,38 @@ def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
     assert_array_equal(q.toarray(), [[4., 0., 0., 0.], [0.] * 4, [0., -1., 0., 7.]])
 
 
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.uintp])
+def test_native_csr_copies_strided_indices_and_validates_rows(dtype):
+    from sklearn_rust import _native
+
+    shape = (2, 3)
+    offsets = np.array([0, 99, 2, 99, 2], dtype=dtype)[::2]
+    values = np.array([1., 2.])
+    for storage in (_native.Input, _native.MissingInput):
+        indices = np.array([0, 99, 2, 99], dtype=dtype)[::2]
+        assert storage.csr(shape, offsets, indices, values).shape == shape
+        for invalid in ([0, 3], [3, 0], [2, 2]):
+            with pytest.raises(ValueError, match="CSR column"):
+                storage.csr(shape, offsets, np.array(invalid, dtype=dtype), values)
+
+
+def test_native_csr_accepts_wide_indices_and_rejects_negative_signed_indices():
+    from sklearn_rust import _native
+
+    shape = (2, 2**31 + 2)
+    offsets = np.array([0, 1, 1], dtype=np.int32)
+    values = np.array([1.])
+    for storage in (_native.Input, _native.MissingInput):
+        assert storage.csr(shape, offsets, np.array([2**31], dtype=np.int64), values).shape == shape
+        with pytest.raises(ValueError, match="CSR column"):
+            storage.csr(shape, offsets, np.array([-1], dtype=np.int64), values)
+        with pytest.raises(ValueError, match="CSR shape or row offsets"):
+            storage.csr(shape, np.array([0, -1, 1], dtype=np.int32),
+                        np.array([0], dtype=np.int32), values)
+        with pytest.raises(ValueError, match="CSR column"):
+            storage.csr((2, np.iinfo(np.uintp).max), offsets, np.array([-2], dtype=np.int64), values)
+
+
 @pytest.mark.parametrize("sparse_first", [True, False])
 def test_mixed_batches_resume_from_raw_maxima(restore, sparse_first):
     first = np.array([[0., -1., 4.], [0., 0., 0.]])
