@@ -4,6 +4,67 @@ use sklearn_rust::{
 };
 
 #[test]
+fn selected_classes_include_cross_boundary_errors_and_pool_before_dividing() {
+    use native::precision_recall_fscore_support as scores;
+    let y = array![usize::MAX, 4, 4, 7, 7, 8];
+    let pred = array![4, 4, 7, 7, 8, 7];
+    let labels = array![7, 4, 99, usize::MAX];
+    let mut w = array![0., 5., 4., 3., 2., 1.];
+    w.invert_axis(sklearn_rust::Axis(0));
+    let by_class = scores(&y, &pred, &labels, Some(&w), 2., false).unwrap();
+    assert_eq!(by_class[0].support, 9.);
+    assert_eq!(by_class[0].precision, 4. / 7.);
+    assert_eq!(by_class[0].recall, 4. / 9.);
+    assert_eq!(by_class[0].f_score, 20. / 43.);
+    assert_eq!(by_class[1].f_score, 10. / 23.);
+    assert!(by_class[2].f_score.is_nan());
+    assert!(by_class[3].precision.is_nan());
+    assert_eq!(by_class[3].f_score, 0.);
+    let pooled = scores(&y, &pred, &array![7, 4], Some(&w), 1., true).unwrap();
+    assert_eq!(pooled.len(), 1);
+    assert_eq!(pooled[0].precision, 6. / 10.);
+    assert_eq!(pooled[0].recall, 6. / 14.);
+    assert_eq!(pooled[0].f_score, 0.5);
+}
+
+#[test]
+fn class_ratios_allow_empty_support_and_extreme_weights() {
+    use native::precision_recall_fscore_support as scores;
+    let y = array![2, 2, 3];
+    let pred = array![2, 3, 3];
+    let labels = array![2, 3];
+    for beta in [0., 1., f64::MAX, f64::INFINITY] {
+        for weight in [f64::from_bits(1), f64::MAX] {
+            let rows = scores(
+                &y,
+                &pred,
+                &labels,
+                Some(&array![weight, 0., 0.]),
+                beta,
+                false,
+            )
+            .unwrap();
+            assert_eq!(rows[0].f_score, 1.);
+            assert!(rows[1].precision.is_nan() && rows[1].recall.is_nan());
+        }
+    }
+    assert_eq!(
+        scores(&y, &pred, &labels, None, 0., false).unwrap()[0].f_score,
+        1.
+    );
+    assert_eq!(
+        scores(&y, &pred, &labels, None, f64::INFINITY, false).unwrap()[0].f_score,
+        0.5
+    );
+    let w = array![1e-200, 1e200, 0.];
+    let rows = scores(&y, &pred, &labels, Some(&w), 1e-200, false).unwrap();
+    assert_eq!(rows[0].f_score, 0.5);
+    for bad in [array![1.], array![1., 2., f64::NAN], array![0., 0., -1.]] {
+        assert!(scores(&y, &pred, &labels, Some(&bad), 1., false).is_err());
+    }
+}
+
+#[test]
 fn weighted_accuracy_counts_evaluation_mass_and_rejects_invalid_denominators() {
     use native::accuracy_score_with_sample_weight as score;
     let actual = array![17, 3, 17, 42];
