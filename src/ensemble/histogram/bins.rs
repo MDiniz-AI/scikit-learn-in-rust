@@ -62,6 +62,8 @@ pub(super) struct Bins {
     pub thresholds: Vec<Vec<f64>>,
     // Original row indices, so derivatives need no second copy of X.
     pub columns: Vec<Vec<u8>>,
+    // Held-out positions also contain MISSING. Only training rows count.
+    pub has_missing: Vec<bool>,
 }
 
 impl Bins {
@@ -89,6 +91,7 @@ impl Bins {
         let mut pairs = Vec::with_capacity(if weights.is_some() { fit_rows.len() } else { 0 });
         let mut edges = Vec::with_capacity(x.ncols());
         let mut columns = Vec::with_capacity(x.ncols());
+        let mut has_missing = Vec::with_capacity(x.ncols());
         for col in x.columns() {
             let cuts = if let Some(w) = weights {
                 pairs.clear();
@@ -111,18 +114,23 @@ impl Bins {
             };
             // Growth counts every row, including those with zero mass.
             let mut bins = vec![MISSING; x.nrows()];
+            let mut missing = false;
             for &i in rows {
                 let v = col[i];
-                if !v.is_nan() {
+                if v.is_nan() {
+                    missing = true;
+                } else {
                     bins[i] = cuts.partition_point(|&c| c < v) as u8;
                 }
             }
             edges.push(cuts);
             columns.push(bins);
+            has_missing.push(missing);
         }
         Ok(Self {
             thresholds: edges,
             columns,
+            has_missing,
         })
     }
 }

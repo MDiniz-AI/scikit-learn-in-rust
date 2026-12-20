@@ -1,10 +1,12 @@
 //! Best-first histogram boosting on numeric columns. Only training rows
-//! determine the cuts, initial prediction and Newton steps. NaNs occupy a
-//! dedicated bin; when none reached a split, new NaNs follow the larger
-//! child (right on a tie). Infinite features are ordered observations.
+//! determine the cuts, initial prediction and leaf steps. NaNs occupy a
+//! dedicated bin. Unseen NaNs follow the larger child (right on a tie);
+//! median and quantile trees check for prior NaNs across the training
+//! column, other trees at that node. Infinite features are ordered observations.
 mod batch;
 mod bins;
 mod features;
+mod loss;
 mod tree;
 
 use crate::{
@@ -13,6 +15,7 @@ use crate::{
     mt19937::Mt19937,
     sample_weight::{self, Rules},
 };
+pub use loss::HistRegressionLoss;
 use std::{ops::Deref, sync::Arc};
 pub use tree::{HistNode, HistTree};
 
@@ -53,7 +56,8 @@ pub struct HistBoostingOptions {
     pub max_leaf_nodes: Option<usize>,
     pub max_depth: Option<usize>,
     pub min_samples_leaf: usize,
-    /// Added to the summed Hessian in both split scores and leaf steps.
+    /// Added to the summed Hessian in split scores and Newton steps.
+    /// Absolute and quantile losses refit their leaves without this penalty.
     pub l2_regularization: f64,
     /// Fraction of columns sampled without replacement at each split,
     /// rounded up. Equal gains favor the first sampled column in input order.
@@ -138,7 +142,8 @@ pub struct HistGradientBoostingClassifier {
     pub options: HistBoostingOptions,
 }
 
-/// Histogram gradient boosting for half squared error.
+/// Histogram gradient boosting for regression. The default loss is half
+/// squared error. Use [`Self::fit_with_loss`] for medians or other quantiles.
 /// NaNs learn a direction at each split; without missing training values,
 /// NaNs follow the larger child.
 #[derive(Clone, Copy, Debug, Default)]
@@ -306,7 +311,7 @@ impl FittedHistGradientBoostingClassifier {
 
 #[derive(Clone, Copy)]
 enum Target<'a> {
-    Numbers(&'a Vector),
+    Numbers(&'a Vector, HistRegressionLoss),
     Classes(&'a Labels, usize),
 }
 
@@ -327,12 +332,12 @@ fn weight(w: Option<&Vector>, i: usize) -> f64 {
 }
 
 impl Target<'_> {
-    fn initial(self, rows: &[usize], w: Option<&Vector>) -> Result<Vector> {
+    fn smooth_initial(self, rows: &[usize], w: Option<&Vector>) -> Result<Vector> {
         let contributors = rows.iter().copied().filter(|&i| weight(w, i) > 0.);
         let first = contributors.clone().next().ok_or("zero training weight")?;
         let mass: f64 = contributors.clone().map(|i| weight(w, i)).sum();
         Ok(match self {
-            Self::Numbers(y) => {
+            Self::Numbers(y, _) => {
                 // Do not subtract a zero-weight outlier: even 0 * inf is NaN.
                 let origin = y[first];
                 let offset: f64 = contributors
@@ -380,10 +385,10 @@ impl Target<'_> {
                 continue;
             }
             let loss = match self {
-                Self::Numbers(y) => {
-                    let g = scores[i] - y[i];
+                Self::Numbers(y, objective) => {
+                    let (loss, g) = objective.evaluate(scores[i] - y[i]);
                     grad.current[i] = (wi * g, wi);
-                    0.5 * g * g
+                    loss
                 }
                 Self::Classes(y, 1 | 2) => {
                     // A correct but infinite binary margin has zero log loss;
@@ -437,13 +442,20 @@ fn train(
     let held = if stopping && let Some(fraction) = cfg.validation_fraction {
         let classes = match y {
             Target::Classes(labels, k) => Some((labels, k)),
-            Target::Numbers(_) => None,
+            Target::Numbers(..) => None,
         };
         crate::holdout::split(&mut rows, classes, fraction, &mut Mt19937::new(seeds.split))?
     } else {
         Vec::new()
     };
-    let init = y.initial(&rows, weights)?;
+    let mut residuals = match y {
+        Target::Numbers(values, objective) => loss::Residuals::new(values, weights, objective)?,
+        Target::Classes(..) => None,
+    };
+    let init = match &mut residuals {
+        Some(r) => Vector::from_vec(vec![r.step(&rows, |_| 0.)?]),
+        None => y.smooth_initial(&rows, weights)?,
+    };
     // Release the sorting and resampling scratch before allocating scores.
     let bins = bins::Bins::fit(x, weights, &rows, cfg.max_bins, seeds.split)?;
     let mut scores = start(x.nrows(), &init);
@@ -461,6 +473,7 @@ fn train(
     let mut features = features::Features::new(x.ncols(), cfg.max_features, seeds.features);
     let mut importance = Vector::zeros(x.ncols());
     let mut stopped_early = false;
+    let residual_leaves = residuals.is_some();
     for iter in 0..cfg.max_iter {
         for j in 0..init.len() {
             if j > 0 {
@@ -472,13 +485,26 @@ fn train(
             // Every class derivative was frozen before this stage. Training
             // rows can take their step as their leaves become final.
             let mut column = scores.column_mut(j);
+            let apply = |ids: &[usize], value: &mut f64| {
+                if let Some(r) = &mut residuals {
+                    *value = cfg.learning_rate * r.step(ids, |i| column[i])?;
+                    if !value.is_finite() {
+                        return Err("histogram quantile step overflow");
+                    }
+                }
+                for &i in ids {
+                    column[i] += *value;
+                }
+                Ok(())
+            };
             let tree = tree::grow(
                 &bins,
                 &rows,
                 &grad.current,
                 cfg,
                 &mut features,
-                column.view_mut(),
+                residual_leaves,
+                apply,
             )?;
             for &i in &held {
                 column[i] += tree.leaf(x.row(i)).1;
@@ -642,6 +668,19 @@ impl HistGradientBoostingClassifier {
 }
 
 impl HistGradientBoostingRegressor {
+    /// Choose a regression objective, optionally with sample weights.
+    /// Without weights, percentiles linearly interpolate neighboring values.
+    /// With weights, they take the first value reaching the requested mass.
+    pub fn fit_with_loss(
+        &self,
+        x: &Matrix,
+        y: &Vector,
+        weights: Option<&Vector>,
+        loss: HistRegressionLoss,
+    ) -> Result<FittedHistGradientBoostingRegressor> {
+        self.fit_with_loss_and_seeds(x, y, weights, loss, self.options.seeds()?)
+    }
+
     /// Fit with two draws from an external stream in place of `options.random_state`.
     pub fn fit_with_seeds(
         &self,
@@ -650,10 +689,22 @@ impl HistGradientBoostingRegressor {
         weights: Option<&Vector>,
         seeds: HistBoostingSeeds,
     ) -> Result<FittedHistGradientBoostingRegressor> {
+        self.fit_with_loss_and_seeds(x, y, weights, HistRegressionLoss::SquaredError, seeds)
+    }
+
+    /// Like [`Self::fit_with_loss`], using two draws from an external stream.
+    pub fn fit_with_loss_and_seeds(
+        &self,
+        x: &Matrix,
+        y: &Vector,
+        weights: Option<&Vector>,
+        loss: HistRegressionLoss,
+        seeds: HistBoostingSeeds,
+    ) -> Result<FittedHistGradientBoostingRegressor> {
         if y.len() != x.nrows() || y.iter().any(|v| !v.is_finite()) {
             return Err("expected one finite target per sample");
         }
-        train(x, Target::Numbers(y), weights, self.options, seeds)
+        train(x, Target::Numbers(y, loss), weights, self.options, seeds)
             .map(FittedHistGradientBoostingRegressor)
     }
 }
