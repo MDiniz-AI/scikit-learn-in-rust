@@ -15,12 +15,11 @@ import sys
 
 from benchatlas import __file__ as atlas_runner, cases, cpu_name, engine_orders, quality, worker
 from atlas.case import Case
+from atlas.ridge import sparse_reference
 import numpy as np
 import scipy
 import sklearn
 from scipy.sparse import csr_matrix
-from scipy.sparse.linalg import LinearOperator, cg
-from threadpoolctl import threadpool_limits
 
 
 def synthetic(n, width):
@@ -37,38 +36,8 @@ def synthetic(n, width):
                 {"split": "first n rows; seed 594", "revision": "synthetic"}, tag=f"{n}x{width}")
 
 
-def reference(case):
-    # Independent check using vectorized sparse products. No dense
-    # n-by-p allocation and no contribution to the worker clocks.
-    with threadpool_limits(limits=1):
-        x, y, q = case.x, case.y, case.q
-        n, p = x.shape
-        g = (x.T @ x).tocsr()
-        sums = np.asarray(x.sum(axis=0)).ravel()
-        m = sums / n
-        mean = np.mean(y)
-        rhs = x.T @ (y - mean) - m * (y - mean).sum()
-        diag = g.diagonal() - sums * m + 1.
-        iterations = 0
-
-        def apply(w):
-            return g @ w - sums * (m @ w) + w
-
-        def step(_):
-            nonlocal iterations
-            iterations += 1
-
-        a = LinearOperator((p, p), matvec=apply, dtype=float)
-        preconditioner = LinearOperator((p, p), matvec=lambda z: z / diag, dtype=float)
-        coef, info = cg(a, rhs, M=preconditioner, rtol=1e-14, atol=0., maxiter=4000, callback=step)
-        residual = np.max(np.abs(rhs - apply(coef)))
-        if info != 0 or residual > 1e-7 or not np.isfinite(residual):
-            raise ValueError(f"independent solve did not converge: {info}, residual {residual:.3g}")
-        return (q @ coef) + (mean - m @ coef), residual, iterations, g.nnz
-
-
 def compare(case, args, rng):
-    expect, residual, iterations, gram_nnz = reference(case)
+    expect, residual, iterations, gram_nnz = sparse_reference(case)
     payload, nnz = worker.pack(case)
     config = dict(shape=[*case.x.shape, case.q.shape[0]], nnz=nnz,
                   targets=case.y.shape, estimator="Ridge", method="predict",

@@ -20,8 +20,13 @@ def validate_trial(trial, repeats):
     if set(trial) != set(ENGINES):
         raise ValueError("missing engine measurements")
     for engine, run in trial.items():
-        for phase in ("fit", "predict"):
-            stats = run[phase]
+        phases = {k: run[k] for k in ("fit", "predict")}
+        if "csr_conversion" in run:
+            conversion = run["csr_conversion"]
+            if engine == "sklearn" or set(conversion) != {"train", "query"}:
+                raise ValueError("invalid Rust CSR conversion phases")
+            phases.update({f"CSR {k}": v for k, v in conversion.items()})
+        for phase, stats in phases.items():
             calls = stats["trials_ms"]
             if (len(calls) != repeats or not all(isfinite(v) and v > 0 for v in calls)
                     or not isclose(median(calls), stats["median_ms"])):
@@ -38,13 +43,17 @@ def validate_quality(row, host, key):
     if not all(isfinite(q["score"]) for q in quality.values()):
         raise ValueError(f"non-finite score for {key}")
     shape = row.get("target_shape") or []
-    independent = (host.get("check_ridge") and row["estimator"] == "Ridge" and not row["nnz"]
-                   and len(shape) == 2 and shape[1] > 1)
+    sparse_reference = row.get("ridge_reference") == "sparse"
+    independent = host.get("check_ridge") and row["estimator"] == "Ridge" and (
+        (sparse_reference and row["name"] in ("rossmann", "taxi") and len(row["nnz"]) == 2 and len(shape) == 1)
+        or (not sparse_reference and not row["nnz"] and len(shape) == 2 and shape[1] > 1)
+    )
     errors = row.get("ridge_errors")
     if independent:
         if (not isinstance(errors, dict) or set(errors) != set(ENGINES)
                 or not all(isfinite(v) and v >= 0 for v in errors.values())
-                or max(errors["rust"], errors["sklearn"]) > 1e-8):
+                or errors["rust"] > 1e-8
+                or errors["sklearn"] > (1e-7 if sparse_reference else 1e-8)):
             raise ValueError(f"invalid independent Ridge check for {key}")
     elif errors is not None or quality["baseline"] != quality["rust"]:
         raise ValueError(f"different Rust results or unexpected Ridge check for {key}")
@@ -171,7 +180,9 @@ def render(host, rows, old, new):
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
            f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
            f"one thread requested per engine.\n")
-    checked = sum(r.get("ridge_errors") is not None for r in rows)
+    reference_count = sum(r.get("ridge_errors") is not None for r in rows)
+    sparse_count = sum(r.get("ridge_reference") == "sparse" for r in rows)
+    checked = reference_count - sparse_count
     identical = sum(r["quality"]["baseline"]["sha256"] == r["quality"]["rust"]["sha256"] for r in rows)
     yield ("**Every triple is old Rust / new Rust / Python.** The last column is old Rust time "
            "divided by new Rust time; values below 1 mean a slowdown. Response time covers the "
@@ -182,6 +193,10 @@ def render(host, rows, old, new):
         yield (f"For {checked} dense multi-output Ridge cases, new Rust and scikit-learn each had "
                "to match an independent augmented least-squares solution to 1e-8 absolute error "
                "on every output. See the per-case maximum errors below.\n")
+    if sparse_count:
+        yield ("Sparse indicator Ridge used an independent normal-equation solve. New Rust "
+               "agreed within 1e-8 and scikit-learn within 1e-7 absolute error; "
+               "scikit-learn used LSQR at tolerance 1e-10.\n")
     yield (f"{host['rounds']} round(s) × {host['repeats']} timed calls per engine after a separate "
            "RSS warm-up. Median of round medians. For repeated seeds or folds: mean quality, "
            "median times and speedups, maximum sampled RSS. These are local measurements. "
@@ -259,15 +274,17 @@ def render(host, rows, old, new):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
-    parser.add_argument("--old", default="baseline")
-    parser.add_argument("--new", default="candidate")
+    parser.add_argument("--old", help="baseline label; defaults to the recorded source revision")
+    parser.add_argument("--new", help="candidate label; defaults to the recorded source revision")
     parser.add_argument("--csv", type=Path, help="also write separate per-case rows to a fresh CSV")
     args = parser.parse_args()
     host, rows = load(args.reports)
     if args.csv:
         with args.csv.open("x", encoding="utf-8", newline="") as stream:
             spreadsheet(rows, stream)
-    print("\n".join(render(host, rows, args.old, args.new)))
+    old = args.old or host.get("baseline_revision") or "baseline"
+    new = args.new or host.get("candidate_revision") or "candidate"
+    print("\n".join(render(host, rows, old, new)))
 
 
 if __name__ == "__main__":
