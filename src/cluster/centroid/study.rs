@@ -144,3 +144,37 @@ fn profile_dense_lloyd() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release-mode profiling; run with RAYON_NUM_THREADS=1"]
+fn profile_lloyd_iterations() -> Result<()> {
+    use crate::mt19937::Mt19937;
+
+    // Time a sequence of center moves, not just the first assignment. Vary
+    // separation to cover both stable winners and overlapping clusters.
+    let (n, k) = (2048, 10);
+    for p in [32, 128, 784] {
+        for separation in [0., 0.3, 2.] {
+            let mut rng = Mt19937::new(642);
+            let means = Matrix::from_shape_fn((k, p), |_| rng.normal() * separation);
+            let x = Matrix::from_shape_fn((n, p), |(i, j)| means[[i % k, j]] + rng.normal());
+            let weights = Vector::from_shape_fn(n, |i| (i % 13) as f64 / 4.);
+            let batch = Batch::new((&x).into(), Some(&weights))?;
+            let start = Matrix::from_shape_fn((k, p), |(i, j)| x[[i, j]]);
+            let fit = || batch.lloyd(start.clone(), 12, 0.);
+            let (centers, rows, steps) = fit()?;
+            let expected = direct(&x, &centers, &weights);
+            assert_eq!(rows.rows, expected.rows);
+            assert_eq!(rows.inertia, expected.inertia);
+            let times = elapsed_ms(|| {
+                black_box(fit().unwrap());
+            });
+            println!(
+                "{{\"rows\":{n},\"features\":{p},\"centers\":{k},\"separation\":{separation},\
+                 \"steps\":{steps},\"inertia\":{},\"fit_ms\":{times:?}}}",
+                rows.inertia
+            );
+        }
+    }
+    Ok(())
+}
