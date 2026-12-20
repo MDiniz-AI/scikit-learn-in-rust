@@ -252,9 +252,14 @@ function drawTable(row, host) {
   tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
   const mib = v => v.toFixed(2);
   tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), mib, true);
-  const memory = comparisons[el('run').value]?.memory;
+  const phases = host.benchmark_version >= 5;
+  const memory = phases ? row.model !== 'online' : comparisons[el('run').value]?.memory;
   if (memory) {
     tableRow('numbers', 'Fit peak · MiB ↓', values(e => peak(row, e, 'fit')), mib);
+    if (phases) {
+      tableRow('numbers', 'Before fit · MiB', values(e => typical(row, e, 'fit', 'baseline_mib')), mib);
+      tableRow('numbers', 'Fit increase · MiB ↓', values(e => typical(row, e, 'fit', 'extra_mib')), mib, true);
+    }
     tableRow('numbers', 'Query peak · MiB ↓', values(e => peak(row, e, 'predict')), mib);
     tableRow('numbers', 'Before query · MiB', values(e => typical(row, e, 'predict', 'baseline_mib')), mib);
     tableRow('numbers', 'Query increase · MiB ↓', values(e => typical(row, e, 'predict', 'extra_mib')), mib, true);
@@ -269,7 +274,7 @@ function drawTable(row, host) {
     : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
     (host.wrappers_only ? ' Both Rust builds use the same native extension. Only the Python wrapper differs.' : '') +
-    (memory ? ' Peaks are maxima. Before query and query increase are medians across rounds. Each increase is measured from that worker’s pre-query RSS.' : '') +
+    (memory ? ' Peaks are maxima. Starting RSS and increases are medians across rounds. Each increase is measured from that worker’s RSS just before the phase.' : '') +
     (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
   const calls = t => t.trials_ms.map(number).join(' · ');
@@ -372,18 +377,29 @@ function display(row, host, updateURL) {
 }
 
 // Same engine order and units as benchmarks/benchatlas_report.py, one row per engine.
-function spreadsheet(run, rows) {
+function spreadsheet(run, rows, host) {
+  const phases = host.benchmark_version >= 5;
   const lines = ['dataset,model,variant,seed,train,features,queries,metric,engine,score,log_loss,fit_ms,response_ms,us_per_query,fit_peak_MiB,query_peak_MiB,peak_MiB,result_sha256,trees,adjusted_macro_f1'];
   if (run === 'housing') lines[0] += ',fitted_features,seen_rmse,unseen_rmse,fit_cpu_ms,response_cpu_ms';
+  if (phases) lines[0] += ',rss_scope,fit_start_MiB,fit_extra_MiB,query_start_MiB,query_extra_MiB';
   for (const row of rows) {
+    const shared = phases && row.model === 'online';
     for (const [engine, label] of Object.entries(engines)) {
       const q = row.quality[engine];
       const ms = response(row, engine);
       const extra = run === 'housing' ?
         [row.width, q.seen_rmse, q.unseen_rmse, cpuTime(row, engine, 'fit'), cpuTime(row, engine, 'predict')] : [];
+      if (phases) {
+        extra.push(shared ? 'shared_replay' : 'per_phase');
+        for (const phase of ['fit', 'predict']) {
+          for (const field of ['baseline_mib', 'extra_mib']) {
+            extra.push(shared ? '' : typical(row, engine, phase, field));
+          }
+        }
+      }
       lines.push([row.name, row.estimator, row.tag || row.model, row.seed, ...row.shape, row.metric,
         label, q.score, q.log_loss, fit(row, engine), ms, 1000 * ms / row.shape[2],
-        peak(row, engine, 'fit'), peak(row, engine, 'predict'), rss(row, engine),
+        shared ? '' : peak(row, engine, 'fit'), shared ? '' : peak(row, engine, 'predict'), rss(row, engine),
         q.sha256, row.options.n_estimators, q.adjusted_macro_f1, ...extra].join(','));
     }
   }
@@ -456,7 +472,7 @@ async function chooseRun(run, requested, reference) {
       event.target.selectedIndex = 0;
     };
     select.disabled = false;
-    spreadsheet(run, rows);
+    spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       run === 'v3' || run === 'lloyd' ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
