@@ -136,6 +136,7 @@
         <h3>Faster fits on main</h3>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md">Fashion-MNIST.</a> A shared factor and the symmetric macOS kernel cut RidgeClassifier fit from 43.09 s to 237 ms (<b>182×</b>) in four paired rounds. All 10,000 labels matched; peak worker memory went from 1,638 to 922 MiB. scikit-learn fit in 230 ms and responded in 3.24 ms, versus Rust’s 10.26 ms.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md">Rossmann.</a> Sparse Ridge fit went from 1,016 to 54 ms (<b>18.8×</b>) with the same 0.187606 RMSPE.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md">MNIST pixels.</a> K-means fit went from 20.30 to 6.28 s (<b>3.23×</b>) with the same centers and assignments. scikit-learn fit in 1.79 s.</p>
       </div>
       <div>
         <h3>Response and quality checks</h3>
