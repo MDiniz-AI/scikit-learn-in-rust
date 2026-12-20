@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=2">
-  <script src="benchatlas.js?v=7" defer></script>
+  <script src="benchatlas.js?v=8" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -38,6 +38,7 @@
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
+      <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
     </figure>
   </div>
 
@@ -97,6 +98,7 @@
           <option value="housing">Housing · 2 recipes</option>
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
+          <option value="histogram">Histogram boosting · 7 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -247,6 +249,28 @@
         <p class="key"><a href="../research/ridge-products.jsonl" download>Eight rounds ↓</a> · <a href="../research/ridge-products-classifiers.jsonl" download>Classifier checks ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md#a-second-change-we-dropped">Why we dropped a second change</a></p>
       </div>
     </div>
+    <div class="two" id="histogram">
+      <div>
+        <h3>Histogram boosting · reuse the rows in each leaf</h3>
+        <p>Each tree already groups the training rows by leaf. Updating their scores together saved a second walk down the tree. All 157,730 predictions and probabilities matched the previous Rust build.</p>
+        <p>On the five fits where scikit-learn led in version 3, Rust saved 11.7% of training time at the median. Housing improved in all six rounds. Bank and HAR each split 3–3. Scikit-learn still trained faster on all five, while Rust answered faster and used less memory on all seven holdouts.</p>
+        <p class="key"><a href="?run=histogram&amp;case=housing-hist#results">Explore Housing</a> · <a href="?run=histogram&amp;case=har-hist&amp;vs=sklearn#results">Compare HAR with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-training.md">Read the study</a></p>
+      </div>
+      <div>
+        <table class="paired" id="histogram-measures">
+          <caption>Median fit time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=bike-hist#results">Bike</a></th><td>48.11</td><td>42.49</td><td>23.92</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=housing-hist#results">Housing</a></th><td>81.82</td><td>58.99</td><td>48.05</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=bank-hist#results">Bank</a></th><td>620.87</td><td>609.46</td><td>341.60</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=fraud-hist#results">Fraud</a></th><td>1,314.69</td><td>1,149.24</td><td>729.45</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=har-hist#results">HAR</a></th><td>5,645.46</td><td>5,490.32</td><td>3,705.20</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-training.jsonl" download>All seven holdouts ↓</a> · <a href="../research/histogram-training-confirm.jsonl" download>Eight-round recheck ↓</a></p>
+      </div>
+    </div>
     <div class="two">
       <div>
         <h3>Reverse the running order</h3>
@@ -329,6 +353,7 @@
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
+      <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
