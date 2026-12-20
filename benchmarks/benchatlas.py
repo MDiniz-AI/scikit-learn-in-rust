@@ -1,7 +1,8 @@
 """Compare installed Python estimators on verified local BenchAtlas datasets."""
 import argparse
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, version
+from importlib import import_module
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import platform
@@ -37,9 +38,8 @@ def cases(root, name, models):
     if name in prepared.METRICS:
         yield from prepared.cases(root, name, models)
         return
-    import importlib
     group = next(k for k, names in ADAPTERS.items() if name in names)
-    loader = getattr(importlib.import_module("atlas." + group), name)
+    loader = getattr(import_module("atlas." + group), name)
     yield from loader(*raw(root, name))
 
 
@@ -205,7 +205,7 @@ def main():
     names = args.datasets or {"prepared": tuple(prepared.METRICS), "local": DATASETS,
                               "comparable": tuple(n for n in DATASETS if n not in ADDED),
                               None: DEFAULT_DATASETS}[args.suite]
-    from importlib.util import find_spec
+    import psutil
     import scipy
     import sklearn
     rng = random.Random(42)
@@ -221,14 +221,15 @@ def main():
     scripts = [Path(__file__), Path(__file__).with_name("workload_curve.py"),
                *sorted(Path(__file__).with_name("atlas").glob("*.py"))]
     runner_digest = sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest()
-    try:
-        pandas = version("pandas")
-    except PackageNotFoundError:
-        pandas = None
-    pyarrow = version("pyarrow") if find_spec("pyarrow") is not None else None
+    # Read the versions the coordinator actually imports. Distribution
+    # metadata can be missing or belong to a different installation.
+    def optional_version(name):
+        return import_module(name).__version__ if find_spec(name) is not None else None
+
     host = dict(benchmark_version=5, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
-                python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
-                pyarrow=pyarrow, psutil=version("psutil"), sklearn=sklearn.__version__,
+                python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
+                pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),
+                psutil=psutil.__version__, sklearn=sklearn.__version__,
                 rounds=args.rounds, repeats=args.repeats,
                 check_ridge=args.check_ridge, profile_csr=args.profile_csr, screen_sha256=screen_digest,
                 baseline_revision=args.old_revision, candidate_revision=args.new_revision,
