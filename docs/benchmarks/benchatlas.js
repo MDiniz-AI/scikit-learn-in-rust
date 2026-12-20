@@ -10,6 +10,7 @@ const recordings = {
   v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
+  v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
@@ -43,6 +44,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
   v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
   v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
@@ -168,11 +170,44 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
+    if (run === 'v6') showClocks(rows, other);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
     el('gapMetric').onchange = () => showGaps(losses);
     showGaps(losses);
+  }
+}
+
+function showClocks(rows, other) {
+  const batch = rows.filter(r => r.model !== 'online');
+  el('clocks').hidden = false;
+  el('clockTitle').textContent = `When did Rust use less elapsed and CPU time than ${referenceName(other)}?`;
+  el('clockNote').textContent = `Count of ${batch.length} batch cases with lower time. “Both” requires the same case to win on both clocks.`;
+  el('clockRows').replaceChildren();
+  const differences = el('clockDifferences');
+  differences.replaceChildren();
+  for (const [phase, label] of [['fit', 'Fit'], ['predict', 'Response']]) {
+    let elapsed = 0, cpu = 0, both = 0;
+    const links = [];
+    for (const row of batch) {
+      const faster = typical(row, 'rust', phase) < typical(row, other, phase);
+      const lessCPU = cpuTime(row, 'rust', phase) < cpuTime(row, other, phase);
+      if (faster) elapsed++;
+      if (lessCPU) cpu++;
+      if (faster && lessCPU) both++;
+      if (faster !== lessCPU) {
+        const link = element('a', `${datasets[row.name]} · ${variant(row)} (${faster ? 'elapsed' : 'CPU'} only)`);
+        link.href = caseURL(row);
+        links.push(link);
+      }
+    }
+    tableRow('clockRows', label, [elapsed, cpu, both], String);
+    if (links.length) {
+      differences.append(element('b', `${label} wins on just one clock: `));
+      links.forEach((link, i) => differences.append(i ? ' · ' : '', link));
+      differences.append(element('br'));
+    }
   }
 }
 
@@ -497,7 +532,7 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  for (const panel of [el('gaps'), el('joint')]) {
+  for (const panel of [el('gaps'), el('joint'), el('clocks')]) {
     panel.hidden = true;
     panel.open = false;
   }
@@ -548,6 +583,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
@@ -573,5 +609,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v5');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v6');
 chooseRun(initialRun, params.get('case'), params.get('vs'));
