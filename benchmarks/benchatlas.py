@@ -15,6 +15,7 @@ from workload_curve import cpu_name, engine_orders
 import numpy as np
 
 from atlas import prepared, worker
+from atlas.builds import check_builds
 from atlas.case import check_ridge, quality, raw
 from atlas.ridge import sparse_reference
 
@@ -76,7 +77,7 @@ def settings(case, tol, trees=None):
     return "linear_model", "LogisticRegression", "predict_proba", dict(max_iter=500, tol=tol)
 
 
-def compare(case, args, rng, frozen=None):
+def compare(case, args, rng, builds, frozen=None):
     buffers, nnz = worker.pack(case)
     module, model, method, options = settings(case, args.tol, args.trees)
     shape = [*case.x.shape, case.q.shape[0]]
@@ -101,7 +102,7 @@ def compare(case, args, rng, frozen=None):
             sklearn_options = dict(options, solver="lsqr", tol=1e-10)
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
-                  profile_csr=args.profile_csr)
+                  profile_csr=args.profile_csr, wrappers_only=args.wrappers_only)
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -125,15 +126,12 @@ def compare(case, args, rng, frozen=None):
             digest = sha256(output).hexdigest()
             if engine in scores and digest != scores[engine]["sha256"]:
                 raise ValueError(f"{engine} predictions changed across rounds")
-            if trials and result.get("extension_sha256") != trials[0][engine].get("extension_sha256"):
-                raise ValueError(f"{engine} extension changed across rounds")
             scores[engine] = dict(quality(case, output), sha256=digest)
             predictions[engine] = output
             trial[engine] = result
+        check_builds(trial, builds, args.wrappers_only)
         trials.append(trial)
         if args.baseline:
-            if trial["rust"]["extension_sha256"] == trial["baseline"]["extension_sha256"]:
-                raise ValueError("both workers loaded the same extension")
             if expected is not None:
                 ridge_errors = {key: float(np.max(np.abs(values - expected)))
                                 for key, values in predictions.items()}
@@ -176,6 +174,8 @@ def main():
     parser.add_argument("--baseline", type=Path, help="previous wheel installed with uv pip --target; "
                         "require identical Rust predictions")
     parser.add_argument("--three-way", action="store_true", help="include scikit-learn with --baseline")
+    parser.add_argument("--wrappers-only", action="store_true",
+                        help="require different Python sources over an identical native extension")
     parser.add_argument("--check-ridge", action="store_true",
                         help="check dense multi-output and sparse indicator Ridge against independent solves")
     parser.add_argument("--verify-screen", type=Path,
@@ -190,6 +190,8 @@ def main():
     args = parser.parse_args()
     if args.three_way and not args.baseline:
         parser.error("--three-way needs --baseline")
+    if args.wrappers_only and not args.baseline:
+        parser.error("--wrappers-only needs --baseline")
     if args.check_ridge and not args.three_way:
         parser.error("--check-ridge needs --three-way")
     if args.baseline and not (args.baseline / "sklearn_rust/__init__.py").is_file():
@@ -231,14 +233,17 @@ def main():
                 check_ridge=args.check_ridge, profile_csr=args.profile_csr, screen_sha256=screen_digest,
                 baseline_revision=args.old_revision, candidate_revision=args.new_revision,
                 runner_sha256=runner_digest)
+    if args.wrappers_only:
+        host["wrappers_only"] = True
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    builds = {}
     observed = set()
     with args.output.open("x") as report:
         print(json.dumps(host), file=report, flush=True)
         for name in names:
             for case in cases(args.root, name, args.models):
                 unrecorded = screen_digest == ORIGINAL_SCREEN and case.name == "taxi"
-                row = compare(case, args, rng, None if unrecorded else frozen)
+                row = compare(case, args, rng, builds, None if unrecorded else frozen)
                 observed.add((case.name, case.model, case.tag))
                 print(json.dumps(row, allow_nan=False), file=report, flush=True)
                 print(name, case.model, case.tag, case.metric)

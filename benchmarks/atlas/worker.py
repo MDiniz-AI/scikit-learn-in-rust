@@ -166,6 +166,9 @@ def run(engine, config, baseline=None):
         result["csr_conversion"] = conversion
     if engine != "sklearn":
         result["extension_sha256"] = sha256(Path(api._native.__file__).read_bytes()).hexdigest()
+        if config.get("wrappers_only"):
+            from .builds import wrapper_digest
+            result["wrapper_sha256"] = wrapper_digest(api)
     if model == "LogisticRegression":
         result["iterations"] = int(estimator.n_iter_[0])
     if model == "KMeans":

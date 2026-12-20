@@ -13,6 +13,8 @@ const recordings = {
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
   softmax: '2139d95ebc42e299af2ffb0b7288ba795af263ce2fde8e12cb6fbc412f8627e9',
+  query: '21f335550fb0a8f3cf0a9c26f9792bf488b9e2fefb48c9387e302df16519987a',
+  blocks: '95b891986d6e09d78c4826f3c8df33869c3bbe6b6a620f9ebbeb57a8dbd09417',
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
@@ -44,6 +46,8 @@ const comparisons = {
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
   softmax: {file: 'softmax-tiles', title: 'Multiclass logistic regression on HAR and CoverType'},
+  query: {file: 'logistic-query', title: 'Logistic queries · scoring and copying together', memory: true},
+  blocks: {file: 'logistic-query-wrappers', title: 'Logistic queries · full copy vs blocks', memory: true},
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   lloyd: {file: 'lloyd-tiles', title: 'K-means on Digits and MNIST'}
@@ -80,17 +84,17 @@ function recording(run) {
   return cache.get(run);
 }
 
-// Aggregate per-round medians; repeats are recorded in the header.
-function time(row, engine, phase, field = 'median_ms') {
+// Take the median across rounds, including for per-worker RSS increases.
+function typical(row, engine, phase, field = 'median_ms') {
   const values = row.trials.map(t => t[engine][phase][field]).sort((a,b) => a-b);
   const mid = Math.floor(values.length / 2);
   return values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2;
 }
 const peak = (row, engine, phase) => Math.max(...row.trials.map(t => t[engine][phase].peak_mib));
 const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine, 'predict'));
-const fit = (r, e) => time(r, e, 'fit');
-const response = (r, e) => time(r, e, 'predict');
-const cpuTime = (r, e, phase) => time(r, e, phase, 'cpu_median_ms');
+const fit = (r, e) => typical(r, e, 'fit');
+const response = (r, e) => typical(r, e, 'predict');
+const cpuTime = (r, e, phase) => typical(r, e, phase, 'cpu_median_ms');
 const measures = {
   fit: ['Fit time', fit, 'ms'],
   response: ['Response time', response, 'ms'],
@@ -222,7 +226,7 @@ function tableRow(body, label, values, format, bars = false) {
     td.textContent = format(value);
     if (bars) {
       const bar = element('span', '', 'bar');
-      bar.style.setProperty('--portion', value / Math.max(...values));
+      bar.style.setProperty('--portion', value / (Math.max(...values) || 1));
       td.append(bar);
     }
   }
@@ -246,7 +250,15 @@ function drawTable(row, host) {
   }
   tableRow('numbers', 'Fit · ms ↓', values(e => fit(row, e)), number, true);
   tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
-  tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), v => v.toFixed(2), true);
+  const mib = v => v.toFixed(2);
+  tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), mib, true);
+  const memory = comparisons[el('run').value]?.memory;
+  if (memory) {
+    tableRow('numbers', 'Fit peak · MiB ↓', values(e => peak(row, e, 'fit')), mib);
+    tableRow('numbers', 'Query peak · MiB ↓', values(e => peak(row, e, 'predict')), mib);
+    tableRow('numbers', 'Before query · MiB', values(e => typical(row, e, 'predict', 'baseline_mib')), mib);
+    tableRow('numbers', 'Query increase · MiB ↓', values(e => typical(row, e, 'predict', 'extra_mib')), mib, true);
+  }
   if (host.cpu_timer) {
     tableRow('numbers', 'Fit CPU · ms ↓', values(e => cpuTime(row, e, 'fit')), number);
     tableRow('numbers', 'Response CPU · ms ↓', values(e => cpuTime(row, e, 'predict')), number);
@@ -256,6 +268,8 @@ function drawTable(row, host) {
     ? `Rust fdfa4413 → 746357ff · scikit-learn ${host.sklearn}. `
     : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
+    (host.wrappers_only ? ' Both Rust builds use the same native extension. Only the Python wrapper differs.' : '') +
+    (memory ? ' Peaks are maxima. Before query and query increase are medians across rounds. Each increase is measured from that worker’s pre-query RSS.' : '') +
     (host.cpu_timer ? ' Timed calls below show elapsed time. CPU rows sum time across worker threads.' : '');
   el('calls').replaceChildren();
   const calls = t => t.trials_ms.map(number).join(' · ');

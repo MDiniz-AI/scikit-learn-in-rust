@@ -8,6 +8,8 @@ from math import isclose, isfinite
 from pathlib import Path
 from statistics import mean, median
 
+from atlas.builds import check_builds
+
 
 ENGINES = ("baseline", "rust", "sklearn")
 LABELS = ("Old Rust", "New Rust", "Python")
@@ -85,7 +87,7 @@ def validate_quality(row, host, key):
 def load(paths):
     host, rows, identities = None, [], set()
     forest_inputs = {}
-    extensions = {}
+    builds = {}
     for path in paths:
         with path.open(encoding="utf-8") as f:
             environment = json.loads(next(f))
@@ -118,13 +120,10 @@ def load(paths):
                             trial["baseline"].get(k) != trial["rust"].get(k)
                             for k in ("iterations", "inertia", "centers_sha256")):
                         raise ValueError(f"different Rust Lloyd fits for {key}")
-                    for engine in ENGINES[:2]:
-                        sha = trial[engine]["extension_sha256"]
-                        if extensions.setdefault(engine, sha) != sha:
-                            raise ValueError(f"mixed {engine} builds")
+                    check_builds(trial, builds, host.get("wrappers_only", False))
                 rows.append(row)
-    if len(set(extensions.values())) != 2:
-        raise ValueError("need two distinct Rust builds")
+    if not rows:
+        raise ValueError("no benchmark cases")
     return host, rows
 
 
@@ -331,8 +330,10 @@ def spreadsheet(rows, stream):
 
 def render(host, rows, old, new):
     yield "# BenchAtlas: old Rust / new Rust / Python\n"
+    builds = ("use different Python wrappers with one identical release extension"
+              if host.get("wrappers_only") else "are release Python extensions")
     yield (f"{len({r['name'] for r in rows})} local datasets, {len(rows)} scored cases. "
-           f"Rust `{old}` and `{new}` are release Python extensions. Python means "
+           f"Rust `{old}` and `{new}` {builds}. Python means "
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
             f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
             f"one thread requested per engine.\n")
