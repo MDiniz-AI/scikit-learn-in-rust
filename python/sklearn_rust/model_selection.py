@@ -247,6 +247,10 @@ _RANKING_METRICS = {
     "average_precision": metrics.average_precision_score,
     "roc_auc": metrics.roc_auc_score,
 }
+_PROBABILITY_LOSSES = {
+    "neg_log_loss": metrics.log_loss,
+    "neg_brier_score": metrics.brier_score_loss,
+}
 
 
 def _estimator_score(estimator, X, y=None, **params):
@@ -255,6 +259,23 @@ def _estimator_score(estimator, X, y=None, **params):
 
 def _prediction_score(metric, sign, estimator, X, y, *, sample_weight=None):
     return sign * metric(y, estimator.predict(X), sample_weight=sample_weight)
+
+
+def _probability_score(metric, estimator, X, y, *, sample_weight=None):
+    if _estimator_type_of(estimator) != "classifier" or not callable(getattr(estimator, "predict_proba", None)):
+        raise ValueError("Probability losses require a classifier with predict_proba")
+    classes = _label_array(estimator.classes_)
+    if classes.ndim != 1 or len(classes) < 2:
+        raise ValueError("Expected at least two fitted classes for a single target")
+    p = np.asarray(estimator.predict_proba(X))
+    if p.ndim != 2 or p.shape[1] != len(classes):
+        raise ValueError("Expected one probability column per fitted class")
+    # A validation fold need not contain every fitted class. Preserve the
+    # column mapping even for classifiers that expose a custom class order.
+    order = np.argsort(classes)
+    if not np.array_equal(order, np.arange(len(classes))):
+        classes, p = classes[order], p[:, order]
+    return -metric(y, p, labels=classes, sample_weight=sample_weight)
 
 
 def _ranking_score(metric, estimator, X, y, *, sample_weight=None):
@@ -282,9 +303,11 @@ def _search_scorer(scoring, estimator):
         return scoring
     if isinstance(scoring, str) and scoring in _RANKING_METRICS:
         return partial(_ranking_score, _RANKING_METRICS[scoring])
+    if isinstance(scoring, str) and scoring in _PROBABILITY_LOSSES:
+        return partial(_probability_score, _PROBABILITY_LOSSES[scoring])
     if not isinstance(scoring, str) or scoring not in _PREDICTION_METRICS:
         raise ValueError("Expected scoring=None, a scalar scorer or one of "
-                         + ", ".join((*_PREDICTION_METRICS, *_RANKING_METRICS)))
+                         + ", ".join((*_PREDICTION_METRICS, *_RANKING_METRICS, *_PROBABILITY_LOSSES)))
     return partial(_prediction_score, _PREDICTION_METRICS[scoring], -1 if scoring.startswith("neg_") else 1)
 
 

@@ -200,6 +200,100 @@ def _positive_index(classes, pos_label):
     return int(matches[0])
 
 
+def _probability_labels(y, labels, width):
+    from ._base import _Classifier, _label_array
+    if labels is None:
+        classes, codes = _Classifier._labels(y)
+    else:
+        vocab = _label_array(labels)
+        classes, _ = _Classifier._labels(vocab)
+        if classes.size != vocab.size:
+            raise ValueError("Expected distinct class labels")
+        if not np.array_equal(classes, vocab):
+            warnings.warn("Probability columns assume labels are ordered lexicographically. "
+                          f"Use labels={classes.tolist()!r}.", UserWarning, stacklevel=4)
+        codes = _Classifier._known_labels(y, classes)
+    if len(classes) < 2:
+        raise ValueError("Expected at least two classes. Provide all class labels with labels.")
+    if len(classes) != max(2, width):
+        raise ValueError("Number of classes does not match the probability columns")
+    return codes
+
+
+def _binary_brier_labels(y, pos_label):
+    from ._base import _Classifier, _label_array, _label_pair
+    classes, _ = _Classifier._labels(y)
+    if classes.size > 2:
+        raise ValueError("A single probability column requires binary labels")
+    if pos_label is None:
+        if classes.dtype.kind in "US" or any(isinstance(v, (str, bytes)) for v in classes):
+            raise ValueError("Specify pos_label for string labels")
+        # An all-negative batch with the conventional 0/1 or -1/1 coding
+        # still contains probabilities of class 1.
+        pos_label = 1 if classes.size == 1 and classes[0] in (-1, 0) else classes[-1]
+    labels, positive = _label_pair(y, _label_array(pos_label))
+    if positive.ndim:
+        raise ValueError("Expected a single positive label")
+    return (labels == positive).astype(np.uintp)
+
+
+def _probability_loss(y_true, y_proba, sample_weight, labels, metric, option, pos_label=None):
+    from ._base import _label_array, _real_array
+    y = _vector(_label_array(y_true))
+    raw = np.asarray(y_proba)
+    p = _real_array(raw)
+    if p.ndim == 1:
+        p = p[:, None]
+    if p.ndim != 2 or not p.size or y.shape != (len(p),):
+        raise ValueError("Expected one nonempty probability row per label")
+    dtype = raw.dtype if raw.dtype in (np.float16, np.float32) else np.float64
+    eps = np.finfo(dtype).eps
+    if metric == "brier" and p.shape[1] == 1:
+        codes = _binary_brier_labels(y, pos_label)
+    else:
+        codes = _probability_labels(y, labels, p.shape[1])
+    weights = None if sample_weight is None else _real_array(sample_weight)
+    if weights is not None and weights.shape != y.shape:
+        raise ValueError("Expected one real weight per observation")
+    if metric == "brier" and option == "auto":
+        option = p.shape[1] <= 2
+    if not isinstance(option, (bool, np.bool_)):
+        raise ValueError("Expected a boolean for normalize or scale_by_half")
+    score = _native.probability_score(codes, p, metric, bool(option), eps, weights)
+    if p.shape[1] > 1 and not np.allclose(p.sum(axis=1, dtype=dtype), 1., rtol=np.sqrt(eps)):
+        warnings.warn("The y_prob values do not sum to one. Make sure to pass probabilities.",
+                      UserWarning, stacklevel=3)
+    return score
+
+
+def log_loss(y_true, y_proba=None, *, normalize=True, sample_weight=None, labels=None,
+             y_pred="deprecated"):
+    """Negative log probability of each observed class, averaged by weight or summed.
+
+    Columns follow sorted class labels. A single column gives the probability
+    of the larger binary label. Supply labels when a class is absent in y_true.
+    Probabilities are clipped using the precision of the input.
+    """
+    if not (isinstance(y_pred, str) and y_pred == "deprecated"):
+        if y_proba is not None:
+            raise ValueError("Cannot use both y_pred and y_proba")
+        warnings.warn("y_pred was renamed to y_proba and will be removed in 1.11.",
+                      FutureWarning, stacklevel=2)
+        y_proba = y_pred
+    return _probability_loss(y_true, y_proba, sample_weight, labels, "log", normalize)
+
+
+def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, labels=None,
+                     scale_by_half="auto"):
+    """Mean sum of squared probability errors for single-label predictions.
+
+    By default halve the binary score, so a vector of positive-class
+    probabilities gives the mean squared error against a 0/1 target.
+    For a matrix, columns follow sorted labels and pos_label is ignored.
+    """
+    return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
+
+
 def _ranking(metric, y_true, y_score, sample_weight, pos_label=None):
     from ._base import _Classifier, _label_array, _real_array
 

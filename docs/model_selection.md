@@ -184,6 +184,7 @@ R² in this example.
 | Binary positive label `1` | `precision`, `recall`, `f1` |
 | Single-label classification | `precision`, `recall` or `f1` with `_micro`, `_macro` or `_weighted` appended |
 | Binary ranking | `average_precision`, `roc_auc` |
+| Class probabilities | `neg_log_loss`, `neg_brier_score` |
 | Regression | `r2`, `explained_variance`, `neg_mean_absolute_error`, `neg_mean_squared_error`, `neg_root_mean_squared_error`, `neg_mean_absolute_percentage_error`, `neg_mean_poisson_deviance`, `neg_mean_gamma_deviance` |
 
 For another metric, pass a callable `scoring(estimator, X, y)` that
@@ -240,6 +241,38 @@ replace undefined scores without a warning. Averages omit NaNs for each
 metric separately. The [Rust reduction](../src/metrics/class_scores.rs)
 returns NaN for a missing denominator and uses space proportional to
 the number of distinct labels.
+
+### How much should you trust a probability?
+
+Two classifiers rank four payments in exactly the same order. Both miss
+the second payment, which is fraudulent. One gives it a 30% chance of
+fraud, the other just 1%. Log loss penalizes that confident miss heavily.
+
+```python
+from sklearn_rust.metrics import average_precision_score, brier_score_loss, log_loss
+
+y = [0, 1, 0, 1]
+cautious = [.1, .3, .4, .8]
+confident = [.001, .01, .45, .99]
+assert average_precision_score(y, cautious) == average_precision_score(y, confident)
+assert log_loss(y, cautious) < log_loss(y, confident)
+assert brier_score_loss(y, cautious) < brier_score_loss(y, confident)
+```
+
+Both searches maximize the **negative** loss. Set `scoring="neg_log_loss"`
+or `scoring="neg_brier_score"` on a classifier with `predict_proba`.
+The scorer uses the fitted class order, even if a validation fold lacks
+a class. For direct calls, put columns in sorted class order and pass the
+full `labels` list when a class is absent.
+
+The losses accept one label and an optional nonnegative weight per row.
+Log loss clips probabilities at the input precision and returns a weighted
+mean, or a sum with `normalize=False`. Brier loss sums squared errors over
+classes and averages over rows. By default only binary scores are halved,
+so a vector gives the mean squared error for the positive class. Use
+`pos_label` for a Brier vector with string labels. The
+[fraud study](research/fraud-selection.md) shows why checking probabilities
+alongside ranking matters.
 
 ### Which class should rank first?
 
