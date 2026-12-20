@@ -186,24 +186,26 @@ pub fn threshold_counts<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (metric, labels, scores, sample_weight=None))]
+#[pyo3(signature = (metric, labels, scores, sample_weight=None, max_fpr=None))]
 pub fn ranking_score(
     py: Python<'_>,
     metric: &str,
     labels: Classes<'_>,
     scores: Y<'_>,
     sample_weight: Option<Y<'_>>,
+    max_fpr: Option<f64>,
 ) -> PyResult<f64> {
     let labels = labels.as_array().to_owned();
     let scores = scores.as_array().to_owned();
     let weights = sample_weight.map(|w| w.as_array().to_owned());
-    py.detach(|| match (metric, weights.as_ref()) {
-        ("average_precision", Some(w)) => {
+    py.detach(|| match (metric, weights.as_ref(), max_fpr) {
+        ("average_precision", Some(w), None) => {
             average_precision_score_with_sample_weight(&labels, &scores, w)
         }
-        ("average_precision", None) => average_precision_score(&labels, &scores),
-        ("roc_auc", Some(w)) => roc_auc_score_with_sample_weight(&labels, &scores, w),
-        ("roc_auc", None) => roc_auc_score(&labels, &scores),
+        ("average_precision", None, None) => average_precision_score(&labels, &scores),
+        ("roc_auc", w, Some(limit)) => partial_roc_auc_score(&labels, &scores, w, limit),
+        ("roc_auc", Some(w), None) => roc_auc_score_with_sample_weight(&labels, &scores, w),
+        ("roc_auc", None, None) => roc_auc_score(&labels, &scores),
         _ => Err("unknown binary ranking score"),
     })
     .map_err(invalid)

@@ -210,6 +210,31 @@ fn weighted_rankings_match_replication_with_ties_and_ignored_rows() {
 }
 
 #[test]
+fn partial_roc_interpolates_a_tie_and_preserves_full_area() {
+    use native::partial_roc_auc_score as partial;
+    let y = array![99, 99, 4, 4];
+    let scores = array![2., -0., 0., -1.];
+    // ROC vertices: (0, 0), (0, 1/2), (1/2, 1), (1, 1).
+    let tiny = f64::from_bits(1);
+    let extreme = array![tiny, tiny, f64::MAX, f64::MAX];
+    for w in [None, Some(&extreme)] {
+        for (limit, expected) in [(0.25, 11. / 14.), (0.5, 5. / 6.), (0.75, 13. / 15.)] {
+            assert!((partial(&y, &scores, w, limit).unwrap() - expected).abs() < 1e-15);
+        }
+        assert_eq!(
+            partial(&y, &scores, w, 1.),
+            native::roc_auc_score(&y, &scores)
+        );
+        assert_eq!(partial(&y, &Vector::zeros(4), w, 0.3), Ok(0.5));
+        assert_eq!(partial(&y, &array![1., 1., 0., 0.], w, tiny), Ok(1.));
+    }
+    for limit in [0., -1., 1.01, f64::INFINITY, f64::NAN] {
+        assert!(partial(&y, &scores, None, limit).is_err());
+    }
+    assert!(partial(&y, &scores, Some(&array![0., 0., 1., 2.]), 0.1).is_err());
+}
+
+#[test]
 fn extreme_weights_preserve_early_precision_and_cross_class_pairs() {
     use native::{
         average_precision_score_with_sample_weight as ap, roc_auc_score_with_sample_weight as auc,

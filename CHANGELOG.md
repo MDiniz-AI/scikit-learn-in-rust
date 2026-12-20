@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- `roc_auc_score(max_fpr=...)` and Rust’s `partial_roc_auc_score` measure
+  standardized binary ROC area under a false positive rate limit.
+  [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
 - Inspect weighted binary decisions with `confusion_matrix_at_thresholds`,
   `precision_recall_curve`, `roc_curve` and `det_curve`. Rust exposes
   `metrics::native::binary_threshold_counts`.
