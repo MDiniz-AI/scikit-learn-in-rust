@@ -19,6 +19,7 @@ use std::num::NonZeroUsize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogisticScore {
     Accuracy,
+    /// Mean log probability of the observed class, clipped at f64 precision.
     NegLogLoss,
     /// Rank binary margins for the larger class label, grouping ties.
     AveragePrecision,
@@ -37,9 +38,12 @@ enum Scorer {
 impl LogisticScore {
     fn scorer(self, outputs: usize) -> Result<Scorer> {
         Ok(match self {
-            Self::NegLogLoss => {
-                Scorer::Row(|mut scores, truth| -likelihood(scores.as_slice_mut().unwrap(), truth))
-            }
+            Self::NegLogLoss => Scorer::Row(|mut scores, truth| {
+                // Clip in log space: two candidates that both predict zero
+                // probability must tie even when their margins differ.
+                let log_p = -likelihood(scores.as_slice_mut().unwrap(), truth);
+                log_p.clamp(f64::EPSILON.ln(), (1. - f64::EPSILON).ln())
+            }),
             Self::Accuracy => Scorer::Row(|scores, truth| {
                 let pred = if scores.len() == 1 {
                     usize::from(scores[0] > 0.)
@@ -183,6 +187,9 @@ impl Objective<'_> {
                 continue;
             }
             self.logits(params, i, scores.as_slice_mut().unwrap());
+            if scores.iter().any(|v| !v.is_finite()) {
+                return Err("nonfinite logistic validation margin");
+            }
             value += w * metric(scores.view_mut(), self.codes[i]);
             mass += w;
         }

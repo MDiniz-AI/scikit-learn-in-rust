@@ -72,6 +72,26 @@ def test_binary_path_labels_and_undefined_auc():
         model.set_params(cv=[(train, test)]).fit(x, labels, sample_weight=w)
 
 
+@pytest.mark.parametrize("classes", [2, 3])
+def test_extreme_validation_scores_clip_probabilities_before_selecting_alpha(classes):
+    train = np.repeat(np.eye(classes), 2, axis=0)
+    query = 1000 * train
+    x = np.vstack([train, query])
+    labels = np.repeat(np.arange(classes), 2)
+    truth = (labels + np.arange(len(labels)) % 2) % classes
+    y = np.r_[labels, truth]
+    fold = np.arange(len(train))
+    opts = dict(alphas=[1., 10.], cv=[(fold, fold + len(train))], refit=False,
+                scoring="neg_log_loss", tol=1e-8, fit_intercept=False)
+    ref = Reference(**opts, solver="lbfgs").fit(x, y)
+    for design in (x, sparse.csr_array(x)):
+        model = rust.LogisticRegressionCV(**opts, store_paths=False).fit(design, y)
+        assert model.alpha_ == ref.alpha_ == 1.
+        assert_allclose(model.scores_, ref.scores_, rtol=0, atol=1e-14)
+        assert_allclose(model.score(query, truth), -log_loss(truth, model.predict_proba(query)),
+                        rtol=0, atol=1e-14)
+
+
 @pytest.mark.parametrize("multi", [False, True])
 @pytest.mark.parametrize("score", ["accuracy", "neg_log_loss"])
 @pytest.mark.parametrize("refit", [False, True])

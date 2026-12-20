@@ -98,6 +98,44 @@ fn held_out_loss_uses_only_training_rows_and_matches_independent_fits() -> Resul
 }
 
 #[test]
+fn saturated_mistakes_tie_at_the_probability_floor_across_penalties() -> Result<()> {
+    let x = array![
+        [-2.],
+        [-1.],
+        [1.],
+        [2.],
+        [-1000.],
+        [1000.],
+        [-1500.],
+        [1500.]
+    ];
+    let y = array![0, 0, 1, 1, 1, 0, 0, 1];
+    let split = Split {
+        train: vec![0, 1, 2, 3],
+        test: vec![4, 5, 6, 7],
+    };
+    let cfg = LogisticRegressionCV {
+        alphas: vec![1., 10.],
+        scoring: LogisticScore::NegLogLoss,
+        refit: false,
+        tol: 1e-8,
+        ..Default::default()
+    };
+    let fit = cfg.fit_with_splits(&x, &y, std::slice::from_ref(&split), None)?;
+    let expected = (f64::EPSILON.ln() + (1. - f64::EPSILON).ln()) / 2.;
+    assert_eq!(fit.alpha, 1.);
+    assert!(fit.scores.iter().all(|&s| s == expected));
+    let test = x.select(Axis(0), &split.test);
+    let truth = y.select(Axis(0), &split.test);
+    assert_eq!(fit.score(&test, &truth, None, cfg.scoring)?, expected);
+    assert_eq!(
+        fit.score(&test, &array![0, 1, 0, 1], None, cfg.scoring)?,
+        (1. - f64::EPSILON).ln()
+    );
+    Ok(())
+}
+
+#[test]
 fn ranking_keeps_margin_order_after_probability_saturation() -> Result<()> {
     let x = array![[-2.], [-1.], [1.], [2.], [1e5], [9e4], [9e4], [8e4], [7e4]];
     let y = array![4, 4, 9, 9, 9, 4, 9, 4, 9];
