@@ -149,6 +149,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Fixed
 
+- `metrics.auc` preserves differences between large signed integer heights
+  and handles finite areas even when a width overflows or a half-height
+  underflows in float64.
 - `LogisticRegressionCV` clips log scores at probability precision during
   selection and in `score`. Previously, [two penalties with identical
   probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)
