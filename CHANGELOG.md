@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Score single-label predictions with weighted precision, recall, F-beta
+  and adjusted balanced accuracy. Both Python searches accept `f1_macro`
+  and related scores. [See how missing a class affects each score](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost).
 - Select a `LogisticRegressionCV` penalty with `average_precision` or
   `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
 - Measure weighted binary average precision and ROC AUC in Rust and
