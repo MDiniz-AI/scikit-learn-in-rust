@@ -463,29 +463,39 @@ class StackingClassifier(_Stacking, _Classifier):
 class IsolationForest(_Estimator):
     """Random partitions of dense or sparse observations.
 
-    Rows are sampled with replacement. Stored NaNs take a fitted route;
-    unstored entries count as observed zeros.
+    ``bootstrap=True`` preserves the historical Rust draws with replacement.
+    Choose ``bootstrap=False`` to sample rows without replacement. Stored
+    NaNs take a fitted route; unstored entries count as observed zeros.
     """
     _estimator_type = "outlier_detector"
     _allow_nan = True
     _sparse_input = True
-    _params = ("n_estimators", "max_samples", "contamination", "random_state")
+    _params = ("n_estimators", "max_samples", "contamination", "random_state", "bootstrap")
+    # Older pickles have no instance attribute for this parameter.
+    bootstrap: bool = True
 
-    def __init__(self, *, n_estimators=100, max_samples="auto", contamination="auto", random_state=None):
+    def __init__(self, *, n_estimators=100, max_samples="auto", contamination="auto",
+                 random_state=None, bootstrap=True):
         self.n_estimators = n_estimators
         self.max_samples = max_samples
         self.contamination = contamination
         self.random_state = random_state
+        self.bootstrap = bootstrap
 
     def _input(self, X, width=None):
         return _features(self._checked_matrix(X, width), allow_nan=True)
 
     def fit(self, X, y=None):
+        if not isinstance(self.bootstrap, (bool, np.bool_)):
+            raise ValueError("bootstrap must be a boolean")
         x = self._input(X)
-        ms = None if self.max_samples == "auto" else _integer(self.max_samples, "max_samples", 1)
+        ms = None if self.max_samples == "auto" else min(
+            _integer(self.max_samples, "max_samples", 1), x.shape[0]
+        )
         cont = None if self.contamination == "auto" else float(self.contamination)
         model = _native.Isolation(
-            x, _integer(self.n_estimators, "n_estimators", 1), ms, cont, _seed(self.random_state)
+            x, _integer(self.n_estimators, "n_estimators", 1), ms, cont,
+            _seed(self.random_state), bool(self.bootstrap),
         )
         self.offset_ = model.offset
         self.max_samples_ = model.max_samples

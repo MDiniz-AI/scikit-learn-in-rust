@@ -430,7 +430,27 @@ impl DiscreteModel {
             .into_par_iter()
             .with_min_len(128)
             .enumerate();
-        if let Some(required) = &self.required {
+        let classes = self.labels.len();
+        if let (Likelihood::Counts, Features::Sparse(x)) = (kind, x)
+            && weights.strides() == [1, classes as isize]
+            && let Some(packed) = weights.as_slice_memory_order()
+        {
+            rows.try_for_each(|(i, mut row)| {
+                row.assign(&self.bias);
+                let scores = row.as_slice_mut().unwrap();
+                // Keep the original accumulation order for every class.
+                // Skipping explicit zeros also preserves alpha=0 semantics.
+                for (j, v) in x.row(i) {
+                    if v != 0. {
+                        let weights = &packed[j * classes..(j + 1) * classes];
+                        for (s, &w) in scores.iter_mut().zip(weights) {
+                            *s += v * w;
+                        }
+                    }
+                }
+                super::normalize_log(row)
+            })?;
+        } else if let Some(required) = &self.required {
             // Canonical CSR visits each column at most once. Count off
             // required hits in O(classes) scratch, including empty queries.
             rows.try_for_each_init(

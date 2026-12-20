@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
+from sklearn.base import clone
 from sklearn.ensemble import IsolationForest as Reference
 from sklearn.exceptions import NotFittedError
 
@@ -39,6 +40,45 @@ def test_unsplittable_missing_values_and_singletons_match_reference():
         assert model.offset_ == ref.offset_ == -.5
         assert_array_equal(model.score_samples(q), ref.score_samples(q))
         assert_array_equal(model.predict(q), [1, 1])
+
+
+def test_full_sample_size_with_and_without_replacement(restore):
+    x = np.array([[1., 0.], [0., 0.], [0., 0.], [0., 0.]])
+    options = dict(n_estimators=1, contamination=.25)
+    reference = Reference(**options, max_samples=4, bootstrap=False, random_state=0).fit(x)
+    scores = reference.score_samples(x)
+    for seed in range(12):
+        model = IsolationForest(**options, max_samples=9, random_state=seed, bootstrap=False)
+        assert clone(model).get_params() == model.get_params()
+        model.fit(x)
+        assert model.max_samples_ == reference.max_samples_ == 4
+        assert_allclose(model.offset_, reference.offset_, rtol=1e-14)
+        assert_allclose(model.score_samples(x), scores, rtol=1e-14)
+        assert_allclose(model.decision_function(x), reference.decision_function(x), atol=1e-14)
+        assert_array_equal(model.predict(x), reference.predict(x))
+    # Bootstrap can omit the exceptional row even when drawing four rows.
+    boot = clone(model).set_params(bootstrap=np.bool_(True))
+    boot_scores = [boot.set_params(random_state=seed).fit(x).score_samples(x) for seed in range(12)]
+    assert any(np.ptp(s) == 0. for s in boot_scores)
+    assert any(np.ptp(s) > 0. for s in boot_scores)
+    np.testing.assert_allclose(restore(boot).score_samples(x), boot_scores[-1], rtol=0, atol=0)
+    assert any(np.ptp(Reference(**options, max_samples=4, random_state=seed, bootstrap=True)
+                      .fit(x).score_samples(x)) == 0. for seed in range(12))
+
+
+def test_bootstrap_default_when_loading_a_model_without_the_parameter():
+    x = [[np.nan], [0.], [0.], [0.]]
+    model = IsolationForest(n_estimators=1, random_state=0).fit(x)
+    scores = model.score_samples(x)
+    del model.bootstrap  # The Python state of a pickle saved before this parameter.
+    old = pickle.loads(pickle.dumps(model))
+    assert old.get_params()["bootstrap"] is True
+    assert clone(old).bootstrap is True
+    assert_array_equal(old.score_samples(x), scores)
+    with pytest.raises(ValueError, match="bootstrap must be a boolean"):
+        old.set_params(bootstrap="false").fit(x)
+    assert_array_equal(old.score_samples(x), scores)
+    assert_array_equal(old.set_params(bootstrap=True).fit(x).score_samples(x), scores)
 
 
 def test_isolation_reloads_missing_routes_and_contamination_threshold(restore):
@@ -104,12 +144,14 @@ def test_storage_alone_changes_the_pinned_reference_with_a_missing_reading(excep
 
 
 @pytest.mark.parametrize("container", [sparse.csr_array, sparse.csc_matrix, sparse.coo_array])
-def test_changing_storage_does_not_change_the_random_draws(container):
+@pytest.mark.parametrize("bootstrap", [True, False])
+def test_changing_storage_does_not_change_the_random_draws(container, bootstrap, restore):
     rng = np.random.default_rng(2026)
     x = rng.choice([0., 0., 0., 1., -2., np.nan], size=(203, 15))
     x[:, 0] = np.nan
     x[:, 1] = 0.
-    options = dict(n_estimators=13, max_samples=64, contamination=.1, random_state=5)
+    options = dict(n_estimators=13, max_samples=64, contamination=.1, random_state=5,
+                   bootstrap=bootstrap)
     dense = IsolationForest(**options).fit(x)
     compressed = IsolationForest(**options).fit(container(x))
     q = rng.choice([0., -1., np.nan, 4.], size=(31, 15))
@@ -118,6 +160,7 @@ def test_changing_storage_does_not_change_the_random_draws(container):
         expected = getattr(dense, method)(q)
         assert_array_equal(getattr(dense, method)(container(q)), expected)
         assert_array_equal(getattr(compressed, method)(q), expected)
+    assert_array_equal(restore(compressed).score_samples(q), dense.score_samples(q))
     for bad in (sparse.csr_array([[np.inf]]), sparse.csc_matrix([[1j]])):
         with pytest.raises(ValueError):
             compressed.fit(bad)
