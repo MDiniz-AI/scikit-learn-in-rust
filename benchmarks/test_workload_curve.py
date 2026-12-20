@@ -18,7 +18,7 @@ class WorkloadControls(unittest.TestCase):
         from unittest.mock import patch
         from sklearn.naive_bayes import GaussianNB
         from atlas.worker import online
-        from benchatlas_report import ENGINES, load, spreadsheet, validate_trial
+        from benchatlas_report import ENGINES, cpu_comparisons, load, spreadsheet, validate_trial
         from workload_curve import measure
 
         frozen = Path(__file__).resolve().parents[1] / "docs/research/benchatlas-v5/screen.jsonl"
@@ -47,6 +47,15 @@ class WorkloadControls(unittest.TestCase):
         self.assertEqual(data[0]["replay_cpu_ms"], "")
         self.assertEqual(float(data[-1]["replay_cpu_ms"]), 3)
         self.assertEqual(data[-1]["response_cpu_ms"], "")
+        # A lower CPU time on a different case cannot corroborate an elapsed win.
+        from copy import deepcopy
+        other = deepcopy(batch)
+        for case, elapsed, cpu in ((batch, 2., 8.), (other, 8., 2.)):
+            run = case["trials"][0]
+            run["sklearn"]["fit"].update(median_ms=5., cpu_median_ms=5.)
+            run["rust"]["fit"].update(median_ms=elapsed, cpu_median_ms=cpu)
+        comparison = list(cpu_comparisons([batch, other, stream]))
+        self.assertIn("| scikit-learn | Fit | 1 | 1 | 0 |", comparison)
         replay["cpu_median_ms"] = 4
         with self.assertRaisesRegex(ValueError, "replay CPU timing"):
             validate_trial(stream["trials"][0], 2, cpu=True, online=True)
