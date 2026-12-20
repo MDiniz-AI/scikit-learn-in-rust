@@ -11,6 +11,28 @@ from workload_curve import (NORMAL_COUNT, check_linear, check_neighbors, engine_
 
 
 class WorkloadControls(unittest.TestCase):
+    def test_recurring_gaps_need_same_phase_variant_and_reference_on_both_clocks(self):
+        from benchatlas_report import repeated_gaps
+
+        def case(tag, elapsed, cpu, query=5., baseline=5.):
+            def times(wall, work):
+                return dict(median_ms=wall, cpu_median_ms=work)
+            trial = dict(rust=dict(fit=times(elapsed, cpu), predict=times(query, query)),
+                         sklearn=dict(fit=times(5., 5.), predict=times(5., 5.)),
+                         baseline=dict(fit=times(baseline, baseline), predict=times(5., 5.)))
+            return dict(name="sample", model="linear", estimator="Ridge", tag=tag, trials=[trial])
+
+        stream = dict(name="stream", model="online", tag="", trials=[])
+        before = [case("a", 7., 6.), case("b", 8., 8.), case("c", 3., 3., query=9.),
+                  case("d", 5., 6., baseline=4.), stream]
+        now = [stream, case("d", 8., 7., baseline=8.), case("c", 6., 6.),
+               case("b", 6., 5., query=6.), case("a", 9., 8.)]
+        report = list(repeated_gaps(now, before))
+        self.assertIn("| scikit-learn | Fit | 2 | 3 | 1 |", report)
+        self.assertIn("| Old Rust | Fit | 3 | 2 | 1 |", report)
+        self.assertIn("| scikit-learn | Response | 1 | 1 | 0 |", report)
+        self.assertIn("| scikit-learn | Fit | sample · Ridge a | 2.000 | 1.000 | 4.000 | 3.000 |", report)
+
     def test_cpu_trials_exclude_warmup_and_keep_interleaved_work_together(self):
         import csv
         from functools import partial
