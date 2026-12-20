@@ -468,21 +468,26 @@ class IsolationForest(_Estimator):
     NaNs take a fitted route; unstored entries count as observed zeros.
     A fractional ``max_samples`` selects ``int(max_samples * n_samples)``
     rows per tree and must select at least one row.
+
+    ``max_features`` selects distinct columns once per tree. Pass a count
+    or a fraction in (0, 1], rounded down to at least one column.
     """
     _estimator_type = "outlier_detector"
     _allow_nan = True
     _sparse_input = True
-    _params = ("n_estimators", "max_samples", "contamination", "random_state", "bootstrap")
-    # Older pickles have no instance attribute for this parameter.
+    _params = ("n_estimators", "max_samples", "contamination", "random_state", "bootstrap", "max_features")
+    # Older pickles have no instance attributes for these parameters.
     bootstrap: bool = True
+    max_features: int | float = 1.0
 
     def __init__(self, *, n_estimators=100, max_samples="auto", contamination="auto",
-                 random_state=None, bootstrap=True):
+                 random_state=None, bootstrap=True, max_features=1.0):
         self.n_estimators = n_estimators
         self.max_samples = max_samples
         self.contamination = contamination
         self.random_state = random_state
         self.bootstrap = bootstrap
+        self.max_features = max_features
 
     def _input(self, X, width=None):
         return _features(self._checked_matrix(X, width), allow_nan=True)
@@ -499,14 +504,31 @@ class IsolationForest(_Estimator):
             ms = None
         else:
             ms = min(_integer(self.max_samples, "max_samples", 1), x.shape[0])
+        if isinstance(self.max_features, (float, np.floating)):
+            if not 0 < self.max_features <= 1:
+                raise ValueError("Fractional max_features must be in (0, 1]")
+            count = max(1, int(self.max_features * x.shape[1]))
+        else:
+            count = _integer(self.max_features, "max_features", 1)
+            if count > x.shape[1]:
+                raise ValueError("max_features must be <= n_features")
         cont = None if self.contamination == "auto" else float(self.contamination)
         model = _native.Isolation(
             x, _integer(self.n_estimators, "n_estimators", 1), ms, cont,
-            _seed(self.random_state), bool(self.bootstrap),
+            _seed(self.random_state), bool(self.bootstrap), count,
         )
         self.offset_ = model.offset
         self.max_samples_ = model.max_samples
         return self._store(model, x)
+
+    @property
+    def estimators_features_(self):
+        """Column indices available to each fitted tree, in draw order."""
+        model = self._fitted()
+        subsets = model.subsets()
+        if subsets is None:
+            return [np.arange(self.n_features_in_) for _ in range(model.n_estimators)]
+        return [ids.view(np.intp) for ids in subsets]
 
     def fit_predict(self, X, y=None):
         return self.fit(X, y).predict(X)
