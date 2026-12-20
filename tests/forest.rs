@@ -1,6 +1,91 @@
 use sklearn_rust::{ensemble::*, *};
 
 #[test]
+fn extra_counts_and_block_votes_match_weighted_walks() -> Result<()> {
+    // Doubling every mass forces the general splitter while preserving ties.
+    // Exercise all-missing, finite vs missing, constant and rounded columns.
+    let x = Matrix::from_shape_fn((1031, 6), |(i, j)| match j {
+        0 => f64::NAN,
+        1 if i % 3 == 0 => f64::NAN,
+        1 => 2.,
+        2 => 1. + (i % 2) as f64 * 1e-10,
+        3 if i % 11 == 0 => f64::NAN,
+        _ => ((i * 31 + j * 17) % (53 + j)) as f64,
+    });
+    let columns = x.t().as_standard_layout().into_owned().reversed_axes();
+    let options = ExtraTreesClassifier::new()
+        .with_n_estimators(9)
+        .with_random_state(42)
+        .with_min_samples_leaf(3);
+    for k in [2, 6, 32] {
+        let y = Labels::from_shape_fn(x.nrows(), |i| 5 + 7 * ((i / 3 + i % 11) % k));
+        let model = options.fit(&columns, &y)?;
+        let control = options.fit_with_sample_weight(&x, &y, &Vector::from_elem(y.len(), 2.))?;
+        let leaves = control.apply(&x)?;
+        assert_eq!(model.apply(&columns)?, leaves);
+        assert_eq!(model.feature_importances(), control.feature_importances());
+        #[cfg(feature = "serde")]
+        assert!(serde_json::to_vec(&model).unwrap() == serde_json::to_vec(&control).unwrap());
+        let mut expected = Matrix::zeros((x.nrows(), k));
+        for ((i, j), &id) in leaves.indexed_iter() {
+            let tree::Node::Leaf(values) = &control.trees()[j].nodes()[id] else {
+                panic!("apply returned an internal node");
+            };
+            expected.row_mut(i).scaled_add(1., values);
+        }
+        expected /= control.trees().len() as f64;
+        assert_eq!(model.predict_proba(&columns)?, expected);
+        assert_eq!(model.predict_proba(&x)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_constant_in_the_left_subtree_can_split_the_right_subtree() -> Result<()> {
+    // The best root split isolates six mostly negative rows. Both columns
+    // are then constant on the left, but only the first is constant on the right.
+    let x = Matrix::from_shape_fn((12, 2), |(i, j)| f64::from(i >= [6, 11][j]));
+    let y = Labels::from_shape_fn(12, |i| usize::from((5..11).contains(&i)));
+    let tree = tree::ExtraTreeClassifier::new()
+        .with_max_features(tree::MaxFeatures::All)
+        .fit(&x, &y)?;
+    assert_eq!(tree.n_leaves(), 3);
+    assert_eq!(tree.predict(&array![[1., 0.], [1., 1.]])?, array![1, 0]);
+    Ok(())
+}
+
+#[test]
+fn regression_votes_match_the_scalar_walk_through_partial_blocks() -> Result<()> {
+    let x = Matrix::from_shape_fn((1027, 4), |(i, j)| {
+        if i % 19 == j {
+            f64::NAN
+        } else {
+            ((i * 23 + j * 7) % (31 + j)) as f64
+        }
+    });
+    let y = Vector::from_shape_fn(x.nrows(), |i| (i as f64).sin());
+    let forest = ExtraTreesRegressor::new()
+        .with_n_estimators(13)
+        .with_random_state(19)
+        .fit(&x, &y)?;
+    let mut expected = Vector::zeros(x.nrows());
+    for t in forest.trees() {
+        for (i, &id) in t.apply(&x)?.iter().enumerate() {
+            let tree::Node::Leaf(values) = &t.nodes()[id] else {
+                panic!("apply returned an internal node");
+            };
+            expected[i] += values[0];
+        }
+    }
+    expected /= forest.trees().len() as f64;
+    for n in [1, 3, 4, 5, 511, 512, 513, 1027] {
+        let query = x.slice(ndarray::s![..n, ..]).to_owned();
+        assert_eq!(forest.predict(&query)?, expected.slice(ndarray::s![..n]));
+    }
+    Ok(())
+}
+
+#[test]
 fn fractional_draws_truncate_after_population_balance_and_before_normalization() -> Result<()> {
     let x = Matrix::from_shape_fn((12, 1), |(i, _)| i as f64);
     let y = Labels::from_shape_fn(12, |i| usize::from(i != 0));

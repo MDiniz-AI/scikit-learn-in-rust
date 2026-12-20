@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css">
-  <script src="benchatlas.js?v=2" defer></script>
+  <script src="benchatlas.js?v=3" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -22,7 +22,7 @@
       <p class="eyebrow"><i></i>BenchAtlas study &nbsp; / &nbsp; 18 Dec 2026</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
       <p class="intro">We ran two Rust builds and scikit-learn on 35 datasets. New Rust trained faster than old Rust in 47 of 70 cases. Their outputs matched exactly in 64. Six Ridge fits needed an independent numerical check.</p>
-      <div class="links"><a class="primary" href="?run=v2#results">Open version 2 · 36 datasets ↓</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <div class="links"><a class="primary" href="?run=v2#results">Open version 2 · 36 datasets ↓</a><a href="?run=forest#results">Extra Trees recheck</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -33,6 +33,7 @@
       <div id="counts" aria-live="polite">Compared with old Rust: 47 faster fits, 49 faster responses and 47 lower memory peaks.</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
+      <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
     </figure>
   </div>
 
@@ -69,6 +70,7 @@
         <select id="run">
           <option value="screen">Original screen · 70 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
+          <option value="forest">Extra Trees · 9 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
           <option value="quality">Quality follow-up · 13 cases</option>
         </select>
@@ -109,6 +111,28 @@
   <section id="insights" aria-labelledby="insightsTitle">
     <p class="eyebrow">02 / Follow-ups</p>
     <h2 id="insightsTitle">Which differences held up?</h2>
+    <div class="two" id="forest">
+      <div>
+        <h3>Extra Trees · 85,489 queries, identical predictions</h3>
+        <p>The new Rust build trained and responded faster at the median on all nine holdouts. Across six rounds per dataset, it won <b>52 of 54 fit comparisons</b> and <b>52 of 54 response comparisons</b> against the previous Rust build.</p>
+        <p>Against scikit-learn, Rust trained faster on five datasets, responded faster on seven and used less peak memory on all nine. Scikit-learn still scored better on five, including Fraud. Its average precision there was 0.7951 versus Rust’s 0.7851.</p>
+        <p class="key"><a href="?run=forest#results">Explore all nine cases</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md">Method and ranges</a> · <a href="../research/extra-trees.jsonl" download>Forest trials ↓</a></p>
+      </div>
+      <div>
+        <table class="paired" id="forest-measures">
+          <caption>Previous Rust time ÷ new Rust time · six rounds · 32 trees</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Fit speedup</th><th scope="col">Response speedup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=forest&amp;case=fraud-extra#results">Fraud</a></th><td>3.55×</td><td>2.29×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=mol-extra#results">OGBG-MolHIV</a></th><td>4.90×</td><td>2.18×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=bank-extra#results">Bank</a></th><td>2.84×</td><td>3.14×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=har-extra#results">HAR</a></th><td>1.88×</td><td>1.53×</td></tr>
+            <tr><th scope="row">Median · all 9</th><td>1.88×</td><td>2.45×</td></tr>
+          </tbody>
+        </table>
+        <p>The largest training gain was on the molecular count table. Fit fell from 4,448 to 908 ms, still behind scikit-learn’s 874 ms.</p>
+      </div>
+    </div>
     <div class="two" id="follow-ups">
       <div>
         <h3>Bike Sharing · a better hourly forecast</h3>
@@ -209,6 +233,7 @@
   --csv atlas-v2.csv &gt; atlas-v2.md</code></pre>
     <div class="links">
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
+      <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
       <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
