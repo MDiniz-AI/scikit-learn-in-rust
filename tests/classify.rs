@@ -48,9 +48,65 @@ fn binary_scores_preserve_small_tails_and_match_sparse_and_strided_inputs() -> R
 }
 
 #[test]
+fn binary_batches_match_strided_training_and_scalar_margins() -> Result<()> {
+    let mut x = Matrix::from_shape_fn((63, 57), |(i, j)| {
+        ((i + 3) as f64 * (j + 1) as f64 * 0.071).sin()
+    });
+    let y = Labels::from_shape_fn(x.nrows(), |i| if x[[i, 5]] > 0.1 { 91 } else { 4 });
+    let w = Vector::from_shape_fn(x.nrows(), |i| (i % 7) as f64 / 3.);
+    x.row_mut(7).fill(f64::MAX); // Ignored even if its dot product overflows.
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    for intercept in [false, true] {
+        let cfg = LogisticRegression::new().with_fit_intercept(intercept);
+        let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+        let reference = cfg.fit_with_sample_weight(&strided, &y, &w)?;
+        assert_eq!(fit.weight_matrix(), reference.weight_matrix());
+        assert_eq!(fit.intercept_vec(), reference.intercept_vec());
+        assert_eq!(fit.loss, reference.loss);
+        assert_eq!(fit.n_iter, reference.n_iter);
+        assert_eq!(fit.gradient_norm, reference.gradient_norm);
+        for n in [1, 3, 4, 5, 6, 7, 512, 1027] {
+            let q = Matrix::from_shape_fn((n, x.ncols()), |(i, j)| ((i + 5 * j) as f64).cos());
+            let expected = Matrix::from_shape_fn((n, 1), |(i, _)| {
+                (0..q.ncols()).fold(fit.intercept_vec()[0], |z, j| {
+                    z + q[[i, j]] * fit.weight_matrix()[[0, j]]
+                })
+            });
+            assert_eq!(fit.decision_function(&q)?, expected);
+            let sparse = csr::Features::from(&q).to_csr()?;
+            assert_eq!(fit.predict_proba(&q)?, reference.predict_proba(&sparse)?);
+            assert_eq!(
+                fit.predict_log_proba(&q)?,
+                reference.predict_log_proba(&sparse)?
+            );
+            assert_eq!(fit.predict(&q)?, reference.predict(&sparse)?);
+        }
+        let mut q = Matrix::zeros((5, x.ncols()));
+        let extreme = fit.weight_matrix().row(0).mapv(|v| f64::MAX.copysign(v));
+        q.row_mut(1).assign(&extreme);
+        assert!(fit.predict_proba(&q).is_err());
+        q.row_mut(1).fill(0.);
+        q.row_mut(4).assign(&extreme);
+        assert!(fit.decision_function(&q).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_binary_shards_merge_reproducibly_across_worker_counts() -> Result<()> {
-    let x = Matrix::from_shape_fn((6321, 5), |(i, j)| {
-        ((i * (j + 2) + j) % 29) as f64 / 10. - 1.
+    for width in [5, 29] {
+        check_binary_shards(width)?;
+    }
+    Ok(())
+}
+
+fn check_binary_shards(width: usize) -> Result<()> {
+    let x = Matrix::from_shape_fn((6321, width), |(i, j)| {
+        if j < 5 {
+            ((i * (j + 2) + j) % 29) as f64 / 10. - 1.
+        } else {
+            ((i + 1) as f64 * (j + 1) as f64 * 0.071).sin()
+        }
     });
     let y = Labels::from_shape_fn(x.nrows(), |i| {
         usize::from(x[[i, 0]] + (i as f64).sin() > 0.5)
@@ -66,6 +122,7 @@ fn weighted_binary_shards_merge_reproducibly_across_worker_counts() -> Result<()
     };
     let serial = train(1)?;
     let parallel = train(4)?;
+    assert!(serial.converged);
     assert_eq!(serial.weight_matrix(), parallel.weight_matrix());
     assert_eq!(serial.intercept_vec(), parallel.intercept_vec());
     assert_eq!(serial.loss, parallel.loss);
