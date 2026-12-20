@@ -73,6 +73,7 @@ def test_area_keeps_signed_integer_cancellation_and_extreme_float_scales(step):
         ([0, 1], [tiny, tiny], tiny),
         ([0, 2], [tiny, 0.], tiny),
         ([-2.**1023, 2.**1023], [2.**-1023, 2.**-1023], 2.),
+        ([-2**1023, 2**1023], [2.**-1023, 2.**-1023], 2.),
     ]:
         assert rust.auc(x[::step], y[::step]) == expected
     with pytest.raises(ValueError, match="neither increasing nor decreasing"):

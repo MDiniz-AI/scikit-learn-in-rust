@@ -337,7 +337,7 @@ def auc(x, y):
             widths = np.abs(np.diff(x).astype(float, copy=False))
             heights = (y[:-1] + y[1:]).astype(float, copy=False) * 0.5
             return float(np.sum(widths * heights))
-    except FloatingPointError:
+    except (FloatingPointError, OverflowError):
         return _area_at_float_limits(x, y)
 
 
