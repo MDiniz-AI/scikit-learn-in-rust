@@ -92,34 +92,72 @@ struct Search<'a> {
     weights: &'a Vector,
     options: TreeOptions,
     random: bool,
-    unit_binary: Option<&'a Labels>,
+    unit_gini: Option<&'a Labels>,
+    constant: Vec<bool>,
+    marked: Vec<usize>,
     rng: StdRng,
     features: Vec<usize>,
     sorted: Vec<(f64, usize)>,
 }
 
-// For unit-weight binary Gini, only two counts describe a partition.
-// No sorted buffer, bin allocations or floating-point updates per sample.
-fn binary_partition(
+// Random splits need just one histogram, not a pair of mutable Stats
+// for every threshold. Keep the scratch bounded for many-class targets.
+const COUNT_CLASSES: usize = 32;
+
+fn unit_stats(codes: &Labels, rows: &[usize], stats: &mut Stats) {
+    stats.mass = rows.len() as f64;
+    if stats.bins.len() == 2 {
+        let ones: usize = rows.iter().map(|&i| codes[i]).sum();
+        stats.bins[0] = (rows.len() - ones) as f64;
+        stats.bins[1] = ones as f64;
+    } else {
+        for &i in rows {
+            stats.bins[codes[i]] += 1.;
+        }
+    }
+    stats.moment = stats.bins.iter().map(|v| v * v).sum();
+}
+
+fn count_losses(
     column: ndarray::ArrayView1<'_, f64>,
     rows: &[usize],
     codes: &Labels,
+    parent: &Vector,
     threshold: f64,
     missing_left: bool,
-) -> (usize, usize) {
-    let (mut n, mut positives) = (0, 0);
-    for &i in rows {
-        let left = usize::from(super::raw_left(column[i], threshold, missing_left));
-        n += left;
-        positives += codes[i] & left;
+    minimum: usize,
+) -> Option<(usize, f64, f64)> {
+    let mut counts = [0usize; COUNT_CLASSES];
+    let mut n = 0;
+    if parent.len() == 2 {
+        // Keep both counters in registers, even on skewed binary targets.
+        let mut ones = 0;
+        for &i in rows {
+            let left = usize::from(super::raw_left(column[i], threshold, missing_left));
+            ones += codes[i] & left;
+            n += left;
+        }
+        counts[0] = n - ones;
+        counts[1] = ones;
+    } else {
+        for &i in rows {
+            let left = usize::from(super::raw_left(column[i], threshold, missing_left));
+            counts[codes[i]] += left;
+            n += left;
+        }
     }
-    (n, positives)
-}
-
-fn binary_loss(n: usize, positives: usize) -> f64 {
-    let a = (n - positives) as f64;
-    let b = positives as f64;
-    n as f64 - (a * a + b * b) / n as f64
+    let m = rows.len() - n;
+    if n.min(m) < minimum {
+        return None;
+    }
+    let (mut left, mut right) = (0., 0.);
+    for (&total, &count) in parent.iter().zip(&counts) {
+        let a = count as f64;
+        let b = total - a;
+        left += a * a;
+        right += b * b;
+    }
+    Some((n, n as f64 - left / n as f64, m as f64 - right / m as f64))
 }
 
 impl Search<'_> {
@@ -134,10 +172,14 @@ impl Search<'_> {
             let next = self.rng.random_range(j..self.features.len());
             self.features.swap(j, next);
             let feature = self.features[j];
-            self.sorted.clear();
             let (mut min, mut max, mut missing) = (f64::INFINITY, f64::NEG_INFINITY, 0);
             let column = self.x.column(feature);
-            if self.unit_binary.is_some() {
+            if self.random {
+                // Still draw and swap the feature. A known constant would
+                // have consumed neither the feature budget nor a threshold.
+                if self.constant[feature] {
+                    continue;
+                }
                 for &i in rows {
                     let v = column[i] as f32 as f64;
                     missing += usize::from(v.is_nan());
@@ -145,6 +187,7 @@ impl Search<'_> {
                     max = max.max(v);
                 }
             } else {
+                self.sorted.clear();
                 for &i in rows {
                     let mut v = column[i] as f32 as f64;
                     if v.is_nan() {
@@ -158,6 +201,10 @@ impl Search<'_> {
                 }
             }
             if missing == rows.len() || (missing == 0 && max <= min + 1e-7) {
+                if self.random {
+                    self.constant[feature] = true;
+                    self.marked.push(feature);
+                }
                 continue;
             }
             examined += 1;
@@ -197,21 +244,25 @@ impl Search<'_> {
                     self.rng.random_range(min..max)
                 };
                 let missing_left = missing > 0 && min != max && self.rng.random();
-                if let Some(codes) = self.unit_binary {
-                    let (n, ones) = binary_partition(column, rows, codes, threshold, missing_left);
-                    if large_enough(n) {
-                        let gain = loss
-                            - binary_loss(n, ones)
-                            - binary_loss(rows.len() - n, parent.bins[1] as usize - ones);
-                        candidate(threshold, missing_left, n, gain);
+                if let Some(codes) = self.unit_gini {
+                    if let Some((n, left, right)) = count_losses(
+                        column,
+                        rows,
+                        codes,
+                        &parent.bins,
+                        threshold,
+                        missing_left,
+                        self.options.min_samples_leaf,
+                    ) {
+                        candidate(threshold, missing_left, n, loss - left - right);
                     }
                     continue;
                 }
                 let mut left = Stats::new(self.y, rows[0]);
                 let mut right = parent.clone();
                 let mut n = 0;
-                for &(v, i) in &self.sorted {
-                    if goes_left(v, threshold, missing_left) {
+                for &i in rows {
+                    if super::raw_left(column[i], threshold, missing_left) {
                         move_row(i, &mut left, &mut right);
                         n += 1;
                     }
@@ -314,8 +365,8 @@ pub(super) fn grow(
     let mass = weights.sum();
     // Up to 2^26 rows every squared count and their sum is exact in f64,
     // so integer counts reproduce Stats::add, including split ties.
-    let unit_binary = match y {
-        Target::Classes(codes, 2, Criterion::Gini)
+    let unit_gini = match y {
+        Target::Classes(codes, 2..=COUNT_CLASSES, Criterion::Gini)
             if random && n <= 1 << 26 && weights.iter().all(|&w| w == 1.) =>
         {
             Some(codes)
@@ -328,10 +379,12 @@ pub(super) fn grow(
         weights,
         options,
         random,
-        unit_binary,
+        unit_gini,
+        constant: vec![false; if random { p } else { 0 }],
+        marked: Vec::new(),
         rng: StdRng::seed_from_u64(options.random_state),
         features: (0..p).collect(),
-        sorted: Vec::with_capacity(if unit_binary.is_some() { 0 } else { n }),
+        sorted: Vec::with_capacity(if random { 0 } else { n }),
     };
     let mut tree = Tree {
         nodes: Vec::new(),
@@ -342,8 +395,13 @@ pub(super) fn grow(
     let mut ids: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
     // Partition one array of row IDs in place. Even a very deep, unbalanced
     // tree uses no recursion and never copies the feature matrix at a split.
-    let mut stack = vec![(ids.as_mut_slice(), 0, None::<usize>)];
-    while let Some((rows, depth, parent)) = stack.pop() {
+    let mut stack = vec![(ids.as_mut_slice(), 0, None::<usize>, 0)];
+    while let Some((rows, depth, parent, inherited)) = stack.pop() {
+        // A constant stays constant in both children, but a discovery
+        // below the left child must not leak into its right sibling.
+        for feature in search.marked.drain(inherited..) {
+            search.constant[feature] = false;
+        }
         let id = tree.nodes.len();
         if let Some(parent) = parent
             && let Node::Split { right, .. } = &mut tree.nodes[parent]
@@ -352,8 +410,12 @@ pub(super) fn grow(
         }
         tree.depth = tree.depth.max(depth);
         let mut stats = Stats::new(y, rows[0]);
-        for &i in rows.iter() {
-            stats.add(y, i, weights[i]);
+        if let Some(codes) = search.unit_gini {
+            unit_stats(codes, rows, &mut stats);
+        } else {
+            for &i in rows.iter() {
+                stats.add(y, i, weights[i]);
+            }
         }
         let loss = stats.loss(y);
         if !loss.is_finite() {
@@ -394,8 +456,9 @@ pub(super) fn grow(
             }
         }
         let (left, right) = rows.split_at_mut(cut);
-        stack.push((right, depth + 1, Some(id)));
-        stack.push((left, depth + 1, None));
+        let known = search.marked.len();
+        stack.push((right, depth + 1, Some(id), known));
+        stack.push((left, depth + 1, None, known));
     }
     let total = tree.importance.sum();
     tree.impurity_decrease = total / mass;
