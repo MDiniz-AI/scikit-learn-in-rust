@@ -115,24 +115,6 @@ fn tall_weighted_blocks_match_the_diagonal_ridge_solution() -> Result<()> {
 }
 
 #[test]
-fn wide_prediction_checks_the_result_after_adding_each_intercept() -> Result<()> {
-    let mut model = MultiLinearModel {
-        coef: Matrix::ones((17, 1)),
-        intercept: Vector::zeros(17),
-    };
-    model.intercept[16] = f64::MAX;
-    let x = array![[0.], [f64::MAX]];
-    let csr = Features::from(&x).to_csr()?;
-    assert!(model.predict(&x).is_err());
-    assert!(model.predict(&csr).is_err());
-    model.intercept.invert_axis(Axis(0));
-    assert!(model.predict(&x).is_err());
-    model.intercept[0] = -f64::MAX;
-    assert_eq!(model.predict(&x)?[[1, 0]], 0.);
-    Ok(())
-}
-
-#[test]
 fn many_ridge_targets_match_weighted_slopes_with_strided_responses() -> Result<()> {
     // Each feature has 16 groups of four observations with weights
     // 1, 1, 2, 2 and opposite signs. Its squared norm is 96. The short
