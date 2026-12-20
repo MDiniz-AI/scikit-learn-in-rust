@@ -13,6 +13,7 @@ pub struct Isolation(FittedIsolationForest);
 #[pymethods]
 impl Isolation {
     #[new]
+    #[pyo3(signature = (x, n_estimators, max_samples, contamination, seed, bootstrap=true))]
     fn new(
         py: Python<'_>,
         x: &MissingInput,
@@ -20,15 +21,18 @@ impl Isolation {
         max_samples: Option<usize>,
         contamination: Option<f64>,
         seed: u64,
+        bootstrap: bool,
     ) -> PyResult<Self> {
         let config = IsolationForest::new()
             .with_n_estimators(n_estimators)
             .with_max_samples(max_samples)
             .with_contamination(contamination)
             .with_random_state(seed);
-        py.detach(|| match &x.0 {
-            Storage::Dense(x) => config.fit_with_replacement(x),
-            Storage::Sparse(x) => config.fit_sparse_with_replacement(x),
+        py.detach(|| match (&x.0, bootstrap) {
+            (Storage::Dense(x), true) => config.fit_with_replacement(x),
+            (Storage::Sparse(x), true) => config.fit_sparse_with_replacement(x),
+            (Storage::Dense(x), false) => config.fit(x),
+            (Storage::Sparse(x), false) => config.fit_sparse(x),
         })
         .map(Self)
         .map_err(invalid)

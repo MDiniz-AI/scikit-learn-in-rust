@@ -107,7 +107,8 @@ def test_shared_scalar_defaults_match_reference():
                 if isinstance(a, float) and isinstance(b, float) and np.isnan(a) and np.isnan(b):
                     continue
                 differences.append(f"{name}.{key}: {a!r} vs {b!r}")
-    assert not differences, "\n".join(differences)
+    # Omission keeps the former Rust sampling and seeded predictions.
+    assert differences == ["IsolationForest.bootstrap: True vs False"], "\n".join(differences)
 
 
 def _api_gaps():
