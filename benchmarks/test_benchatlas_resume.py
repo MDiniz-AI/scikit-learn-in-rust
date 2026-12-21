@@ -177,5 +177,112 @@ class PrefixTests(unittest.TestCase):
             self.validate(encode(self.host, row))
 
 
+    def diagnostic_fixture(self, estimator, single_reference=True):
+        host, rows, _, _ = fixture(4)
+        row = rows[0]
+        row["estimator"] = estimator
+        if estimator == "LogisticRegression":
+            row["model"] = "linear"
+            for trial in row["trials"]:
+                for engine in ENGINES:
+                    trial[engine]["iterations"] = 7 if engine == "sklearn" else 4
+        elif estimator == "KMeans":
+            row["model"] = "cluster"
+            for trial in row["trials"]:
+                for engine in ENGINES:
+                    trial[engine].update(iterations=5, inertia=1.5,
+                                         centers_sha256="a" * 64)
+        selection = tuple((r["name"], r["model"], r["tag"]) for r in rows)
+        references = deepcopy(rows)
+        if single_reference:
+            for reference in references:
+                reference["trials"] = reference["trials"][:1]
+        screen = encode({"benchmark_version": 6}, *references)
+        host["screen_sha256"] = sha256(screen).hexdigest()
+        return host, rows, references, screen, selection
+
+    def test_repeated_rounds_against_one_round_reference(self):
+        for estimator in ("Ridge", "LogisticRegression", "KMeans"):
+            host, rows, _, screen, selection = self.diagnostic_fixture(estimator)
+            original = encode(host, *rows)
+            validated = self.validate(original, screen=screen, selection=selection,
+                                      expected_host=host)
+            self.assertEqual(validated.data, original)
+            self.assertEqual(validated.completed, selection)
+            self.assertEqual(validated.remaining, ())
+
+    def test_control_and_candidate_warnings(self):
+        host, rows, _, screen, selection = self.diagnostic_fixture("Ridge")
+        for engine in ENGINES:
+            for missing in (False, True):
+                row = deepcopy(rows[0])
+                trial = row["trials"][-1][engine]
+                if missing:
+                    del trial["warnings"]
+                else:
+                    trial["warnings"] = ["stopped early"]
+                with self.subTest(engine=engine, missing=missing):
+                    with self.assertRaisesRegex(ValueError, f"{engine} warnings"):
+                        self.validate(encode(host, row), screen=screen, selection=selection,
+                                      expected_host=host)
+
+    def test_logistic_diagnostics_against_frozen_controls(self):
+        host, rows, _, screen, selection = self.diagnostic_fixture("LogisticRegression")
+        for engines in (("sklearn",), ("rust", "baseline")):
+            for missing in (False, True):
+                row = deepcopy(rows[0])
+                for trial in row["trials"]:
+                    for engine in engines:
+                        if missing:
+                            del trial[engine]["iterations"]
+                        else:
+                            trial[engine]["iterations"] = 0
+                with self.subTest(engines=engines, missing=missing):
+                    with self.assertRaisesRegex(ValueError, "iterations"):
+                        self.validate(encode(host, row), screen=screen, selection=selection,
+                                      expected_host=host)
+
+    def test_lloyd_diagnostics_even_when_both_rust_workers_agree(self):
+        host, rows, _, screen, selection = self.diagnostic_fixture("KMeans")
+        for engines in (("sklearn",), ("rust", "baseline")):
+            for field, wrong in (("centers_sha256", "b" * 64), ("inertia", 2.),
+                                 ("iterations", 0)):
+                for missing in (False, True):
+                    row = deepcopy(rows[0])
+                    for engine in engines:
+                        model = row["trials"][-1][engine]
+                        if missing:
+                            del model[field]
+                        else:
+                            model[field] = wrong
+                    with self.subTest(engines=engines, field=field, missing=missing):
+                        with self.assertRaisesRegex(ValueError, field):
+                            self.validate(encode(host, row), screen=screen, selection=selection,
+                                          expected_host=host)
+
+    def test_missing_required_frozen_diagnostic(self):
+        host, rows, frozen, _, selection = self.diagnostic_fixture("KMeans")
+        del frozen[0]["trials"][0]["baseline"]["centers_sha256"]
+        screen = encode({"benchmark_version": 6}, *frozen)
+        host["screen_sha256"] = sha256(screen).hexdigest()
+        with self.assertRaisesRegex(ValueError, "missing baseline centers_sha256"):
+            self.validate(encode(host, rows[0]), screen=screen, selection=selection,
+                          expected_host=host)
+
+    def test_matching_round_reference_diagnostics(self):
+        host, rows, frozen, _, selection = self.diagnostic_fixture(
+            "Ridge", single_reference=False)
+        for row in (rows[0], frozen[0]):
+            row["trials"][2]["sklearn"]["warnings"] = ["round three"]
+        screen = encode({"benchmark_version": 6}, *frozen)
+        host["screen_sha256"] = sha256(screen).hexdigest()
+        self.validate(encode(host, rows[0]), screen=screen, selection=selection,
+                      expected_host=host)
+        rows[0]["trials"][2]["sklearn"]["warnings"] = []
+        with self.assertRaisesRegex(ValueError, "changed sklearn warnings"):
+            self.validate(encode(host, rows[0]), screen=screen, selection=selection,
+                          expected_host=host)
+
+
 if __name__ == "__main__":
     unittest.main()
