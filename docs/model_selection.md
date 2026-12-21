@@ -180,7 +180,7 @@ R² in this example.
 
 | Prediction task | Supported names |
 |---|---|
-| Classification | `accuracy`, `balanced_accuracy` |
+| Classification | `accuracy`, `balanced_accuracy`, `matthews_corrcoef` |
 | Binary positive label `1` | `precision`, `recall`, `f1` |
 | Single-label classification | `precision`, `recall` or `f1` with `_micro`, `_macro` or `_weighted` appended |
 | Binary ranking | `average_precision`, `roc_auc` |
@@ -226,6 +226,30 @@ p, r, f, support = precision_recall_fscore_support(
 assert support.tolist() == [1, 9]
 assert r.tolist() == [0., 1.]
 ```
+
+What if a detector catches the one alert and raises one false alarm?
+Accuracy stays at 90%, but the predictions now tell us something about
+the true labels. The Matthews correlation rises from zero to 2/3.
+
+```python
+from math import isclose
+from sklearn_rust.metrics import accuracy_score, matthews_corrcoef
+
+y = ["normal"] * 9 + ["alert"]
+always_normal = ["normal"] * 10
+detector = ["normal"] * 8 + ["alert"] * 2
+assert accuracy_score(y, always_normal) == accuracy_score(y, detector) == .9
+assert matthews_corrcoef(y, always_normal) == 0.
+assert isclose(matthews_corrcoef(y, detector), 2 / 3)
+```
+
+Use `scoring="matthews_corrcoef"` in either search or in
+`TunedThresholdClassifierCV`. The metric works with two or more classes
+and needs no positive label. A constant target or prediction scores zero.
+Weights must be finite, nonnegative and not all zero. Rust tracks class
+totals instead of building a square confusion matrix. It centers the
+calculation before scaling: for two correct labels with weights `1` and
+`1e-20`, the correlation stays 1 where scikit-learn 1.10 rounds it to 0.
 
 Use `scoring="f1_macro"` in either search to give each class equal
 weight. `f1_weighted` weights each F1 by the true class support.

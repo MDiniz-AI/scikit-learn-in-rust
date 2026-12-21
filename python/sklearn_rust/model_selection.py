@@ -229,6 +229,7 @@ _Scoring = str | Callable[..., float] | None
 _PREDICTION_METRICS = {
     "accuracy": metrics.accuracy_score,
     "balanced_accuracy": metrics.balanced_accuracy_score,
+    "matthews_corrcoef": metrics.matthews_corrcoef,
     **{name + suffix: partial(metric, average=average)
        for name, metric in (("precision", metrics.precision_score), ("recall", metrics.recall_score),
                             ("f1", metrics.f1_score))
@@ -860,10 +861,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
     def _score_fn(self, positive):
         if callable(self.scoring):
             return self.scoring
-        if self.scoring == "accuracy":
-            return metrics.accuracy_score
-        if self.scoring == "balanced_accuracy":
-            return metrics.balanced_accuracy_score
+        if self.scoring in ("accuracy", "balanced_accuracy", "matthews_corrcoef"):
+            return _PREDICTION_METRICS[self.scoring]
         if self.scoring == "f1":
             return lambda yt, yp: metrics.f1_score(yt, yp, pos_label=positive)
         raise ValueError(f"Unsupported scoring: {self.scoring}")
