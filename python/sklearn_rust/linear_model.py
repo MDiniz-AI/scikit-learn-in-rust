@@ -375,12 +375,10 @@ class _RidgeLabels(_LinearClassifier):
         k = len(self.classes_)
         if not x.flags.c_contiguous or n * max(p, k) > 2**31 - 1:
             return n, 1
-        # Aim for 2 MiB of input and scores before alignment. A short tail
-        # can switch the matrix product and flip near ties. Like gemm_scores,
-        # require 256+ rows and 2**21 products in every multiclass block.
-        rows = (1 << 18) // (p + k)
-        if k > 2:
-            rows = max(rows, ((1 << 21) - 1) // (p * k) + 1)
+        # A short tail can switch the matrix product and flip near ties.
+        # Target twice the gemm_scores threshold (2**21 products) for
+        # multiclass blocks. Binary margins use the ordinary dense path.
+        rows = _QUERY_VALUES // p if k == 2 else ((1 << 22) - 1) // (p * k) + 1
         batch = max(1, (rows + 255) // 256) * 256
         return batch, batch
 
