@@ -347,7 +347,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  ['screen',70],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
-                 ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['ridge',6],
+                 ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['wide',3],['widecheck',3],['ridge',6],
                  ['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4],
              ]) {
                  choose('run',run);
@@ -525,6 +525,15 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      !el('check').textContent.includes('output hashes match') || el('calls').rows.length!==21 ||
                      !el('jsonl').href.endsWith('/research/first-maximum.jsonl')))
                      throw Error('the first-maximum study or its margin check is missing');
+                 if(run==='wide' || run==='widecheck') {
+                     const repeat=run==='widecheck';
+                     const increase=[...el('numbers').rows].find(r=>r.cells[0].textContent.startsWith('Query increase'));
+                     if(el('variant').value!=='fashion-ridge_class' || !el('measure').textContent.includes('same native extension') ||
+                        !el('check').textContent.includes('margin change: 0.00e+0') ||
+                        increase.cells[2].textContent!==(repeat?'0.29':'0.32') ||
+                        !el('jsonl').href.endsWith(`/research/ridge-query-wide${repeat?'-confirm':''}.jsonl`))
+                         throw Error('the wide Ridge study, margin check or query memory is missing');
+                 }
                  if(run==='ridge' &&
                     (el('variant').value!=='m5-ridge' || !el('shape').textContent.includes('28 targets') ||
                      !el('check').textContent.includes('Largest change between Rust predictions') ||
@@ -4077,6 +4086,21 @@ pub fn live() -> Result<()> {
         "research/first-maximum.jsonl",
         "research/first-maximum-pilot.jsonl",
         "research/first-maximum-resident.jsonl",
+        "research/ridge-query-wide.jsonl",
+        "research/ridge-query-wide-confirm.jsonl",
+        "research/ridge-query-wide-resident.jsonl",
+        "research/ridge-query-first.jsonl",
+        "research/ridge-query.jsonl",
+        "research/ridge-query-confirm.jsonl",
+        "research/ridge-query-resident.jsonl",
+        "research/ridge-query-pilot.jsonl",
+        "research/ridge-query-products.jsonl",
+        "research/ridge-query-products-confirm.jsonl",
+        "research/ridge-query-products-resident.jsonl",
+        "research/ridge-query-small-before.jsonl",
+        "research/ridge-query-small-first.jsonl",
+        "research/ridge-query-small-after.jsonl",
+        "research/ridge-query-small-wide.jsonl",
         "research/ridge-products.jsonl",
         "research/ridge-products-classifiers.jsonl",
         "research/ridge-output-check.jsonl",
