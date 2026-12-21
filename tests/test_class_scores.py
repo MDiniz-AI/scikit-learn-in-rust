@@ -44,6 +44,27 @@ def test_binary_label_identity_before_encoding_and_unweighted_support():
         rust.f1_score(y, pred)
 
 
+def test_matthews_handles_predicted_only_classes_and_strided_weights():
+    y = np.array(["rare", "rare", "normal", "normal", "normal", "other"])
+    pred = ["rare", "new", "normal", "rare", "normal", "normal"]
+    w = np.array([0., .25, .5, 1., 2., 3.])[::-1]
+    expected = metrics.matthews_corrcoef(y, pred, sample_weight=w)
+    assert rust.matthews_corrcoef(y[:, None], pred, sample_weight=w) == pytest.approx(expected)
+    assert rust.matthews_corrcoef(y, ["normal"] * len(y)) == 0.
+    with pytest.warns(UserWarning, match="single label"):
+        assert rust.matthews_corrcoef(["a"], ["a"]) == 0.
+
+
+def test_matthews_preserves_wide_labels_and_rare_classes():
+    y = np.array([2**63, 2**63 + 1], dtype=np.uint64)
+    w = [np.finfo(float).max, np.nextafter(0., 1.)]
+    assert rust.matthews_corrcoef(y, y[::-1], sample_weight=w) == -1.
+    assert rust.matthews_corrcoef(y, y, sample_weight=w) == 1.
+    for bad in ([1.], [-1., 2.], [0., 0.], [1., np.inf], [np.nan, 0.]):
+        with pytest.raises(ValueError):
+            rust.matthews_corrcoef(y, y, sample_weight=bad)
+
+
 def test_undefined_metrics_warn_only_for_the_requested_component():
     with pytest.warns(UndefinedMetricWarning, match="Precision") as caught:
         assert rust.precision_score([1, 0], [0, 0]) == 0.
