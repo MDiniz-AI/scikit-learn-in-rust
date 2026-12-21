@@ -17,6 +17,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
   in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.
+- Replay archived BenchAtlas Extra Trees response comparisons offline with
+  `python3 -S benchmarks/benchatlas_forest_lanes_replay.py docs/research/forest-lanes.jsonl` ([#686](https://github.com/dmoliveira/scikit-learn-in-rust/issues/686)).
 - Replay the BenchAtlas ECG training decision grid offline with
   `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
 - Integrate increasing or decreasing curve coordinates with Python
