@@ -41,6 +41,9 @@ def validate_trial(trial, repeats, cpu=False, online=False):
             if online != ("replay" in run) or (online and any(
                     "cpu_trials_ms" in s or "cpu_median_ms" in s for s in phases.values())):
                 raise ValueError(f"inconsistent {engine} CPU scope")
+            if online and any(run["fit"][k] != run["predict"][k]
+                              for k in ("baseline_mib", "peak_mib", "extra_mib")):
+                raise ValueError(f"inconsistent {engine} replay RSS")
             clocks = {"replay": run["replay"]} if online else phases
             for phase, stats in clocks.items():
                 times = stats.get("cpu_trials_ms", [])
@@ -151,6 +154,10 @@ def verify_replay(host, rows, screen):
         raise ValueError("changed replay setting: psutil")
     if previous.get("check_bytecode") and not host.get("check_bytecode"):
         raise ValueError("missing replay bytecode check")
+    if host.get("benchmark_version", 0) >= 7:
+        for field in ("cpu", "host", "cpu_timer", "cpu_resolution_s"):
+            if host.get(field) != previous.get(field):
+                raise ValueError(f"changed clock comparison setting: {field}")
     cases = {(r["name"], r["model"], r["tag"]): r for r in frozen}
     if len(cases) != len(frozen):
         raise ValueError("expected unique cases in the reference screen")
@@ -178,6 +185,10 @@ def verify_replay(host, rows, screen):
                         raise ValueError(f"{key}: changed {engine} {field}")
         if host.get("benchmark_version", 0) >= 4:
             for trial, original in zip(row["trials"], ref["trials"], strict=True):
+                # The recorder inserts engines in execution order. A different
+                # order can change which worker runs under load in a short screen.
+                if host["benchmark_version"] >= 7 and list(trial) != list(original):
+                    raise ValueError(f"{key}: changed engine order")
                 if trial["baseline"]["extension_sha256"] != original["baseline"]["extension_sha256"]:
                     raise ValueError(f"{key}: changed historical Rust extension")
                 wrapper = original["baseline"].get("wrapper_sha256")
@@ -281,6 +292,46 @@ def repeated_wins(rows, prior):
         ]
         yield (f"| {label} | {len(before)} | {len(now)} | {len(before & now)} | "
                f"{len(before - now)} | {len(now - before)} |")
+
+
+def clock_gaps(rows, engine, phase):
+    """Excess milliseconds for batch cases slower on both clocks."""
+    gaps = {}
+    for row in rows:
+        if row["model"] == "online":
+            continue
+        elapsed, cpu = (measure(row, "rust", phase) - measure(row, engine, phase)
+                        for measure in (timing, cpu_time))
+        if elapsed > 0 and cpu > 0:
+            gaps[row["name"], row["model"], row["tag"]] = (elapsed, cpu)
+    return gaps
+
+
+def repeated_gaps(rows, prior):
+    yield "\n### Which time gaps persisted on both clocks?\n"
+    yield ("A gap requires strictly higher elapsed **and** process CPU time for new Rust "
+           "on a batch case. Repeated gaps match the dataset, model, variant, phase and "
+           "reference across screens. Interleaved replays have no per-phase CPU time. "
+           "These counts help prioritize paired measurements; timing variation still matters.\n")
+    yield "| Reference | Phase | Prior | Current | Repeated |"
+    yield "|---|---|---:|---:|---:|"
+    cases = {(r["name"], r["model"], r["tag"]): r for r in rows}
+    details = []
+    for engine, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        for phase, name in (("fit", "Fit"), ("predict", "Response")):
+            before = clock_gaps(prior, engine, phase)
+            now = clock_gaps(rows, engine, phase)
+            both = before.keys() & now.keys()
+            yield f"| {label} | {name} | {len(before)} | {len(now)} | {len(both)} |"
+            for key in sorted(both, key=lambda k: (-now[k][1], k)):
+                times = " | ".join(f"{t:.3f}" for t in (*before[key], *now[key]))
+                details.append(f"| {label} | {name} | {title(cases[key])} | {times} |")
+    if details:
+        yield ("\nAll repeated gaps in milliseconds, sorted by current CPU excess within each "
+               "group. Each difference uses that screen’s own candidate and reference.\n")
+        yield "| Reference | Phase | Case | Prior elapsed | Prior CPU | Current elapsed | Current CPU |"
+        yield "|---|---|---|---:|---:|---:|---:|"
+        yield from details
 
 
 def cpu_comparisons(rows):
@@ -442,6 +493,8 @@ def render(host, rows, old, new, *, prior=None):
         yield from comparisons(rows, joint=version >= 4)
         if version >= 5 and prior is not None:
             yield from repeated_wins(rows, prior)
+            if version >= 7:
+                yield from repeated_gaps(rows, prior)
         yield "\n## All datasets\n"
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
