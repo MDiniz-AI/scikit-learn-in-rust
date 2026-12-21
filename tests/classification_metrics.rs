@@ -4,6 +4,40 @@ use sklearn_rust::{
 };
 
 #[test]
+fn matthews_uses_all_class_margins_and_handles_constant_predictions() {
+    use native::matthews_corrcoef as mcc;
+    let y = array![4, 4, 4, usize::MAX, usize::MAX, 9];
+    let pred = array![4, 4, 9, usize::MAX, 9, 9];
+    // Four hits; actual counts 3,2,1 and predicted counts 2,1,3.
+    assert_eq!(mcc(&y, &pred, None), Ok(13. / 22.));
+    assert_eq!(mcc(&y, &Labels::zeros(6), None), Ok(0.));
+    let w = array![1., 3., 1., 0.];
+    let y = array![0, 1, 1, 0];
+    let pred = array![0, 1, 0, 0];
+    assert!((mcc(&y, &pred, Some(&w)).unwrap() - (3_f64 / 8.).sqrt()).abs() < 1e-15);
+    assert!(mcc(&pred, &Labels::zeros(3), None).is_err());
+    assert!(mcc(&y, &pred, Some(&Vector::zeros(4))).is_err());
+}
+
+#[test]
+fn matthews_keeps_rare_classes_when_squares_round_away_or_overflow() {
+    use native::matthews_corrcoef as mcc;
+    let y = array![0, 1];
+    for w in [
+        array![1., 1e-200],
+        array![f64::MAX, f64::MAX],
+        array![f64::from_bits(1), f64::MAX],
+    ] {
+        assert_eq!(mcc(&y, &y, Some(&w)), Ok(1.));
+        assert_eq!(mcc(&y, &array![1, 0], Some(&w)), Ok(-1.));
+    }
+    // Nearly all mass belongs to class 0. Swapping the other two
+    // observations loses half of the limiting correlation.
+    let w = array![1., 1e-20, 1e-20];
+    assert_eq!(mcc(&array![0, 1, 2], &array![0, 2, 1], Some(&w)), Ok(0.5));
+}
+
+#[test]
 fn selected_classes_include_cross_boundary_errors_and_pool_before_dividing() {
     use native::precision_recall_fscore_support as scores;
     let y = array![usize::MAX, 4, 4, 7, 7, 8];

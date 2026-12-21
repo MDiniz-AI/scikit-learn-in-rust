@@ -14,6 +14,15 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Score binary and multiclass predictions with weighted `matthews_corrcoef`
+  in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
+  or use the score to select search candidates and tune a binary cutoff.
+- Replay archived BenchAtlas Extra Trees response comparisons offline with
+  `python3 -S benchmarks/benchatlas_forest_lanes_replay.py docs/research/forest-lanes.jsonl` ([#686](https://github.com/dmoliveira/scikit-learn-in-rust/issues/686)).
+- Replay the BenchAtlas ECG training decision grid offline with
+  `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
+- Integrate increasing or decreasing curve coordinates with Python
+  `metrics.auc`. [Compare precision–recall area with average precision](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - `roc_auc_score(max_fpr=...)` and Rust’s `partial_roc_auc_score` measure
   standardized binary ROC area under a false positive rate limit.
   [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
@@ -48,10 +57,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
   replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.
-- [Explore BenchAtlas v6](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v6#results)
-  on 36 datasets. Compare elapsed time, process CPU time and memory
-  for training and prediction. See which wins repeated against scikit-learn or
-  historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6)
+- [Explore BenchAtlas v7](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v7#results)
+  on 36 datasets. Compare scores, training time, response time and peak memory.
+  See which fits and responses took longer than scikit-learn or historical
+  Rust on both clocks in v6 and v7. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7)
   or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
   and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
@@ -72,6 +81,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Changed
 
+- Dense binary logistic training applies four residuals in sample order
+  in one pass through the gradient. [Nine binary datasets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md)
+  used less fit CPU than previous Rust in 50 of 54 comparisons. The two
+  fresh-worker runs on IEEE-CIS split evenly.
 - The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
   includes both clocks and repeated predictions from resident models.
   The candidate saved 7.39% training CPU on Fraud but increased response
@@ -130,6 +143,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Sparse `MultinomialNB` visits each term's class weights together.
   On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md),
   `predict_proba` took 15.5 ms instead of 52.5 ms with identical probabilities.
+  For two-class models it now keeps both scores local to each row.
+  On [25,000 IMDb reviews](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md),
+  response time fell from 16.62 to 6.83 ms with identical probabilities.
 - [Dense multinomial logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md)
   batches adjacent training rows and queries, preserving the order of
   additions in the scores and gradients. On HAR, fit and response each
@@ -147,6 +163,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Fixed
 
+- `metrics.auc` preserves differences between large signed integer heights
+  and handles finite areas even when a width overflows or a half-height
+  underflows in float64.
 - `LogisticRegressionCV` clips log scores at probability precision during
   selection and in `score`. Previously, [two penalties with identical
   probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)

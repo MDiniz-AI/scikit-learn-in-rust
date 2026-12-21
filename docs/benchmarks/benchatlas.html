@@ -7,8 +7,8 @@
   <meta name="description" content="Compare two Rust builds and scikit-learn on 36 BenchAtlas datasets. Inspect quality, elapsed and CPU time for training and prediction, and peak memory. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css?v=4">
-  <script src="benchatlas.js?v=15" defer></script>
+  <link rel="stylesheet" href="benchatlas.css?v=6">
+  <script src="benchatlas.js?v=17" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -19,10 +19,10 @@
 <main class="wrap">
   <div class="lead">
     <div>
-      <p class="eyebrow"><i></i>BenchAtlas v6 &nbsp; / &nbsp; 20 Dec 2026 UTC</p>
+      <p class="eyebrow"><i></i>BenchAtlas v7 &nbsp; / &nbsp; 20–21 Dec 2026 UTC</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
-      <p class="intro">Across 36 datasets, Rust matched or beat scikit-learn’s score in 58 of 71 cases. In 29 of those, it also trained faster, answered faster and used less peak memory. These counts come from one round on one machine.</p>
-      <div class="links"><a class="primary" href="?run=v6#results">Explore all 71 cases ↓</a><a href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <p class="intro">Rust matched or beat scikit-learn’s score on 58 of 71 cases. On 33 it also trained faster, responded faster and used less peak memory. See which gaps persisted across two runs on 36 datasets.</p>
+      <div class="links"><a class="primary" href="?run=v7#results">Explore all 71 cases ↓</a><a href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -30,17 +30,21 @@
         <label for="versus">Compare with</label>
         <select id="versus" disabled><option value="baseline">Old Rust</option><option value="sklearn">Python · scikit-learn</option></select>
       </div>
-      <div id="counts" aria-live="polite">Compared with scikit-learn: 44 faster fits, 50 faster responses and 65 lower memory peaks.</div>
+      <div id="counts" aria-live="polite">Compared with scikit-learn: 45 faster fits, 54 faster responses and 63 lower memory peaks.</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
+      <p class="key" id="v7OverviewNote" hidden>Includes the <a href="?run=v7&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#recurring">Which gaps repeated on both clocks?</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v7/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v6OverviewNote" hidden>Includes the <a href="?run=v6&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v6/report.md#worker-cpu-time">Compare CPU time →</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v6/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v5OverviewNote" hidden>Includes the <a href="?run=v5&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v5/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v4OverviewNote" hidden>Includes the <a href="?run=v4&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v4/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v3OverviewNote" hidden>Includes the <a href="?run=v3&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v3/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
+      <p class="key" id="termsOverviewNote" hidden>Two text holdouts, six rounds each. Open “All timed calls” for separate sparse input costs. <a href="#terms">Why did IMDb improve?</a></p>
       <p class="key" id="lanesOverviewNote" hidden>Eight queries at a time, six rounds per holdout. Times here are elapsed. <a href="#lanes">How much CPU did it save?</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
+      <p class="key" id="gradientsOverviewNote" hidden>Nine binary fits and one multiclass control. <a href="#gradients">What did a second run confirm?</a></p>
+      <p class="key" id="recheckOverviewNote" hidden>Six more rounds on the same four inputs. <a href="#recheck">How did the CPU times change?</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
       <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
@@ -81,7 +85,7 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
-    <p id="v6">Version 6 compares Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/bf95fd5ee4d76bdcd886e33f48d98c1356fe587f"><code>bf95fd5e</code></a> with scikit-learn 1.10.0. Open the first table to see which wins repeated from <a id="v5" href="?run=v5#results">version 5</a>. Under “All timed calls”, switch between elapsed time and the CPU time spent on those same calls.</p>
+    <p id="v7">Version 7 compares Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/bb63a3cafebbc47f8062961d001f1bbe1bc48ede"><code>bb63a3ca</code></a> with scikit-learn 1.10.0. Open the tables to see which wins repeated from <a id="v6" href="?run=v6#results">version 6</a> and which fits or responses took longer on both clocks in both runs. Under “All timed calls”, switch between elapsed time and process CPU time.</p>
     <details id="joint" hidden>
       <summary id="jointTitle"></summary>
       <table class="paired" aria-describedby="jointNote">
@@ -106,6 +110,22 @@
       <p class="key">Electricity has one CPU measurement per replay. A tie counts for neither clock. Clock overhead can affect very short calls.</p>
       <p id="clockDifferences"></p>
     </details>
+    <details id="recurring" hidden>
+      <summary id="recurringTitle"></summary>
+      <div class="versus">
+        <label for="gapPhase">Phase</label>
+        <select id="gapPhase">
+          <option value="fit">Fit</option>
+          <option value="predict">Response</option>
+        </select>
+        <a href="#overview">Change comparison ↑</a>
+      </div>
+      <p id="recurringNote" class="key" aria-live="polite"></p>
+      <table id="recurringTable" class="paired" aria-describedby="recurringNote" hidden>
+        <caption>Extra milliseconds for Rust, largest current CPU gap first. Open either run to inspect the timed calls.</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">Run</th><th scope="col">Elapsed</th><th scope="col">CPU</th></tr></thead>
+      </table>
+    </details>
     <details id="gaps" hidden>
       <summary id="gapTitle"></summary>
       <div class="versus">
@@ -127,16 +147,20 @@
     <div class="controls">
       <label>Recording
         <select id="run">
+          <option value="v7">Version 7 · 71 cases</option>
           <option value="v6">Version 6 · 71 cases</option>
           <option value="v5">Version 5 · 71 cases</option>
           <option value="v4">Version 4 · 71 cases</option>
           <option value="v3">Version 3 · 71 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
           <option value="screen">Original screen · 70 cases</option>
+          <option value="terms">Sparse text counts · 2 cases</option>
           <option value="lanes">Extra Trees paths · 9 cases</option>
           <option value="forest">Extra Trees blocks · 9 cases</option>
           <option value="paths">Isolation Forest · 6 cases</option>
           <option value="housing">Housing · 2 recipes</option>
+          <option value="gradients">Logistic gradients · 10 cases</option>
+          <option value="recheck">Logistic recheck · 4 cases</option>
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="softmax">Multiclass logistic · 2 cases</option>
           <option value="query">Logistic query memory · 5 cases</option>
@@ -177,6 +201,7 @@
               <option value="cpu">Process CPU milliseconds</option>
             </select>
           </label>
+          <p class="key" id="csrNote" hidden>Fit and response already include input conversion. The two CSR columns time that step separately for the Rust wrappers. A dash means no separate measurement.</p>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Individual trial timings">
             <table><thead><tr id="callColumns"></tr></thead><tbody id="calls"></tbody></table>
           </div>
@@ -194,6 +219,25 @@
   <section id="insights" aria-labelledby="insightsTitle">
     <p class="eyebrow">02 / Follow-ups</p>
     <h2 id="insightsTitle">Which differences held up?</h2>
+    <div class="two" id="terms">
+      <div>
+        <h3>Two scores per movie review</h3>
+        <p>For two classes, sparse MultinomialNB can keep both scores local while it reads a document. Predicting probabilities for 25,000 IMDb reviews took <b>6.83 ms</b>, down from 16.62 ms. Scikit-learn took 13.39 ms.</p>
+        <p>Rust answered sooner and used less CPU in all six rounds against both references. Scikit-learn still trained faster in four rounds and used less memory in all six. On the 20-class News control, it answered faster in five.</p>
+        <p class="key"><a href="?run=terms&amp;case=imdb-nb&amp;vs=sklearn#results">Compare IMDb with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md">Paired ranges and sparse input costs</a></p>
+      </div>
+      <div>
+        <table class="paired" id="terms-measures">
+          <caption>Median response CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=terms&amp;case=imdb-nb#results">IMDb</a></th><td>16.549</td><td>6.772</td><td>13.347</td></tr>
+            <tr><th scope="row"><a href="?run=terms&amp;case=news-nb#results">News</a></th><td>5.614</td><td>5.238</td><td>4.770</td></tr>
+          </tbody>
+        </table>
+        <p class="key">The two Rust builds returned the same 200,640 probabilities. All three engines scored 0.818960 accuracy on IMDb and 0.671604 macro F1 on News.</p>
+      </div>
+    </div>
     <div class="two" id="lanes">
       <div>
         <h3>Extra Trees · when one path ends early</h3>
@@ -375,6 +419,27 @@
         </table>
         <p>Each engine tried four penalties on three training windows. The selected models use a tighter tolerance. The v6 cases keep the default settings.</p>
         <p class="key">Inspect defaults: <a href="?run=v6&amp;case=fraud-linear#results">Fraud</a> · <a href="?run=v6&amp;case=ieee-linear#results">IEEE-CIS</a></p>
+      </div>
+    </div>
+    <div class="two" id="gradients">
+      <div>
+        <h3>One gradient pass for four training rows</h3>
+        <p>Dense binary logistic regression now adds four contributions to each slope in sample order. Both Rust builds returned the same 879,182 probabilities, including the multiclass control.</p>
+        <p>Across nine binary datasets the new build used less training CPU in <b>50 of 54 pairs</b> against previous Rust, but only 16 against scikit-learn. It finished sooner in 40 and nine pairs respectively.</p>
+        <p class="key"><a href="?run=gradients&amp;case=ieee-linear&amp;vs=sklearn#results">Compare IEEE-CIS with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md">Reproduce the study</a></p>
+      </div>
+      <div id="recheck">
+        <table class="paired" id="recheck-measures">
+          <caption>Second run · median fit CPU in ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=har-linear#results">HAR</a></th><td>722.01</td><td>757.56</td><td>275.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=ieee-linear#results">IEEE-CIS</a></th><td>1,345.81</td><td>1,332.73</td><td>900.58</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=fraud-linear#results">Fraud</a></th><td>120.90</td><td>113.65</td><td>88.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=cancer-linear#results">Cancer</a></th><td>0.34</td><td>0.29</td><td>1.60</td></tr>
+          </tbody>
+        </table>
+        <p class="key">Across both runs, Fraud saved fit CPU in 12 of 12 pairs against previous Rust. IEEE-CIS split 6–6. <a href="?run=recheck&amp;case=har-linear&amp;vs=sklearn#results">HAR</a> uses a separate multiclass path and lost nine. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-tables.md#new-fits-on-resident-inputs">Check the refits on resident inputs →</a></p>
       </div>
     </div>
     <div class="two" id="binary">
@@ -611,7 +676,7 @@
       </div>
       <div>
         <h3>Response and quality checks</h3>
-        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb’s response was essentially flat.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb needed a <a href="#terms">separate two-class change</a>.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/pull/597">Energy Efficiency.</a> The dependent-column fix reduced fold 3’s maximum prediction error against independent least squares to 3.55e-14.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-sampling.md">IsolationForest.</a> Python can now select sampling without replacement. Both modes were replayed on the same AnnThyroid and Shuttle splits.</p>
       </div>
@@ -634,10 +699,10 @@
       </div>
       <div>
         <h3>Clocks and memory</h3>
-        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study and two per phase in versions 2–6. Feature preparation, imports and scoring were outside the timers.</p>
-        <p>Elapsed time measures how long you wait. Version 6 also measures process CPU time across all worker threads. It reads the CPU clock just outside the elapsed interval. With 1 µs resolution, clock overhead matters on very short calls. Electricity has one CPU interval for the whole replay.</p>
+        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study and two per phase in versions 2–7. Feature preparation, imports and scoring were outside the timers.</p>
+        <p>Elapsed time measures how long you wait. Versions 6 and 7 also measure process CPU time across all worker threads. They read the CPU clock just outside the elapsed interval. With 1 µs resolution, clock overhead matters on very short calls. Electricity has one CPU interval for the whole replay.</p>
         <p>RSS includes the interpreter, inputs and model. Sampling can miss brief peaks. Memory retained after fitting counts toward the query’s starting RSS. Electricity predicts before each update, so both phases share a single peak.</p>
-        <p>In a <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v5/bytecode.md">paired import check</a>, compiling Python wrappers on startup added about 4 MiB before fitting. Versions 5 and 6 verify precompiled wrappers for both Rust builds.</p>
+        <p>In a <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v5/bytecode.md">paired import check</a>, compiling Python wrappers on startup added about 4 MiB before fitting. Since version 5, the recorder verifies precompiled wrappers for both Rust builds.</p>
         <details>
           <summary>Machine, versions and quality checks</summary>
           <p>Apple M5 Pro, 64 GiB, macOS 26.4.1, rustc 1.100.1, CPython 3.12.16, NumPy 2.3.5, SciPy 1.18.1, scikit-learn 1.10.0. Logistic tolerance 10⁻⁴. Equal seeds don’t make two libraries draw identical trees.</p>
@@ -650,11 +715,12 @@
   <section id="replay" aria-labelledby="replayTitle">
     <p class="eyebrow">04 / Reproduction</p>
     <h2 id="replayTitle">Check the numbers</h2>
-    <p>From the repository root, check version 6 against the version 5 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
-    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v6/screen.jsonl \
-  --verify-replay docs/research/benchatlas-v5/screen.jsonl \
-  --csv atlas-v6.csv &gt; atlas-v6.md</code></pre>
+    <p>From the repository root, check version 7 against the version 6 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
+    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v7/screen.jsonl \
+  --verify-replay docs/research/benchatlas-v6/screen.jsonl \
+  --csv atlas-v7.csv &gt; atlas-v7.md</code></pre>
     <div class="links">
+      <a href="../research/benchatlas-v7/screen.jsonl" download>Version 7 ↓</a>
       <a href="../research/benchatlas-v6/screen.jsonl" download>Version 6 ↓</a>
       <a href="../research/benchatlas-v5/screen.jsonl" download>Version 5 ↓</a>
       <a href="../research/benchatlas-v5/bytecode.jsonl" download>Import controls ↓</a>
@@ -664,6 +730,8 @@
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
+      <a href="../research/ordered-gradients.jsonl" download>Logistic gradients ↓</a>
+      <a href="../research/ordered-recheck.jsonl" download>Logistic recheck ↓</a>
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/softmax-tiles.jsonl" download>Multiclass logistic ↓</a>
       <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
@@ -677,7 +745,7 @@
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
       <a href="../research/benchatlas-746357ff/ecg-training.json" download>ECG training scores ↓</a>
     </div>
-    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6">version 6 reproduction guide</a>. Earlier guides: <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v5">version 5</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v4">version 4</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a>. The recordings contain measurements and hashes only.</p>
+    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7">version 7 reproduction guide</a>. Earlier guides: <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6">version 6</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v5">version 5</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v4">version 4</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a>. The recordings contain measurements and hashes only.</p>
   </section>
 </main>
 <footer class="wrap line">

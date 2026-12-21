@@ -11,10 +11,14 @@ const recordings = {
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
+  v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
+  terms: '150b11f6981580fb0dee39b2fb538b5a8ec0cdc60da2aecfe0b41a10730d38a1',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
+  gradients: '7088bb3acc113a0b93e646368df42cd2626a120268b7ea7ab68d59a49d5747b4',
+  recheck: '175aa63303a7c82d1b61025e9c8193db5e80b9d9375f3259267852f2e0de2b01',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
   softmax: '2139d95ebc42e299af2ffb0b7288ba795af263ce2fde8e12cb6fbc412f8627e9',
   query: '21f335550fb0a8f3cf0a9c26f9792bf488b9e2fefb48c9387e302df16519987a',
@@ -46,6 +50,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
   v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
@@ -53,8 +58,11 @@ const comparisons = {
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   lanes: {file: 'forest-lanes', title: 'Extra Trees · eight queries at a time'},
+  terms: {file: 'binary-counts', title: 'Sparse MultinomialNB · binary and 20-class text'},
   paths: {file: 'isolation-paths', title: 'Isolation Forest · six batches of anomaly scores'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
+  gradients: {file: 'ordered-gradients', title: 'Logistic gradients · nine binary cases and HAR'},
+  recheck: {file: 'ordered-recheck', title: 'Logistic gradients · four cases repeated'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
   softmax: {file: 'softmax-tiles', title: 'Multiclass logistic regression on HAR and CoverType'},
   query: {file: 'logistic-query', title: 'Logistic queries · scoring and copying together', memory: true},
@@ -174,7 +182,8 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (run === 'v6') showClocks(rows, other);
+    if (['v6', 'v7'].includes(run)) showClocks(rows, other);
+    if (run === 'v7') showRecurring(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -213,6 +222,71 @@ function showClocks(rows, other) {
       differences.append(element('br'));
     }
   }
+}
+
+function clockGaps(rows, other, phase) {
+  const gaps = new Map();
+  for (const row of rows) {
+    if (row.model === 'online') continue;
+    const elapsed = typical(row, 'rust', phase) - typical(row, other, phase);
+    const cpu = cpuTime(row, 'rust', phase) - cpuTime(row, other, phase);
+    if (elapsed > 0 && cpu > 0) gaps.set(caseId(row), {row, elapsed, cpu});
+  }
+  return gaps;
+}
+
+function showRecurring(rows, other, run) {
+  const prior = comparisons[run].prior;
+  const panel = el('recurring');
+  const note = el('recurringNote');
+  const table = el('recurringTable');
+  const phase = el('gapPhase');
+  panel.hidden = false;
+  el('recurringTitle').textContent = `Where did Rust trail ${referenceName(other)} on both clocks in ${prior} and ${run}?`;
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    table.hidden = true;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const previous = await recording(prior);
+      if (phase.onchange !== compare) return;
+      const before = clockGaps(previous.rows, other, phase.value);
+      const now = clockGaps(rows, other, phase.value);
+      const repeated = [...now.keys()].filter(id => before.has(id))
+        .sort((a,b) => now.get(b).cpu - now.get(a).cpu);
+      note.textContent = `${before.size} batch cases took longer on both clocks in ${prior}, ${now.size} in ${run}. ${repeated.length} did so in both. Ties and interleaved replays are excluded.`;
+      for (const body of [...table.tBodies]) body.remove();
+      for (const id of repeated) {
+        const row = now.get(id).row;
+        const label = `${datasets[row.name]} · ${variant(row)}`;
+        const group = table.createTBody();
+        for (const [version, data] of [[run, now], [prior, before]]) {
+          const tr = group.insertRow();
+          if (version === run) {
+            const th = element('th', label);
+            th.scope = 'rowgroup';
+            th.rowSpan = 2;
+            tr.append(th);
+          }
+          const link = element('a', version);
+          link.href = caseURL(row, version);
+          link.setAttribute('aria-label', `${version}: ${label}`);
+          tr.insertCell().append(link);
+          tr.insertCell().textContent = number(data.get(id).elapsed);
+          tr.insertCell().textContent = number(data.get(id).cpu);
+        }
+      }
+      table.hidden = !repeated.length;
+    } catch (error) {
+      if (phase.onchange === compare) {
+        note.textContent = error.message;
+        panel.ontoggle = compare;
+      }
+    }
+  };
+  phase.onchange = panel.ontoggle = compare;
+  compare();
 }
 
 function showJoint(joint, other, prior) {
@@ -373,6 +447,10 @@ function callPhases(row, cpu) {
 function drawCalls(row, cpu) {
   const phases = callPhases(row, cpu);
   const field = cpu ? 'cpu_trials_ms' : 'trials_ms';
+  const conversion = row.trials[0].rust.csr_conversion;
+  el('csrNote').hidden = !conversion;
+  if (conversion) phases.push(['train', 'Train CSR'], ['query', 'Query CSR']);
+  const calls = (stats, phase) => (stats[phase] ?? stats.csr_conversion?.[phase])?.[field] ?? [];
   const headings = ['Round · engine', ...phases.map(([, name]) => `${name} ${cpu ? 'CPU' : 'calls'} (ms)`)];
   el('callColumns').replaceChildren(...headings.map(label => {
     const th = element('th', label);
@@ -382,13 +460,13 @@ function drawCalls(row, cpu) {
   el('calls').replaceChildren();
   row.trials.forEach((trial, i) => {
     for (const [engine, stats] of Object.entries(trial)) {
-      tableRow('calls', `${i + 1} · ${engines[engine]}`, phases, ([phase]) => stats[phase][field].map(number).join(' · '));
+      tableRow('calls', `${i + 1} · ${engines[engine]}`, phases, ([phase]) => calls(stats, phase).map(number).join(' · ') || '—');
     }
   });
   for (const [engine, label] of Object.entries(engines)) {
     tableRow('calls', `${label} range`, phases, ([phase]) => {
-      const all = row.trials.flatMap(t => t[engine][phase][field]);
-      return `${number(Math.min(...all))} – ${number(Math.max(...all))}`;
+      const all = row.trials.flatMap(t => calls(t[engine], phase));
+      return all.length ? `${number(Math.min(...all))} – ${number(Math.max(...all))}` : '—';
     });
   }
 }
@@ -536,7 +614,8 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  for (const panel of [el('gaps'), el('joint'), el('clocks')]) {
+  el('gapPhase').onchange = null;
+  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring')]) {
     panel.hidden = true;
     panel.open = false;
   }
@@ -587,12 +666,14 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v7' ? rows.find(r => r.name === 'fraud' && r.model === 'hist') :
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
+      run === 'terms' ? rows.find(r => r.name === 'imdb') :
       run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'scans' ? rows.find(r => r.name === 'bank') :
       run === 'bins' ? rows.find(r => r.name === 'fraud') :
@@ -614,5 +695,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v6');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v7');
 chooseRun(initialRun, params.get('case'), params.get('vs'));

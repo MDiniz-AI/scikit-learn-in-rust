@@ -180,7 +180,7 @@ R² in this example.
 
 | Prediction task | Supported names |
 |---|---|
-| Classification | `accuracy`, `balanced_accuracy` |
+| Classification | `accuracy`, `balanced_accuracy`, `matthews_corrcoef` |
 | Binary positive label `1` | `precision`, `recall`, `f1` |
 | Single-label classification | `precision`, `recall` or `f1` with `_micro`, `_macro` or `_weighted` appended |
 | Binary ranking | `average_precision`, `roc_auc` |
@@ -226,6 +226,30 @@ p, r, f, support = precision_recall_fscore_support(
 assert support.tolist() == [1, 9]
 assert r.tolist() == [0., 1.]
 ```
+
+What if a detector catches the one alert and raises one false alarm?
+Accuracy stays at 90%, but the predictions now tell us something about
+the true labels. The Matthews correlation rises from zero to 2/3.
+
+```python
+from math import isclose
+from sklearn_rust.metrics import accuracy_score, matthews_corrcoef
+
+y = ["normal"] * 9 + ["alert"]
+always_normal = ["normal"] * 10
+detector = ["normal"] * 8 + ["alert"] * 2
+assert accuracy_score(y, always_normal) == accuracy_score(y, detector) == .9
+assert matthews_corrcoef(y, always_normal) == 0.
+assert isclose(matthews_corrcoef(y, detector), 2 / 3)
+```
+
+Use `scoring="matthews_corrcoef"` in either search or in
+`TunedThresholdClassifierCV`. The metric works with two or more classes
+and needs no positive label. A constant target or prediction scores zero.
+Weights must be finite, nonnegative and not all zero. Rust tracks class
+totals instead of building a square confusion matrix. It centers the
+calculation before scaling: for two correct labels with weights `1` and
+`1e-20`, the correlation stays 1 where scikit-learn 1.10 rounds it to 0.
 
 Use `scoring="f1_macro"` in either search to give each class equal
 weight. `f1_weighted` weights each F1 by the true class support.
@@ -357,7 +381,7 @@ the cutoff, then measure the fixed rule on fresh data.
 
 ```python
 import numpy as np
-from sklearn_rust.metrics import confusion_matrix_at_thresholds, precision_recall_curve
+from sklearn_rust.metrics import auc, confusion_matrix_at_thresholds, precision_recall_curve
 
 y = ["alert", "alert", "normal"]
 scores = [0.8, 0.4, 0.4]
@@ -369,6 +393,7 @@ cutoff = cuts[eligible[-1]] if eligible.size else np.inf
 assert cutoff == 0.8
 precision, recall, thresholds = precision_recall_curve(y, scores, **options)
 assert list(zip(thresholds, precision, recall)) == [(0.4, 0.5, 1.), (0.8, 1., 0.5)]
+assert auc(recall, precision) == 0.875
 ```
 
 `score >= cutoff` admits an entire tie. At `0.4` the second real alert
@@ -376,6 +401,13 @@ and the false alarm both qualify. The confusion counts run from high
 to low scores. Precision and recall run the other way, with a final
 `(1, 0)` that has no threshold. If no positive weight remains, recall
 is one at every observed threshold and Python warns.
+
+Why is the area **0.875** when average precision is **0.75**? `auc(x, y)`
+joins adjacent points with straight lines. Over the second half of recall,
+it uses mean precision `(1 + 0.5) / 2 = 0.75`. Average precision uses
+the precision at the newly admitted threshold, `0.5`. Pass recall first
+even though it decreases. The x coordinates can run in either direction
+but cannot change direction. Repeated x coordinates add no area.
 
 `roc_curve` starts at infinity and returns false and true positive
 rates. Missing class mass gives a warning and NaNs for that rate.

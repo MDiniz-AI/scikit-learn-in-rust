@@ -1,4 +1,4 @@
-"""Compare full prediction batches without a long fit between responses."""
+"""Alternate full response batches or fresh fits in persistent workers."""
 import argparse
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
@@ -17,7 +17,7 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 
-def serve(pipe, engine, baseline, row, payload):
+def serve(pipe, engine, baseline, row, payload, refit):
     """Fit once in a dedicated interpreter, then wait for each turn."""
     if engine == "sklearn":
         import sklearn
@@ -37,15 +37,16 @@ def serve(pipe, engine, baseline, row, payload):
     del payload
     options = row["sklearn_options"] if engine == "sklearn" else row["options"]
     regression = row["estimator"].endswith("Regressor")
-    model = getattr(api, row["estimator"])(**options).fit(x, y if regression else y.astype(np.int64))
+    ctor = getattr(api, row["estimator"])
     if not regression:
-        np.testing.assert_array_equal(model.classes_, np.unique(y))
-    if regression or row["estimator"] == "RidgeClassifier":
-        predict, shape = model.predict, (len(q), *y.shape[1:])
-    else:
-        predict, shape = model.predict_proba, (len(q), len(model.classes_))
-    del x, y
+        y = y.astype(np.int64)
+        classes = np.unique(y)
+    probabilities = not regression and row["estimator"] != "RidgeClassifier"
+    shape = (len(q), len(classes)) if probabilities else (len(q), *y.shape[1:])
     expected = row["quality"][engine]["sha256"]
+
+    def train():
+        return ctor(**options).fit(x, y)
 
     def check(output):
         # Multiclass outputs can be Fortran-contiguous. The original worker
@@ -54,19 +55,37 @@ def serve(pipe, engine, baseline, row, payload):
         if values.shape != shape or sha256(values).hexdigest() != expected:
             raise ValueError(f"{engine} returned different predictions")
 
-    check(predict(q))
+    def checked_predict(model):
+        if not regression:
+            np.testing.assert_array_equal(model.classes_, classes)
+        if row["estimator"] == "LogisticRegression":
+            if any(int(model.n_iter_[0]) != t[engine]["iterations"] for t in row["trials"]):
+                raise ValueError(f"{engine} changed the number of iterations")
+        predict = model.predict_proba if probabilities else model.predict
+        check(predict(q))
+        return predict
+
+    # One warm-up fit per worker. On a refit turn time a new estimator
+    # on resident inputs, never a warm start or the checks on its outputs.
+    if refit:
+        checked_predict(train())
+        call, args, validate = train, (), checked_predict
+    else:
+        call, args, validate = checked_predict(train()), (q,), check
+        del x, y
     pipe.send(identity)
     while repeats := pipe.recv():
-        check(predict(q))  # Warm up again after a different engine's turn.
+        if not refit:
+            check(call(q))  # Warm up again after a different engine's turn.
         elapsed, cpu = [], []
         for _ in range(repeats):
             start_cpu = time.process_time_ns()
             start = time.perf_counter_ns()
-            output = predict(q)
+            output = call(*args)
             end = time.perf_counter_ns()
             cpu.append(time.process_time_ns() - start_cpu)
             elapsed.append(end - start)
-            check(output)
+            validate(output)
             del output
         pipe.send(dict(elapsed_ns=elapsed, cpu_ns=cpu))
 
@@ -84,10 +103,10 @@ def receive(pipe):
 
 
 @contextmanager
-def resident(engine, baseline, row, payload, header):
+def resident(engine, baseline, row, payload, header, refit):
     ctx = get_context("spawn")
     parent, child = ctx.Pipe()
-    process = ctx.Process(target=run, args=(child, engine, baseline, row, payload))
+    process = ctx.Process(target=run, args=(child, engine, baseline, row, payload, refit))
     process.start()
     child.close()
     try:
@@ -115,7 +134,10 @@ def main():
     parser.add_argument("study", type=Path)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--datasets", nargs="+", required=True)
-    parser.add_argument("--repeats", type=int, default=9)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--repeats", type=int, default=9, help="responses per turn (default: 9)")
+    mode.add_argument("--refit-passes", type=int, metavar="N",
+                      help="instead time one new fit per turn, replaying the recorded orders N times")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     raw = args.study.read_bytes()
@@ -125,8 +147,14 @@ def main():
         parser.error("expected the study's host, versions and thread budget")
     if not header.get("check_bytecode") or header["rounds"] < 4 or header["rounds"] % 2 or args.repeats < 1:
         parser.error("expected balanced paired rounds, checked caches and positive repeats")
+    refit = args.refit_passes is not None
+    if refit and args.refit_passes < 1:
+        parser.error("expected a positive number of passes")
     metadata = dict(study_sha256=sha256(raw).hexdigest(), repeats=args.repeats, warmup_per_turn=1,
                     runner_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
+    if refit:
+        metadata.update(phase="fit", passes=args.refit_passes, repeats=1,
+                        warmup_per_turn=0, warmup_per_worker=1)
     with args.output.open("x") as out:
         print(json.dumps(metadata), file=out)
         for name in args.datasets:
@@ -142,14 +170,16 @@ def main():
                 raise ValueError("changed dataset or split")
             trials = []
             with ExitStack() as stack:
-                workers = {e: stack.enter_context(resident(e, args.baseline.resolve(), row, payload, header))
+                workers = {e: stack.enter_context(resident(e, args.baseline.resolve(), row, payload, header, refit))
                            for e in ("baseline", "rust", "sklearn")}
-                for i, order in enumerate(row["trials"]):
+                if len(row["trials"]) != header["rounds"]:
+                    raise ValueError("incomplete trial sequence")
+                for i, order in enumerate(row["trials"] * (args.refit_passes or 1)):
                     if set(order) != workers.keys() or (i % 2 and list(order) != list(reversed(trials[-1]))):
                         raise ValueError("expected three engines and reversed pairs")
                     trial = {}
                     for engine in order:
-                        workers[engine].send(args.repeats)
+                        workers[engine].send(metadata["repeats"])
                         trial[engine] = receive(workers[engine])
                     trials.append(trial)
             print(json.dumps(dict(name=name, trials=trials)), file=out, flush=True)

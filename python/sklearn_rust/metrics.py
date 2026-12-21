@@ -52,6 +52,19 @@ def accuracy_score(y_true, y_pred, *, sample_weight=None):
     return _native.accuracy(a, b, weights)
 
 
+def matthews_corrcoef(y_true, y_pred, *, sample_weight=None):
+    """Correlation of binary or multiclass labels, with nonnegative weights.
+
+    A constant target or prediction scores zero. The score is invariant
+    to relabeling the classes and needs no designated positive class.
+    """
+    classes, a, b, weights = _classification(y_true, y_pred, sample_weight)
+    score = _native.matthews(a, b, weights)
+    if len(classes) == 1:
+        warnings.warn("A single label was found in 'y_true' and 'y_pred'.", UserWarning, stacklevel=2)
+    return score
+
+
 def balanced_accuracy_score(y_true, y_pred, *, sample_weight=None, adjusted=False):
     """Mean recall over classes with positive support, optionally adjusted for chance."""
     if not isinstance(adjusted, (bool, np.bool_)):
@@ -292,6 +305,53 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
     For a matrix, columns follow sorted labels and pos_label is ignored.
     """
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
+
+
+def _curve_axis(values):
+    from ._base import _label_array, _real_array
+
+    axis = _vector(_label_array(values))
+    # Form wide integer differences and sums before rounding to float64.
+    if axis.dtype.kind in "iu" and axis.size and (axis.min() < -(2**53) or axis.max() > 2**53):
+        return axis.astype(object)
+    if axis.dtype.kind == "O" and all(isinstance(v, int) for v in axis.flat):
+        return axis
+    return _real_array(axis)
+
+
+def _area_at_float_limits(x, y):
+    """A finite area can have an overflowing width or an underflowing half-height."""
+    from fractions import Fraction
+    from itertools import pairwise
+
+    if any(a.dtype.kind == "f" and not np.isfinite(a).all() for a in (x, y)):
+        return float("nan")
+    points = zip(map(Fraction, x), map(Fraction, y))
+    total = sum(abs(b - a) * (u + v) for (a, u), (b, v) in pairwise(points))
+    try:
+        return float(total / 2)
+    except OverflowError:
+        return float("inf") if total > 0 else -float("inf")
+
+
+def auc(x, y):
+    """Trapezoidal area through ordered points, with increasing or decreasing x.
+
+    Repeated x coordinates contribute zero width. For average precision use
+    average_precision_score instead: it does not interpolate between cutoffs.
+    """
+    x, y = _vectors(_curve_axis(x), _curve_axis(y))
+    if x.size < 2:
+        raise ValueError("At least 2 points are needed to compute area under curve")
+    if (x[1:] < x[:-1]).any() and (x[1:] > x[:-1]).any():
+        raise ValueError("x is neither increasing nor decreasing")
+    try:
+        with np.errstate(over="raise", under="raise"):
+            widths = np.abs(np.diff(x).astype(float, copy=False))
+            heights = (y[:-1] + y[1:]).astype(float, copy=False) * 0.5
+            return float(np.sum(widths * heights))
+    except (FloatingPointError, OverflowError):
+        return _area_at_float_limits(x, y)
 
 
 def _rank_values(raw):

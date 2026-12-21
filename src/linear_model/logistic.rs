@@ -213,8 +213,7 @@ impl Objective<'_> {
         });
     }
 
-    // One logit per row. Accumulate its weighted residual directly into the
-    // slopes while the row is still hot, without a sample-sized score buffer.
+    // Keep just one batch of weighted residuals, not a sample-sized buffer.
     fn binary_chunk<'a>(
         &self,
         mut samples: impl ExactSizeIterator<Item = (&'a [f64], usize, f64)>,
@@ -225,31 +224,39 @@ impl Objective<'_> {
         let bias = params.get(p).copied().unwrap_or(0.);
         let (slopes, intercept) = gradient.split_at_mut(p);
         let (mut loss, mut sum) = (0., 0.);
-        let mut update = |(row, class, weight): (&[f64], usize, f64), z| {
+        let mut error = |class, weight, z| {
+            if weight == 0. {
+                return 0.;
+            }
             let (value, residual) = binary_loss(z, class);
             loss += weight * value;
-            let error = weight * residual;
-            for (g, &x) in slopes.iter_mut().zip(row) {
-                *g += x * error;
-            }
-            sum += error;
+            let weighted = weight * residual;
+            sum += weighted;
+            weighted
         };
         if p >= BATCH_MIN_FEATURES {
             while samples.len() >= BINARY_BATCH {
                 let block: [_; BINARY_BATCH] = std::array::from_fn(|_| samples.next().unwrap());
-                let scores = linear_scores(&block.map(|s| s.0), &params[..p], bias);
-                // Only the logits are independent. Preserve the sample order
-                // of both the loss and every gradient within this shard.
-                for (sample, z) in block.into_iter().zip(scores) {
-                    if sample.2 != 0. {
-                        update(sample, z);
+                let rows = block.map(|s| &s.0[..p]);
+                let mut scores = linear_scores(&rows, &params[..p], bias);
+                for ((_, class, weight), z) in block.into_iter().zip(&mut scores) {
+                    *z = error(class, weight, *z);
+                }
+                // Read and write each slope once per batch. Add to the running
+                // gradient in sample order: a batch subtotal changes rounding.
+                for (j, g) in slopes.iter_mut().enumerate() {
+                    for i in 0..BINARY_BATCH {
+                        *g += rows[i][j] * scores[i];
                     }
                 }
             }
         }
-        for sample in samples {
-            if sample.2 != 0. {
-                update(sample, linear_score(sample.0, &params[..p], bias));
+        for (row, class, weight) in samples {
+            if weight != 0. {
+                let e = error(class, weight, linear_score(row, &params[..p], bias));
+                for (g, &x) in slopes.iter_mut().zip(row) {
+                    *g += x * e;
+                }
             }
         }
         if let Some(g) = intercept.first_mut() {
