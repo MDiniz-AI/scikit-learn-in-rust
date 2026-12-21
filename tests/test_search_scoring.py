@@ -198,10 +198,12 @@ def test_optional_training_calls_follow_validation_and_use_the_same_fit():
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
-@pytest.mark.parametrize("scoring, winner", [("average_precision", .01), ("roc_auc", 100.)])
-def test_binary_rankings_choose_different_weighted_ridge_models(kind, scoring, winner):
+@pytest.mark.parametrize("scoring, winner", [
+    ("average_precision", .01), ("roc_auc", 100.), ("matthews_corrcoef", .01),
+])
+def test_binary_metrics_choose_different_weighted_ridge_models(kind, scoring, winner):
     # Label 1 is the minority class and the *first* fitted class. AP uses
-    # the negated margin, whereas ROC AUC uses the margin of label 2.
+    # the negated margin, ROC AUC the margin of label 2, and MCC the labels.
     rng = np.random.default_rng(665)
     x = rng.normal(size=(72, 7))
     y = np.where(x[:, 0] + rng.normal(size=72) > 1, 1, 2)
