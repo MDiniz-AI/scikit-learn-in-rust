@@ -19,7 +19,7 @@ _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
 _Logit = TypeVar("_Logit", bound="LogisticRegression")
 _LogitCV = TypeVar("_LogitCV", bound="LogisticRegressionCV")
 
-# Each dense query block becomes an owned float64 matrix (4 MiB before alignment).
+# Each dense logistic query block becomes an owned float64 matrix (4 MiB).
 _QUERY_VALUES = 1 << 19
 
 
@@ -371,14 +371,17 @@ class _LinearClassifier(_Classifier):
 
 class _RidgeLabels(_LinearClassifier):
     def _query_rows(self, x):
-        # A short tail or a change of layout can switch the matrix product
-        # and flip near ties. Keep the same eligibility as gemm_scores:
-        # 256+ rows and at least 2**21 products for a multiclass block.
         n, p = x.shape
-        if not x.flags.c_contiguous or n * max(p, len(self.classes_)) > 2**31 - 1:
+        k = len(self.classes_)
+        if not x.flags.c_contiguous or n * max(p, k) > 2**31 - 1:
             return n, 1
-        values = 2 * _QUERY_VALUES if len(self.classes_) == 3 else _QUERY_VALUES
-        batch = ((values - 1) // (256 * p) + 1) * 256
+        # Aim for 2 MiB of input and scores before alignment. A short tail
+        # can switch the matrix product and flip near ties. Like gemm_scores,
+        # require 256+ rows and 2**21 products in every multiclass block.
+        rows = (1 << 18) // (p + k)
+        if k > 2:
+            rows = max(rows, ((1 << 21) - 1) // (p * k) + 1)
+        batch = max(1, (rows + 255) // 256) * 256
         return batch, batch
 
     def _training(self, X, y, sample_weight):
