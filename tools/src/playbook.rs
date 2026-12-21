@@ -343,7 +343,12 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['lanes',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [
+                 ['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
+                 ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
+                 ['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],
+                 ['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4],
+             ]) {
                  choose('run',run);
                  await ready();
                  if(el('clocks').hidden!==(run!=='v6'))
@@ -432,6 +437,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('counts').querySelectorAll('i').length!==280 ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
+                 if(run==='terms' && (el('variant').value!=='imdb-nb' ||
+                    !el('jsonl').href.endsWith('/research/binary-counts.jsonl') ||
+                    !el('check').textContent.includes('output hashes match') || el('calls').rows.length!==21))
+                     throw Error('missing binary count comparison');
                  if(run==='forest' || run==='lanes') {
                      const file=run==='forest'?'extra-trees':'forest-lanes';
                      if(el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
@@ -507,8 +516,9 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         choose('variant',variant.value);
                         const key=new URL(el('share').href).searchParams.get('case');
                         const {host,row}=JSON.parse(el('raw').textContent);
-                        if(el('clockControl').hidden===Boolean(host.cpu_timer))
-                            throw Error(`wrong clock control visibility for ${key}`);
+                        if(el('clockControl').hidden===Boolean(host.cpu_timer) ||
+                           el('csrNote').hidden===(run==='terms'))
+                            throw Error(`wrong clock or sparse input controls for ${key}`);
                         if(host.cpu_timer) {
                             el('spread').open=true;
                             const online=row.model==='online';
@@ -518,9 +528,13 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                 const phases=cpu && online ? ['replay'] : ['fit','predict'];
                                 const field=cpu?'cpu_trials_ms':'trials_ms';
                                 const show=v=>v.toLocaleString('en-US',{maximumSignificantDigits:6});
-                                const calls=row.trials.flatMap(t=>Object.values(t).map(v=>
-                                    phases.map(p=>v[p][field].map(show).join(' · '))));
-                                if(el('callColumns').cells.length!==phases.length+1 ||
+                                const calls=row.trials.flatMap(t=>Object.entries(t).map(([engine,v])=>{
+                                    const entries=phases.map(p=>v[p][field].map(show).join(' · '));
+                                    if(run==='terms') for(const part of ['train','query'])
+                                        entries.push(engine==='sklearn' ? '—' : v.csr_conversion[part][field].map(show).join(' · '));
+                                    return entries;
+                                }));
+                                if(el('callColumns').cells.length!==calls[0].length+1 ||
                                    !calls.every((values,i)=>values.every((v,j)=>
                                       el('calls').rows[i].cells[j+1].textContent===v)) ||
                                    document.documentElement.scrollWidth>innerWidth)
@@ -3989,6 +4003,7 @@ pub fn live() -> Result<()> {
         "research/benchatlas-v2/screen.jsonl",
         "research/extra-trees.jsonl",
         "research/forest-lanes.jsonl",
+        "research/binary-counts.jsonl",
         "research/forest-lanes-bike.jsonl",
         "research/forest-lanes-pilots.jsonl",
         "research/isolation-paths.jsonl",

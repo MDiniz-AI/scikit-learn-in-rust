@@ -1,6 +1,7 @@
 # Two scores per review: sparse MultinomialNB
 
-[All timed calls](binary-counts.jsonl)
+[Explore IMDb and News](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=terms#results)
+· [All timed calls](binary-counts.jsonl)
 · [Study design](https://github.com/dmoliveira/scikit-learn-in-rust/issues/696)
 · [20-class scoring](sparse-multinomial.md)
 · [CSR input costs](csr-input-buffers.md)

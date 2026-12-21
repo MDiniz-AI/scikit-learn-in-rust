@@ -13,6 +13,7 @@ const recordings = {
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
+  terms: '150b11f6981580fb0dee39b2fb538b5a8ec0cdc60da2aecfe0b41a10730d38a1',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
   housing: '94121f47eae18c1f34182d131084b41d0d435c7f9ec570b96341b6d3c0d3d09a',
   binary: '8cb24bb0fa3cb179e9463e1cc3d1e3b57a89f0d5d3555fc5e4451e9de92e9ad0',
@@ -53,6 +54,7 @@ const comparisons = {
   v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   lanes: {file: 'forest-lanes', title: 'Extra Trees · eight queries at a time'},
+  terms: {file: 'binary-counts', title: 'Sparse MultinomialNB · binary and 20-class text'},
   paths: {file: 'isolation-paths', title: 'Isolation Forest · six batches of anomaly scores'},
   housing: {file: 'housing-neighborhood-confirm', title: 'California Housing · two recipes'},
   binary: {file: 'binary-logistic', title: 'Binary logistic regression on five holdouts'},
@@ -373,6 +375,10 @@ function callPhases(row, cpu) {
 function drawCalls(row, cpu) {
   const phases = callPhases(row, cpu);
   const field = cpu ? 'cpu_trials_ms' : 'trials_ms';
+  const conversion = row.trials[0].rust.csr_conversion;
+  el('csrNote').hidden = !conversion;
+  if (conversion) phases.push(['train', 'Train CSR'], ['query', 'Query CSR']);
+  const calls = (stats, phase) => (stats[phase] ?? stats.csr_conversion?.[phase])?.[field] ?? [];
   const headings = ['Round · engine', ...phases.map(([, name]) => `${name} ${cpu ? 'CPU' : 'calls'} (ms)`)];
   el('callColumns').replaceChildren(...headings.map(label => {
     const th = element('th', label);
@@ -382,13 +388,13 @@ function drawCalls(row, cpu) {
   el('calls').replaceChildren();
   row.trials.forEach((trial, i) => {
     for (const [engine, stats] of Object.entries(trial)) {
-      tableRow('calls', `${i + 1} · ${engines[engine]}`, phases, ([phase]) => stats[phase][field].map(number).join(' · '));
+      tableRow('calls', `${i + 1} · ${engines[engine]}`, phases, ([phase]) => calls(stats, phase).map(number).join(' · ') || '—');
     }
   });
   for (const [engine, label] of Object.entries(engines)) {
     tableRow('calls', `${label} range`, phases, ([phase]) => {
-      const all = row.trials.flatMap(t => t[engine][phase][field]);
-      return `${number(Math.min(...all))} – ${number(Math.max(...all))}`;
+      const all = row.trials.flatMap(t => calls(t[engine], phase));
+      return all.length ? `${number(Math.min(...all))} – ${number(Math.max(...all))}` : '—';
     });
   }
 }
@@ -593,6 +599,7 @@ async function chooseRun(run, requested, reference) {
       ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
+      run === 'terms' ? rows.find(r => r.name === 'imdb') :
       run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'scans' ? rows.find(r => r.name === 'bank') :
       run === 'bins' ? rows.find(r => r.name === 'fraud') :
