@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=6">
-  <script src="benchatlas.js?v=17" defer></script>
+  <script src="benchatlas.js?v=18" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -49,6 +49,7 @@
       <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
       <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
       <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
+      <p class="key" id="maximumOverviewNote" hidden>Six rounds on three RidgeClassifier holdouts. <a href="#maximum">What changed at 40 classes?</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
       <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
@@ -165,6 +166,7 @@
           <option value="softmax">Multiclass logistic · 2 cases</option>
           <option value="query">Logistic query memory · 5 cases</option>
           <option value="blocks">Copying in blocks only · 5 cases</option>
+          <option value="maximum">First maximum · 3 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="bins">Histogram cuts · 7 cases</option>
           <option value="scans">Histogram splits · 7 cases</option>
@@ -464,6 +466,26 @@
         <p>Porto fit and Breast Cancer response each split three rounds apiece. In an <a href="../research/binary-logistic-confirm.jsonl" download>eight-round repeat ↓</a>, both datasets had faster fits and responses in seven rounds each.</p>
       </div>
     </div>
+    <div class="two" id="maximum">
+      <div>
+        <h3>Picking a label from 40 scores</h3>
+        <p>Rust keeps the winning score beside its index as it scans a contiguous row. The first class still wins ties. All three engines agreed on 68,603 labels.</p>
+        <p>On Arxiv, prediction used less CPU than previous Rust in <b>six of six rounds</b>. The median paired saving was 24.95%. With the models kept in memory, it was 21.88%. The ten-class datasets split the first six rounds evenly.</p>
+        <p class="key"><a href="?run=maximum&amp;case=arxiv-ridge_class&amp;vs=sklearn#results">Compare Arxiv with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md">Compare the scan with the whole call</a></p>
+      </div>
+      <div>
+        <table class="paired" id="maximum-measures">
+          <caption>Median prediction CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=fashion-ridge_class#results">Fashion</a></th><td>5.590</td><td>5.974</td><td>5.420</td></tr>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=cifar-ridge_class#results">CIFAR</a></th><td>1.804</td><td>1.715</td><td>1.454</td></tr>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=arxiv-ridge_class#results">Arxiv</a></th><td>14.006</td><td>10.138</td><td>10.220</td></tr>
+          </tbody>
+        </table>
+        <p class="key">The Arxiv medians are close, but scikit-learn won four of six paired comparisons in both studies. Open “All timed calls” and choose CPU to inspect the order and individual times.</p>
+      </div>
+    </div>
     <div class="two" id="ridge">
       <div>
         <h3>M5 · 28 days of sales for 30,490 store-item pairs</h3>
@@ -736,6 +758,7 @@
       <a href="../research/softmax-tiles.jsonl" download>Multiclass logistic ↓</a>
       <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
       <a href="../research/logistic-query-wrappers.jsonl" download>Copying in blocks only ↓</a>
+      <a href="../research/first-maximum.jsonl" download>First maximum ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
       <a href="../research/lloyd-bounds-confirm.jsonl" download>K-means bounds ↓</a>

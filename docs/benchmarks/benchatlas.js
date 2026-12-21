@@ -23,6 +23,7 @@ const recordings = {
   softmax: '2139d95ebc42e299af2ffb0b7288ba795af263ce2fde8e12cb6fbc412f8627e9',
   query: '21f335550fb0a8f3cf0a9c26f9792bf488b9e2fefb48c9387e302df16519987a',
   blocks: '95b891986d6e09d78c4826f3c8df33869c3bbe6b6a620f9ebbeb57a8dbd09417',
+  maximum: '532fcdcf7addbb9bf74ec64c4be672bb3b69998be812fc00f3debe623390ea06',
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   scans: '600bc519157dfe25cdf486938b12e6e2d863a48f3901451f199555188d5cd468',
@@ -67,6 +68,7 @@ const comparisons = {
   softmax: {file: 'softmax-tiles', title: 'Multiclass logistic regression on HAR and CoverType'},
   query: {file: 'logistic-query', title: 'Logistic queries · scoring and copying together', memory: true},
   blocks: {file: 'logistic-query-wrappers', title: 'Logistic queries · full copy vs blocks', memory: true},
+  maximum: {file: 'first-maximum', title: 'RidgeClassifier · choosing the first maximum'},
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   scans: {file: 'histogram-scans', title: 'Histogram split search · seven holdouts'},
@@ -674,6 +676,7 @@ async function chooseRun(run, requested, reference) {
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
       run === 'terms' ? rows.find(r => r.name === 'imdb') :
+      run === 'maximum' ? rows.find(r => r.name === 'arxiv') :
       run === 'paths' ? rows.find(r => r.name === 'shuttle') :
       run === 'scans' ? rows.find(r => r.name === 'bank') :
       run === 'bins' ? rows.find(r => r.name === 'fraud') :
