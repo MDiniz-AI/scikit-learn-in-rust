@@ -131,6 +131,11 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
   responses were about 1.9× faster in an eight-round repeat with the same
   labels. Rounding can affect nearly tied scores.
+- `RidgeClassifier` and `RidgeClassifierCV` now copy large, wide
+  row-major queries in aligned blocks. Predicting 10,000 [Fashion-MNIST
+  labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-query.md)
+  added 0.29 MiB of resident memory instead of 60.16 MiB in a repeat
+  run. The wrappers agreed on every label and margin.
 - Choosing the first maximum in a contiguous row now keeps the winning
   score beside its index. On [48,603 Arxiv queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md),
   `RidgeClassifier` used 24.95% less prediction CPU than previous Rust
