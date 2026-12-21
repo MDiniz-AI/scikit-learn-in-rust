@@ -22,7 +22,7 @@ def serve(pipe, engine, baseline, row, payload):
     if engine == "sklearn":
         import sklearn
         from sklearn import ensemble, linear_model
-        api = linear_model if row["model"] == "linear" else ensemble
+        api = linear_model if row["model"] in ("linear", "ridge_class") else ensemble
         identity = {"sklearn": sklearn.__version__}
     else:
         if engine == "baseline":
@@ -38,10 +38,11 @@ def serve(pipe, engine, baseline, row, payload):
     options = row["sklearn_options"] if engine == "sklearn" else row["options"]
     regression = row["estimator"].endswith("Regressor")
     model = getattr(api, row["estimator"])(**options).fit(x, y if regression else y.astype(np.int64))
-    if regression:
+    if not regression:
+        np.testing.assert_array_equal(model.classes_, np.unique(y))
+    if regression or row["estimator"] == "RidgeClassifier":
         predict, shape = model.predict, (len(q), *y.shape[1:])
     else:
-        np.testing.assert_array_equal(model.classes_, np.unique(y))
         predict, shape = model.predict_proba, (len(q), len(model.classes_))
     del x, y
     expected = row["quality"][engine]["sha256"]
@@ -132,7 +133,7 @@ def main():
             row, = (r for r in cases_in_study if r["name"] == name)
             if row["nnz"] or row["estimator"] not in (
                 "HistGradientBoostingClassifier", "HistGradientBoostingRegressor",
-                "ExtraTreesClassifier", "ExtraTreesRegressor", "LogisticRegression",
+                "ExtraTreesClassifier", "ExtraTreesRegressor", "LogisticRegression", "RidgeClassifier",
             ):
                 raise ValueError("expected one supported dense estimator per dataset")
             case, = cases(args.atlas, name, [row["model"]])
