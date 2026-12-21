@@ -347,7 +347,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  ['screen',70],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
-                 ['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],
+                 ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['ridge',6],
                  ['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4],
              ]) {
                  choose('run',run);
@@ -520,6 +520,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         !el('jsonl').href.endsWith(control?'logistic-query-wrappers.jsonl':'logistic-query.jsonl'))
                          throw Error('the logistic query memory or wrapper comparison is missing');
                  }
+                 if(run==='maximum' &&
+                    (el('variant').value!=='arxiv-ridge_class' || !el('check').textContent.includes('margin change: 0.00e+0') ||
+                     !el('check').textContent.includes('output hashes match') || el('calls').rows.length!==21 ||
+                     !el('jsonl').href.endsWith('/research/first-maximum.jsonl')))
+                     throw Error('the first-maximum study or its margin check is missing');
                  if(run==='ridge' &&
                     (el('variant').value!=='m5-ridge' || !el('shape').textContent.includes('28 targets') ||
                      !el('check').textContent.includes('Largest change between Rust predictions') ||
@@ -4069,6 +4074,9 @@ pub fn live() -> Result<()> {
         "research/binary-logistic-confirm.jsonl",
         "research/binary-logistic-before.jsonl",
         "research/binary-logistic-after.jsonl",
+        "research/first-maximum.jsonl",
+        "research/first-maximum-pilot.jsonl",
+        "research/first-maximum-resident.jsonl",
         "research/ridge-products.jsonl",
         "research/ridge-products-classifiers.jsonl",
         "research/ridge-output-check.jsonl",
