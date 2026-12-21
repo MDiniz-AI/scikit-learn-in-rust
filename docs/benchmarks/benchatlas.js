@@ -11,6 +11,7 @@ const recordings = {
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
+  v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
@@ -46,6 +47,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
   v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
@@ -654,6 +656,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v7' ? rows.find(r => r.name === 'fraud' && r.model === 'hist') :
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
@@ -681,5 +684,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v6');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v7');
 chooseRun(initialRun, params.get('case'), params.get('vs'));

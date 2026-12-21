@@ -319,8 +319,8 @@ fn benchatlas_study() -> Result<()> {
 
 fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
     let link = browser
-        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v6#results\"]').href")?;
-    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v6#results"));
+        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v7#results\"]').href")?;
+    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v7#results"));
     browser.open(link.as_str().unwrap())?;
     let mut study = Value::Null;
     for width in [1280, 320] {
@@ -343,7 +343,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
-             for(const [run,expected] of [['screen',70],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['lanes',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
+             for(const [run,expected] of [['screen',70],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],['forest',9],['lanes',9],['paths',6],['housing',2],['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4]]) {
                  choose('run',run);
                  await ready();
                  if(el('clocks').hidden!==!['v6','v7'].includes(run) ||
@@ -404,13 +404,14 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('recurring').open=false;
                  }
                  const screen={
+                     v7:['fraud-hist','bb63a3ca','45,54,63,14',33,34,19,'cover-linear','v6',24,29,'cover-linear'],
                      v6:['bank-hist','bf95fd5e','44,50,65,14',29,45,29,'har-linear','v5',25,28,'fraud-hist'],
                      v5:['santander-linear','58fdd635','46,45,66,14',28,55,38,'har-linear','v4',21,24],
                      v4:['cover-linear','66cd9b51','39,45,64,14',24,47,32,'har-linear','v3',20,25],
                      v3:['mnist-cluster-pixels','0403547d','41,42,64,14',25,40,32,'concrete-hist'],
                  }[run];
                  if(screen) {
-                     const [first,revision,counts,joint,faster,lower,selected,prior,both,before,slowest='cover-linear']=screen;
+                     const [first,revision,counts,joint,faster,lower,selected,prior,both,before,slowest='cover-linear',fast=joint]=screen;
                      if(el('versus').value!=='sklearn' || el('variant').value!==first ||
                         !el('measure').textContent.includes(revision) ||
                         !el('jsonl').href.endsWith(`/research/benchatlas-${run}/screen.jsonl`) ||
@@ -421,7 +422,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                          throw Error('missing CoverType log loss');
                      el('joint').open=true;
                      const totals=()=>[...el('jointRows').rows[0].cells].map(c=>c.textContent).join();
-                     if(el('joint').hidden || totals()!==`All,58/71,${joint},${joint}` ||
+                     if(el('joint').hidden || totals()!==`All,58/71,${fast},${joint}` ||
                         el('jointCase').options.length!==joint+1 || document.documentElement.scrollWidth>innerWidth)
                          throw Error('wrong joint comparison with scikit-learn');
                      if(prior) {
@@ -4008,6 +4009,7 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.html",
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas.js",
+        "research/benchatlas-v7/screen.jsonl",
         "research/benchatlas-v6/screen.jsonl",
         "research/fraud-selection.jsonl",
         "research/fraud-holdout.jsonl",
