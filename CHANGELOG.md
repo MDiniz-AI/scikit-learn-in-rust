@@ -14,6 +14,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Replay archived BenchAtlas Extra Trees response comparisons offline with
+  `python3 -S benchmarks/benchatlas_forest_lanes_replay.py` ([#686](https://github.com/dmoliveira/scikit-learn-in-rust/issues/686)).
 - Replay the BenchAtlas ECG training decision grid offline with
   `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
 - Integrate increasing or decreasing curve coordinates with Python
