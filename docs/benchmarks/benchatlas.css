@@ -115,3 +115,9 @@ footer.line {padding-block:28px 52px}
   #shape,.key,caption {font-size:13px}
   pre {font-size:12px;padding:12px}
 }
+@media(max-width:360px) {
+  /* Keep ten-character sub-millisecond medians in their own columns. */
+  #values {margin-inline:-9px;width:calc(100% + 18px)}
+  #values th:first-child {width:24%}
+  #values td {padding-inline:1px}
+}

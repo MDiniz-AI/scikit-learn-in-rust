@@ -346,6 +346,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
              for(const [run,expected] of [
                  ['screen',70],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
+                 ['gradients',10],['recheck',4],
                  ['binary',5],['softmax',2],['query',5],['blocks',5],['ridge',6],
                  ['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4],
              ]) {
@@ -493,6 +494,13 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      !el('numbers').textContent.includes('Response CPU') ||
                      !el('check').textContent.includes('48,165') || el('counts').querySelectorAll('i').length!==8))
                      throw Error('the Housing recipe, coordinate check or CPU timing is missing');
+                 if(run==='gradients' || run==='recheck') {
+                     const [first,steps]=run==='gradients' ? ['ieee','108 / 108 / 100'] : ['har','123 / 123 / 111'];
+                     if(el('variant').value!==`${first}-linear` || !el('check').textContent.includes(steps) ||
+                        !el('check').textContent.includes('output hashes match') || el('calls').rows.length!==21 ||
+                        !el('jsonl').href.endsWith(`/research/ordered-${run}.jsonl`))
+                         throw Error(`missing logistic solver controls for ${run}`);
+                 }
                  if(run==='binary' &&
                     (el('dataset').value!=='santander' || !el('check').textContent.includes('8 / 8 / 8') ||
                      el('counts').querySelectorAll('i').length!==20 ||
@@ -4042,6 +4050,14 @@ pub fn live() -> Result<()> {
         "research/isolation-paths-batches.jsonl",
         "research/housing-neighborhood.jsonl",
         "research/housing-neighborhood-confirm.jsonl",
+        "research/ordered-gradients.jsonl",
+        "research/ordered-recheck.jsonl",
+        "research/ordered-resident.jsonl",
+        "research/ordered-refits.jsonl",
+        "research/ordered-response-smoke.jsonl",
+        "research/ordered-refit-smoke.jsonl",
+        "research/ordered-logits.jsonl",
+        "research/ordered-slopes.jsonl",
         "research/binary-logistic.jsonl",
         "research/softmax-tiles.jsonl",
         "research/softmax-tiles-phases.jsonl",
