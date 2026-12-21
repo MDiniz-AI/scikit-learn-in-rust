@@ -91,6 +91,38 @@ def test_through_origin_slopes_keep_a_class_tie_across_penalties(rows, restore):
         assert_array_equal(fit.predict(rows(x[test])), y[test])
 
 
+def test_large_ridge_query_keeps_near_ties_in_the_final_rows():
+    # At 784 columns, slicing every 4 MiB leaves 247 rows on a different
+    # matrix product on macOS. A few ulps can change the winning class.
+    rng = np.random.default_rng(1476)
+    x = rng.normal(size=(117, 784))
+    model = rust.RidgeClassifier(fit_intercept=False).fit(x, np.arange(len(x)) % 10)
+    rows = rng.normal(size=(97, x.shape[1]))
+    first, second = np.argsort(rows @ model.coef_.T, axis=1)[:, -2:].T
+    normal = model.coef_[first] - model.coef_[second]
+    rows -= normal * ((rows * normal).sum(axis=1) / (normal * normal).sum(axis=1))[:, None]
+    rows[0] = 0
+    q = rows[np.arange(3587) % len(rows)]
+    # Compare to the unsplit native call, including exactly tied zero rows.
+    margins = model._model.decision(rust._native.Input(q))
+    assert_array_equal(model.decision_function(q), margins)
+    assert_array_equal(model.predict(q), margins.argmax(axis=1))
+
+
+def test_large_binary_ridge_query_validates_the_tail_after_restore(restore):
+    x = np.eye(256)
+    labels = np.where(np.arange(len(x)) % 2, "oak", "ash")
+    model = restore(rust.RidgeClassifierCV(alphas=[1.], fit_intercept=False).fit(x, labels))
+    q = np.zeros((4099, 256), dtype=np.float32)
+    q[-2:] = x[:2]
+    assert_array_equal(model.predict(q)[-3:], ["ash", "ash", "oak"])
+    assert_allclose(model.decision_function(q)[-3:], [0., -.5, .5], rtol=1e-14)
+    q[-1, -1] = np.nan
+    for method in (model.predict, model.decision_function):
+        with pytest.raises(ValueError, match="NaN"):
+            method(q)
+
+
 @pytest.mark.parametrize("cls", ["RidgeClassifier", "RidgeClassifierCV"])
 @pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
 def test_column_labels_and_a_scalar_weight_keep_the_class_order(cls, rows):
