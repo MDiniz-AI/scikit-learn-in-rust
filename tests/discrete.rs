@@ -199,6 +199,25 @@ fn binary_absences_influence_empty_documents() -> Result<()> {
 }
 
 #[test]
+fn sparse_binary_counts_preserve_dense_decisions_near_a_tie() -> Result<()> {
+    // The class distributions are mirror images. Equal term counts can
+    // leave the two scores one ulp apart after adding the prior.
+    let model = MultinomialNB::new(0.1).fit(&array![[1., 4.], [4., 1.]], &array![7, 41])?;
+    let q = array![
+        [0., 0.],
+        [1.5, 1.5],
+        [1.5, 1.5_f64.next_up()],
+        [1.5_f64.next_up(), 1.5],
+        [0., 4.],
+        [4., 0.]
+    ];
+    let csr = Features::from(&q).to_csr()?;
+    assert_eq!(model.predict_log_proba(&csr)?, model.predict_log_proba(&q)?);
+    assert_eq!(model.predict(&csr)?, model.predict(&q)?);
+    Ok(())
+}
+
+#[test]
 fn unsmoothed_counts_exclude_only_classes_that_miss_a_required_event() -> Result<()> {
     let x = array![[0., 0.], [0., 1.], [1., 1.], [1., 1.]];
     let y = array![8, 8, 3, 3];

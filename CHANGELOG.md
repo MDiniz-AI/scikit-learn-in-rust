@@ -17,6 +17,8 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
   in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.
+- Replay archived BenchAtlas Extra Trees response comparisons offline with
+  `python3 -S benchmarks/benchatlas_forest_lanes_replay.py docs/research/forest-lanes.jsonl` ([#686](https://github.com/dmoliveira/scikit-learn-in-rust/issues/686)).
 - Replay the BenchAtlas ECG training decision grid offline with
   `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
 - Integrate increasing or decreasing curve coordinates with Python
@@ -137,6 +139,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Sparse `MultinomialNB` visits each term's class weights together.
   On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md),
   `predict_proba` took 15.5 ms instead of 52.5 ms with identical probabilities.
+  For two-class models it now keeps both scores local to each row.
+  On [25,000 IMDb reviews](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md),
+  response time fell from 16.62 to 6.83 ms with identical probabilities.
 - [Dense multinomial logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md)
   batches adjacent training rows and queries, preserving the order of
   additions in the scores and gradients. On HAR, fit and response each

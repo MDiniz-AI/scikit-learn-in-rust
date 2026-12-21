@@ -225,6 +225,35 @@ pub struct DiscreteModel {
     bias: Vector,
 }
 
+fn add_sparse_counts(
+    scores: &mut [f64],
+    packed: &[f64],
+    terms: impl Iterator<Item = (usize, f64)>,
+) {
+    // Explicit zeros must not multiply a log probability of -infinity.
+    let terms = terms.filter(|&(_, v)| v != 0.);
+    if let [a, b] = scores {
+        // Keep both sums local, starting with the priors in the same order
+        // as dense prediction. Reassociating terms can change close calls.
+        let weights = packed.as_chunks::<2>().0;
+        let mut pair = [*a, *b];
+        for (j, v) in terms {
+            let [x, y] = weights[j];
+            pair[0] += v * x;
+            pair[1] += v * y;
+        }
+        scores.copy_from_slice(&pair);
+    } else {
+        let classes = scores.len();
+        for (j, v) in terms {
+            let weights = &packed[j * classes..(j + 1) * classes];
+            for (s, &w) in scores.iter_mut().zip(weights) {
+                *s += v * w;
+            }
+        }
+    }
+}
+
 impl DiscreteModel {
     pub fn classes(&self) -> &[usize] {
         &self.labels
@@ -437,17 +466,7 @@ impl DiscreteModel {
         {
             rows.try_for_each(|(i, mut row)| {
                 row.assign(&self.bias);
-                let scores = row.as_slice_mut().unwrap();
-                // Keep the original accumulation order for every class.
-                // Skipping explicit zeros also preserves alpha=0 semantics.
-                for (j, v) in x.row(i) {
-                    if v != 0. {
-                        let weights = &packed[j * classes..(j + 1) * classes];
-                        for (s, &w) in scores.iter_mut().zip(weights) {
-                            *s += v * w;
-                        }
-                    }
-                }
+                add_sparse_counts(row.as_slice_mut().unwrap(), packed, x.row(i));
                 super::normalize_log(row)
             })?;
         } else if let Some(required) = &self.required {
