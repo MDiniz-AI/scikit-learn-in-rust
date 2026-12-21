@@ -104,6 +104,20 @@ pub fn accuracy(
 }
 
 #[pyfunction]
+#[pyo3(signature = (a, b, sample_weight=None))]
+pub fn matthews(
+    py: Python<'_>,
+    a: Classes<'_>,
+    b: Classes<'_>,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
+    let w = sample_weight.map(|v| v.as_array().to_owned());
+    py.detach(|| matthews_corrcoef(&a, &b, w.as_ref()))
+        .map_err(invalid)
+}
+
+#[pyfunction]
 #[pyo3(signature = (a, b, labels, beta, micro, sample_weight=None))]
 pub fn class_prf<'py>(
     py: Python<'py>,
