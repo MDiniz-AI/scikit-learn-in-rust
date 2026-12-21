@@ -14,6 +14,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Replay the BenchAtlas ECG training decision grid offline with
+  `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
+- Integrate increasing or decreasing curve coordinates with Python
+  `metrics.auc`. [Compare precision–recall area with average precision](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - `roc_auc_score(max_fpr=...)` and Rust’s `partial_roc_auc_score` measure
   standardized binary ROC area under a false positive rate limit.
   [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
@@ -147,6 +151,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Fixed
 
+- `metrics.auc` preserves differences between large signed integer heights
+  and handles finite areas even when a width overflows or a half-height
+  underflows in float64.
 - `LogisticRegressionCV` clips log scores at probability precision during
   selection and in `score`. Previously, [two penalties with identical
   probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)

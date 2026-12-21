@@ -357,7 +357,7 @@ the cutoff, then measure the fixed rule on fresh data.
 
 ```python
 import numpy as np
-from sklearn_rust.metrics import confusion_matrix_at_thresholds, precision_recall_curve
+from sklearn_rust.metrics import auc, confusion_matrix_at_thresholds, precision_recall_curve
 
 y = ["alert", "alert", "normal"]
 scores = [0.8, 0.4, 0.4]
@@ -369,6 +369,7 @@ cutoff = cuts[eligible[-1]] if eligible.size else np.inf
 assert cutoff == 0.8
 precision, recall, thresholds = precision_recall_curve(y, scores, **options)
 assert list(zip(thresholds, precision, recall)) == [(0.4, 0.5, 1.), (0.8, 1., 0.5)]
+assert auc(recall, precision) == 0.875
 ```
 
 `score >= cutoff` admits an entire tie. At `0.4` the second real alert
@@ -376,6 +377,13 @@ and the false alarm both qualify. The confusion counts run from high
 to low scores. Precision and recall run the other way, with a final
 `(1, 0)` that has no threshold. If no positive weight remains, recall
 is one at every observed threshold and Python warns.
+
+Why is the area **0.875** when average precision is **0.75**? `auc(x, y)`
+joins adjacent points with straight lines. Over the second half of recall,
+it uses mean precision `(1 + 0.5) / 2 = 0.75`. Average precision uses
+the precision at the newly admitted threshold, `0.5`. Pass recall first
+even though it decreases. The x coordinates can run in either direction
+but cannot change direction. Repeated x coordinates add no area.
 
 `roc_curve` starts at infinity and returns false and true positive
 rates. Missing class mass gives a warning and NaNs for that rate.

@@ -40,6 +40,53 @@ def test_only_complete_tie_groups_contribute_to_precision_and_roc_area():
     np.testing.assert_array_equal(thresholds, [np.inf, .8, .4, .3])
     area = np.diff(fpr) @ (tpr[1:] + tpr[:-1]) / 2
     assert area == pytest.approx(rust.roc_auc_score(y, scores, sample_weight=w))
+    assert rust.auc(fpr, tpr) == pytest.approx(area)
+    assert rust.auc(recall, precision) == .875
+    assert rust.average_precision_score(y, scores, sample_weight=w) == .75
+
+
+@pytest.mark.parametrize("step", [1, -1])
+def test_curve_area_preserves_vertical_steps_and_signed_heights(step):
+    x = np.array([0, .25, .25, 1.])[::step, None]
+    y = np.array([0, 2, -4, -2])[::step]
+    assert rust.auc(x, y) == metrics.auc(x, y) == -2.
+    assert rust.auc([3, 3], [1., -1.]) == 0.
+    assert np.isnan(rust.auc([0, 1], [np.nan, np.nan]))
+
+
+def test_area_uses_original_integer_widths_and_does_not_overflow_high_endpoints():
+    descending = np.array([2**63 + 4, 2**63 + 1, 2**63], dtype=np.uint64)
+    assert rust.auc(descending, [1, 3, 5]) == 10.
+    assert rust.auc([-2**63, 2**63 - 1], [1., 1.]) == 2.**64
+    assert rust.auc([0., 1.], [1e308, 1e308]) == 1e308
+    with pytest.raises(ValueError, match="neither increasing nor decreasing"):
+        rust.auc(descending[[2, 0, 1]], [0., 1., 1.])
+
+
+@pytest.mark.parametrize("step", [1, -1])
+def test_area_keeps_signed_integer_cancellation_and_extreme_float_scales(step):
+    tiny = float.fromhex("0x1p-1074")
+    high = 2**62
+    for x, y, expected in [
+        ([0, 1], [high, 1 - high], .5),
+        ([2**63, 2**63 + 3], [high, -high - 1], -1.5),
+        ([0, 1], [tiny, tiny], tiny),
+        ([0, 2], [tiny, 0.], tiny),
+        ([-2.**1023, 2.**1023], [2.**-1023, 2.**-1023], 2.),
+        ([-2**1023, 2**1023], [2.**-1023, 2.**-1023], 2.),
+    ]:
+        assert rust.auc(x[::step], y[::step]) == expected
+    with pytest.raises(ValueError, match="neither increasing nor decreasing"):
+        rust.auc([-1e308, 1e308, 0.], [1., 1., 1.])
+
+
+@pytest.mark.parametrize("x,y", [
+    ([], []), ([1], [1]), ([0, 1], [1]), ([[0, 1]], [[1, 2]]),
+    ([0, 1, 0], [1, 2, 3]), ([1, 2], [0, 1j]),
+])
+def test_area_requires_two_ordered_vectors(x, y):
+    with pytest.raises(ValueError):
+        rust.auc(x, y)
 
 
 def test_one_vs_rest_and_wide_integer_cutoffs_do_not_merge_neighbors():
