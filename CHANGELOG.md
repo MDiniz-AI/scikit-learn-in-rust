@@ -81,6 +81,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Changed
 
+- Dense binary logistic training applies four residuals in sample order
+  in one pass through the gradient. [Nine binary datasets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md)
+  used less fit CPU than previous Rust in 50 of 54 comparisons. The two
+  fresh-worker runs on IEEE-CIS split evenly.
 - The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
   includes both clocks and repeated predictions from resident models.
   The candidate saved 7.39% training CPU on Fraud but increased response
