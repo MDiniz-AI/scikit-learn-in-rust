@@ -93,6 +93,25 @@ fn binary_batches_match_strided_training_and_scalar_margins() -> Result<()> {
 }
 
 #[test]
+fn binary_gradient_carries_the_running_sum_across_batches() -> Result<()> {
+    // At zero, the first four samples contribute 1. The next four add
+    // 2^54, -2^54, 0, 0. Summing that second group first would retain 1.
+    let mut x = Matrix::zeros((9, 24));
+    x[[3, 23]] = 2.;
+    x[[4, 23]] = 2_f64.powi(55);
+    x[[5, 23]] = x[[4, 23]];
+    x[[8, 23]] = 0.5;
+    let y = array![0, 1, 0, 0, 0, 1, 0, 1, 0];
+    let fit = LogisticRegression::new()
+        .with_fit_intercept(false)
+        .with_tol(0.1)
+        .fit(&x, &y)?;
+    assert_eq!(fit.n_iter, 0);
+    assert_eq!(fit.gradient_norm, 0.25 / 9.);
+    Ok(())
+}
+
+#[test]
 fn weighted_binary_shards_merge_reproducibly_across_worker_counts() -> Result<()> {
     for width in [5, 29] {
         check_binary_shards(width)?;
