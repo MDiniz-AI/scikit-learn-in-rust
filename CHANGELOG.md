@@ -127,6 +127,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
   responses were about 1.9× faster in an eight-round repeat with the same
   labels. Rounding can affect nearly tied scores.
+- Choosing the first maximum in a contiguous row now keeps the winning
+  score beside its index. On [48,603 Arxiv queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md),
+  `RidgeClassifier` used 24.95% less prediction CPU than previous Rust
+  at the paired median. Both ten-class controls split the six rounds.
 - Tall dense `Ridge` fits center multiple targets in blocks. On macOS,
   large multi-output linear predictions also use Accelerate. In the
   [M5 forecast](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md),
