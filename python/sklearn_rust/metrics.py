@@ -52,6 +52,19 @@ def accuracy_score(y_true, y_pred, *, sample_weight=None):
     return _native.accuracy(a, b, weights)
 
 
+def matthews_corrcoef(y_true, y_pred, *, sample_weight=None):
+    """Correlation of binary or multiclass labels, with nonnegative weights.
+
+    A constant target or prediction scores zero. The score is invariant
+    to relabeling the classes and needs no designated positive class.
+    """
+    classes, a, b, weights = _classification(y_true, y_pred, sample_weight)
+    score = _native.matthews(a, b, weights)
+    if len(classes) == 1:
+        warnings.warn("A single label was found in 'y_true' and 'y_pred'.", UserWarning, stacklevel=2)
+    return score
+
+
 def balanced_accuracy_score(y_true, y_pred, *, sample_weight=None, adjusted=False):
     """Mean recall over classes with positive support, optionally adjusted for chance."""
     if not isinstance(adjusted, (bool, np.bool_)):

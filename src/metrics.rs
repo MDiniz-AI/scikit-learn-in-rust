@@ -9,6 +9,7 @@ mod binary_ranking;
 mod class_scores;
 mod classification_stats;
 pub(crate) mod deviance;
+mod matthews;
 pub mod pairwise;
 mod probability;
 mod regression_stats;
@@ -35,6 +36,7 @@ pub mod native {
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
         mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
     };
+    pub use super::matthews::matthews_corrcoef;
     pub use super::probability::{ProbabilityLoss, probability_loss};
     pub use super::regression_stats::{
         RegressionMetric, RegressionStats, explained_variance_score,

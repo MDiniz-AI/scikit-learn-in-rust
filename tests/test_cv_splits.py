@@ -548,11 +548,13 @@ def test_explicit_threshold_ties_use_caller_order_and_keep_the_selected_holdout(
         assert_array_equal(model.predict(x[4:]), [0, 1, 1])
 
 
-def test_threshold_interpolates_different_probability_ranges():
+@pytest.mark.parametrize("scoring", ["accuracy", "matthews_corrcoef"])
+def test_threshold_interpolates_different_probability_ranges(scoring):
     x, y = _classes()
-    opts = dict(cv=3, thresholds=7, scoring="accuracy")
+    opts = dict(cv=3, thresholds=7, scoring=scoring, store_cv_results=True)
     expected = ref.TunedThresholdClassifierCV(KNeighborsClassifier(5), **opts).fit(x, y)
     actual = rust.TunedThresholdClassifierCV(rust.KNeighborsClassifier(5), **opts).fit(x, y)
+    assert_allclose(actual.cv_results_["scores"], expected.cv_results_["scores"], atol=1e-14)
     assert_allclose(actual.best_threshold_, expected.best_threshold_)
     assert_allclose(actual.best_score_, expected.best_score_)
 
