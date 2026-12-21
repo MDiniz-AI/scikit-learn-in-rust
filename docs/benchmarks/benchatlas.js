@@ -11,6 +11,7 @@ const recordings = {
   v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
+  v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
   paths: 'f9c157f34382813f3a39b2cb8b28226e2b6a8a628e79c805a43a362c18770ce6',
@@ -46,6 +47,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
   v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
@@ -174,7 +176,8 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (run === 'v6') showClocks(rows, other);
+    if (['v6', 'v7'].includes(run)) showClocks(rows, other);
+    if (run === 'v7') showRecurring(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -213,6 +216,71 @@ function showClocks(rows, other) {
       differences.append(element('br'));
     }
   }
+}
+
+function clockGaps(rows, other, phase) {
+  const gaps = new Map();
+  for (const row of rows) {
+    if (row.model === 'online') continue;
+    const elapsed = typical(row, 'rust', phase) - typical(row, other, phase);
+    const cpu = cpuTime(row, 'rust', phase) - cpuTime(row, other, phase);
+    if (elapsed > 0 && cpu > 0) gaps.set(caseId(row), {row, elapsed, cpu});
+  }
+  return gaps;
+}
+
+function showRecurring(rows, other, run) {
+  const prior = comparisons[run].prior;
+  const panel = el('recurring');
+  const note = el('recurringNote');
+  const table = el('recurringTable');
+  const phase = el('gapPhase');
+  panel.hidden = false;
+  el('recurringTitle').textContent = `Where did Rust trail ${referenceName(other)} on both clocks in ${prior} and ${run}?`;
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    table.hidden = true;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const previous = await recording(prior);
+      if (phase.onchange !== compare) return;
+      const before = clockGaps(previous.rows, other, phase.value);
+      const now = clockGaps(rows, other, phase.value);
+      const repeated = [...now.keys()].filter(id => before.has(id))
+        .sort((a,b) => now.get(b).cpu - now.get(a).cpu);
+      note.textContent = `${before.size} batch cases took longer on both clocks in ${prior}, ${now.size} in ${run}. ${repeated.length} did so in both. Ties and interleaved replays are excluded.`;
+      for (const body of [...table.tBodies]) body.remove();
+      for (const id of repeated) {
+        const row = now.get(id).row;
+        const label = `${datasets[row.name]} · ${variant(row)}`;
+        const group = table.createTBody();
+        for (const [version, data] of [[run, now], [prior, before]]) {
+          const tr = group.insertRow();
+          if (version === run) {
+            const th = element('th', label);
+            th.scope = 'rowgroup';
+            th.rowSpan = 2;
+            tr.append(th);
+          }
+          const link = element('a', version);
+          link.href = caseURL(row, version);
+          link.setAttribute('aria-label', `${version}: ${label}`);
+          tr.insertCell().append(link);
+          tr.insertCell().textContent = number(data.get(id).elapsed);
+          tr.insertCell().textContent = number(data.get(id).cpu);
+        }
+      }
+      table.hidden = !repeated.length;
+    } catch (error) {
+      if (phase.onchange === compare) {
+        note.textContent = error.message;
+        panel.ontoggle = compare;
+      }
+    }
+  };
+  phase.onchange = panel.ontoggle = compare;
+  compare();
 }
 
 function showJoint(joint, other, prior) {
@@ -536,7 +604,8 @@ async function chooseRun(run, requested, reference) {
   el('versus').disabled = true;
   el('counts').replaceChildren();
   el('legend').hidden = true;
-  for (const panel of [el('gaps'), el('joint'), el('clocks')]) {
+  el('gapPhase').onchange = null;
+  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring')]) {
     panel.hidden = true;
     panel.open = false;
   }
@@ -587,6 +656,7 @@ async function chooseRun(run, requested, reference) {
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v7' ? rows.find(r => r.name === 'fraud' && r.model === 'hist') :
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
@@ -614,5 +684,5 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v6');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v7');
 chooseRun(initialRun, params.get('case'), params.get('vs'));

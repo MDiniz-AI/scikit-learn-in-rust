@@ -52,10 +52,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
   replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.
-- [Explore BenchAtlas v6](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v6#results)
-  on 36 datasets. Compare elapsed time, process CPU time and memory
-  for training and prediction. See which wins repeated against scikit-learn or
-  historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6)
+- [Explore BenchAtlas v7](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v7#results)
+  on 36 datasets. Compare scores, training time, response time and peak memory.
+  See which fits and responses took longer than scikit-learn or historical
+  Rust on both clocks in v6 and v7. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7)
   or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
   and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
