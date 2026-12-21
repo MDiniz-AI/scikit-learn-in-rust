@@ -84,6 +84,53 @@ def recorded_orders(rounds, rng):
             yield current.copy()
 
 
+
+def validate_diagnostics(row, trial, reference_trial):
+    """Check the fitted diagnostics and warnings required by final replay."""
+    case = key(row)
+    estimator = row["estimator"]
+    required = {"warnings"}
+    fields = ("warnings", "iterations", "inertia", "centers_sha256")
+    if estimator in ("LogisticRegression", "QuantileRegressor", "KMeans"):
+        required.add("iterations")
+    if estimator == "KMeans":
+        required.update(("inertia", "centers_sha256"))
+
+    for engine in ENGINES:
+        run, original = trial[engine], reference_trial[engine]
+        # Every recorded worker supplies warnings. Models that expose
+        # fitted diagnostics must supply them even when both Rust builds
+        # would otherwise appear to agree by having missing values.
+        for field in sorted(required):
+            if field not in run or field not in original:
+                raise ValueError(f"{case}: missing {engine} {field}")
+        if not isinstance(run["warnings"], list) or not all(
+                isinstance(w, str) for w in run["warnings"]):
+            raise ValueError(f"{case}: invalid {engine} warnings")
+        if "iterations" in required and (
+                type(run["iterations"]) is not int or run["iterations"] < 0):
+            raise ValueError(f"{case}: invalid {engine} iterations")
+        if estimator == "KMeans":
+            if (type(run["inertia"]) not in (int, float) or not isfinite(run["inertia"])
+                    or run["inertia"] < 0):
+                raise ValueError(f"{case}: invalid {engine} inertia")
+            digest = run["centers_sha256"]
+            if not isinstance(digest, str) or not fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError(f"{case}: invalid {engine} centers_sha256")
+        # Final replay compares frozen controls, and the candidate's
+        # warnings, without requiring candidate diagnostics to equal the
+        # previous candidate. Do not conflate absent fields with null.
+        for field in fields if engine != "rust" else ("warnings",):
+            if ((field in run) != (field in original)
+                    or (field in run and not same(run[field], original[field]))):
+                raise ValueError(f"{case}: changed {engine} {field}")
+
+    if estimator == "KMeans" and any(
+            not same(trial["baseline"][field], trial["rust"][field])
+            for field in ("iterations", "inertia", "centers_sha256")):
+        raise ValueError(f"{case}: changed Lloyd fit")
+
+
 def validate_prefix(data, screen, expected_host, selection, expected_builds):
     """Validate a prefix, returning its original bytes and next RNG state.
 
@@ -163,18 +210,20 @@ def _validate_prefix(data, screen, expected_host, selection, expected_builds):
                 raise ValueError(f"{case}: changed {engine} control results")
         if len(row["trials"]) != rounds:
             raise ValueError(f"{case}: incomplete rounds")
-        for trial, order in zip(row["trials"], recorded_orders(rounds, rng), strict=True):
+        reference_trials = reference["trials"]
+        if len(reference_trials) not in (1, rounds):
+            raise ValueError(f"{case}: expected one or matching frozen reference rounds")
+        for round_index, (trial, order) in enumerate(zip(
+                row["trials"], recorded_orders(rounds, rng), strict=True)):
+            original_trial = reference_trials[0 if len(reference_trials) == 1 else round_index]
             if list(trial) != order:
                 raise ValueError(f"{case}: changed seeded engine order")
             validate_trial(trial, repeats, cpu=True, online=row["model"] == "online")
             check_builds(trial, builds, host.get("wrappers_only", False))
+            validate_diagnostics(row, trial, original_trial)
             if row["estimator"] == "LogisticRegression":
                 first = row["trials"][0]
                 if (trial["baseline"]["iterations"] != trial["rust"]["iterations"]
                         or any(trial[e]["iterations"] != first[e]["iterations"] for e in ENGINES)):
                     raise ValueError(f"{case}: changed logistic iterations")
-            if row["estimator"] == "KMeans" and any(
-                    trial["baseline"].get(field) != trial["rust"].get(field)
-                    for field in ("iterations", "inertia", "centers_sha256")):
-                raise ValueError(f"{case}: changed Lloyd fit")
     return ValidatedPrefix(data, selection[:len(rows)], selection[len(rows):], builds, rng)
