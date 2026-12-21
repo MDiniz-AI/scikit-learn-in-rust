@@ -148,5 +148,37 @@ fn classes(x: &Matrix, y: &Labels) -> Result<Vec<usize>> {
 }
 
 fn argmax(scores: ndarray::ArrayView1<f64>) -> usize {
-    (1..scores.len()).fold(0, |best, j| if scores[j] > scores[best] { j } else { best })
+    let Some(row) = scores.as_slice() else {
+        // Compare in logical order for strided or reversed views.
+        return (1..scores.len())
+            .fold(0, |best, j| if scores[j] > scores[best] { j } else { best });
+    };
+    let Some((&first, rest)) = row.split_first() else {
+        return 0;
+    };
+    // Carry the score so each comparison needs only the next input load.
+    let (mut best, mut high) = (0, first);
+    for (i, &value) in rest.iter().enumerate() {
+        if value > high {
+            best = i + 1;
+            high = value;
+        }
+    }
+    best
+}
+
+#[test]
+fn argmax_keeps_the_first_winner_in_view_order() {
+    use ndarray::{array, s};
+
+    let scores = array![0., 9., 3., f64::NAN, 3., 9., -1.];
+    assert_eq!(argmax(scores.view()), 1);
+    assert_eq!(argmax(scores.slice(s![..;2])), 1);
+    assert_eq!(argmax(scores.slice(s![..5;-1])), 3);
+    assert_eq!(argmax(scores.slice(s![2..5])), 0);
+    assert_eq!(argmax(scores.slice(s![3..])), 0);
+    assert_eq!(argmax(array![-0., 0.].view()), 0);
+    assert_eq!(argmax(array![0., f64::INFINITY, f64::INFINITY].view()), 1);
+    assert_eq!(argmax(scores.slice(s![..1])), 0);
+    assert_eq!(argmax(scores.slice(s![..0])), 0);
 }
