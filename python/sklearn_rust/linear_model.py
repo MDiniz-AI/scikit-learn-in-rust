@@ -19,8 +19,8 @@ _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
 _Logit = TypeVar("_Logit", bound="LogisticRegression")
 _LogitCV = TypeVar("_LogitCV", bound="LogisticRegressionCV")
 
-# Each dense logistic query block becomes an owned float64 matrix (4 MiB).
-_LOGIT_BLOCK_VALUES = 1 << 19
+# Dense query blocks target 4 MiB of owned float64 input before alignment.
+_QUERY_VALUES = 1 << 19
 
 
 class _Linear(_Regressor, _Estimator):
@@ -330,13 +330,58 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
     return w
 
 
-class _RidgeLabels(_Classifier, _Estimator):
+class _LinearClassifier(_Classifier):
+    _sparse_input = True
     classes_: NDArray[Any]
     coef_: NDArray[np.float64]
     intercept_: NDArray[np.float64]
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+    def _query_rows(self, x):
+        """Preferred block length and minimum rows in the final block."""
+        return max(1, _QUERY_VALUES // x.shape[1]), 1
+
+    def _query(self, X, respond, *args):
+        x = self._checked_matrix(X, self.n_features_in_)
+        if hasattr(x, "tocsr") or x.size <= _QUERY_VALUES:
+            return respond(_features(x), *args)
+        n = len(x)
+        batch, tail = self._query_rows(x)
+        if n < batch + tail:
+            return respond(_features(x), *args)
+        # Convert one block at a time, including for non-float64 inputs.
+        # The native call releases the GIL only after taking its own copy.
+        first = respond(_features(x[:batch]), *args)
+        result = np.empty((n, *first.shape[1:]), dtype=first.dtype)
+        result[:batch] = first
+        del first
+        i = batch
+        while i < n:
+            end = i + batch if i + batch + tail <= n else n
+            result[i:end] = respond(_features(x[i:end]), *args)
+            i = end
+        return result
+
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        codes = self._query(X, self._fitted().predict)
+        return self.classes_[codes]
+
+
+class _RidgeLabels(_LinearClassifier):
+    def _query_rows(self, x):
+        n, p = x.shape
+        k = len(self.classes_)
+        # For narrow rows the extra calls can cost more than the copy.
+        if p < 256 or not x.flags.c_contiguous or n * max(p, k) > 2**31 - 1:
+            return n, 1
+        # Keep every block eligible for gemm_scores (256 rows and 2**21
+        # products) to avoid rounding changes on near ties. Only three
+        # classes need a larger target; binary scoring uses a single margin.
+        values = 2 * _QUERY_VALUES if k == 3 else _QUERY_VALUES
+        batch = ((values - 1) // (256 * p) + 1) * 256
+        return batch, batch
 
     def _training(self, X, y, sample_weight):
         if y is None:
@@ -356,17 +401,12 @@ class _RidgeLabels(_Classifier, _Estimator):
         return self._store(model, x)
 
     def decision_function(self, X: _Rows) -> NDArray[np.float64]:
-        scores = self._fitted().decision(_features(self._checked_matrix(X, self.n_features_in_)))
+        scores = self._query(X, self._fitted().decision)
         return scores[:, 0] if scores.shape[1] == 1 else scores
-
-    def predict(self, X: _Rows) -> NDArray[Any]:
-        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
-        return self.classes_[codes]
 
 
 class RidgeClassifier(_RidgeLabels):
     """Ridge on signed binary or one-vs-rest targets."""
-    _sparse_input = True
     _params = ("alpha", "fit_intercept", "class_weight")
 
     def __init__(self, alpha=1., *, fit_intercept=True, class_weight=None):
@@ -381,7 +421,6 @@ class RidgeClassifier(_RidgeLabels):
 
 class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
     """Select by deleted squared margin error or mean validation accuracy."""
-    _sparse_input = True
     alpha_: float
     best_score_: float
     scores_: NDArray[np.float64]
@@ -901,7 +940,7 @@ class LassoLarsIC(_Linear):
         return self._linear(model, x)
 
 
-class LogisticRegression(_Classifier, _Estimator):
+class LogisticRegression(_LinearClassifier):
     """Binary logistic or multinomial softmax regression on dense or CSR input.
 
     Specify alpha or the older inverse strength C. Set l1_ratio to 0 for
@@ -911,19 +950,12 @@ class LogisticRegression(_Classifier, _Estimator):
     With warm_start=True, each refit starts from coef_ and, if enabled,
     intercept_. Class rows follow sorted labels. Solver history starts fresh.
     """
-    _sparse_input = True
-    classes_: NDArray[Any]
-    coef_: NDArray[np.float64]
-    intercept_: NDArray[np.float64]
     converged_: bool
     solver_: str
     # A single fit uses int32; the CV subclass returns native fold counts.
     n_iter_: NDArray[np.int32] | NDArray[np.uintp]
     _params: tuple[str, ...] = ("alpha", "C", "l1_ratio", "fit_intercept", "max_iter", "tol",
                                 "class_weight", "solver", "warm_start")
-
-    if TYPE_CHECKING:
-        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
     def __init__(self, *, alpha=1.0, C="deprecated", l1_ratio=0., fit_intercept=True,
                  max_iter=100, tol=1e-4, class_weight=None, solver="auto", warm_start=False):
@@ -990,29 +1022,9 @@ class LogisticRegression(_Classifier, _Estimator):
         self.gradient_norm_, self.loss_ = gradient, loss
         return self._store(model, x)
 
-    def _query(self, X, respond, *args):
-        x = self._checked_matrix(X, self.n_features_in_)
-        if hasattr(x, "tocsr") or x.size <= _LOGIT_BLOCK_VALUES:
-            return respond(_features(x), *args)
-        # Convert one block at a time, including for non-float64 inputs.
-        # The native call releases the GIL only after taking its own copy.
-        n, p = x.shape
-        batch = max(1, _LOGIT_BLOCK_VALUES // p)
-        first = respond(_features(x[:batch]), *args)
-        result = np.empty((n, *first.shape[1:]), dtype=first.dtype)
-        result[:batch] = first
-        del first
-        for i in range(batch, n, batch):
-            result[i:i + batch] = respond(_features(x[i:i + batch]), *args)
-        return result
-
     def decision_function(self, X: _Rows) -> NDArray[np.float64]:
         scores = self._query(X, self._fitted().scores, "decision")
         return scores[:, 0] if scores.shape[1] == 1 else scores
-
-    def predict(self, X: _Rows) -> NDArray[Any]:
-        codes = self._query(X, self._fitted().predict)
-        return self.classes_[codes]
 
     def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
         return self._query(X, self._fitted().scores, "log")

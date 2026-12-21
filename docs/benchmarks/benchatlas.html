@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=6">
-  <script src="benchatlas.js?v=18" defer></script>
+  <script src="benchatlas.js?v=19" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -50,6 +50,8 @@
       <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
       <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
       <p class="key" id="maximumOverviewNote" hidden>Six rounds on three RidgeClassifier holdouts. <a href="#maximum">What changed at 40 classes?</a></p>
+      <p class="key" id="wideOverviewNote" hidden>Same Rust extension, six rounds with each wrapper. <a href="#wide">How much memory did the images add?</a></p>
+      <p class="key" id="widecheckOverviewNote" hidden>Six more rounds with the same inputs and wrappers. <a href="#widecheck">How much memory did prediction add?</a></p>
       <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
       <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
@@ -167,6 +169,8 @@
           <option value="query">Logistic query memory · 5 cases</option>
           <option value="blocks">Copying in blocks only · 5 cases</option>
           <option value="maximum">First maximum · 3 cases</option>
+          <option value="wide">Wide Ridge queries · 3 cases</option>
+          <option value="widecheck">Wide Ridge repeat · 3 cases</option>
           <option value="ridge">Multi-output Ridge · 6 cases</option>
           <option value="bins">Histogram cuts · 7 cases</option>
           <option value="scans">Histogram splits · 7 cases</option>
@@ -466,6 +470,26 @@
         <p>Porto fit and Breast Cancer response each split three rounds apiece. In an <a href="../research/binary-logistic-confirm.jsonl" download>eight-round repeat ↓</a>, both datasets had faster fits and responses in seven rounds each.</p>
       </div>
     </div>
+    <div class="two" id="wide">
+      <div>
+        <h3>How much memory did the images add?</h3>
+        <p>Predicting 10,000 Fashion-MNIST labels used to copy all 784 pixels per image in one call. Rust now copies groups of images and keeps the last group large enough to use the same matrix product. Every margin and label matched.</p>
+        <p>The worker’s peak fell in all 12 rounds. On the repeat, prediction used <b>12.13% less CPU</b> than the old wrapper at the paired median. Scikit-learn answered faster in all six rounds of the repeat.</p>
+        <p class="key"><a href="?run=wide&amp;case=fashion-ridge_class#results">First six rounds</a> · <a href="?run=widecheck&amp;case=fashion-ridge_class&amp;vs=sklearn#results">Repeat vs scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-query.md">All four policies and controls</a></p>
+      </div>
+      <div id="widecheck">
+        <table class="paired" id="widecheck-measures">
+          <caption>Median increase in RSS during prediction · MiB · repeat</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=fashion-ridge_class#results">Fashion</a></th><td>60.16</td><td>0.29</td><td>0.05</td></tr>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=cifar-ridge_class#results">CIFAR</a></th><td>14.94</td><td>14.95</td><td>0.06</td></tr>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=arxiv-ridge_class#results">Arxiv</a></th><td>0.23</td><td>0.23</td><td>0.05</td></tr>
+          </tbody>
+        </table>
+        <p class="key">Each worker starts from its own memory use just before prediction. The narrower CIFAR and Arxiv queries still use one call. Both Rust wrappers use the same native extension here.</p>
+      </div>
+    </div>
     <div class="two" id="maximum">
       <div>
         <h3>Picking a label from 40 scores</h3>
@@ -759,6 +783,8 @@
       <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
       <a href="../research/logistic-query-wrappers.jsonl" download>Copying in blocks only ↓</a>
       <a href="../research/first-maximum.jsonl" download>First maximum ↓</a>
+      <a href="../research/ridge-query-wide.jsonl" download>Wide Ridge queries ↓</a>
+      <a href="../research/ridge-query-wide-confirm.jsonl" download>Wide Ridge repeat ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
       <a href="../research/lloyd-bounds-confirm.jsonl" download>K-means bounds ↓</a>
