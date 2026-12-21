@@ -19,7 +19,7 @@ _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
 _Logit = TypeVar("_Logit", bound="LogisticRegression")
 _LogitCV = TypeVar("_LogitCV", bound="LogisticRegressionCV")
 
-# Each dense logistic query block becomes an owned float64 matrix (4 MiB).
+# Dense query blocks target 4 MiB of owned float64 input before alignment.
 _QUERY_VALUES = 1 << 19
 
 
@@ -373,13 +373,14 @@ class _RidgeLabels(_LinearClassifier):
     def _query_rows(self, x):
         n, p = x.shape
         k = len(self.classes_)
-        if not x.flags.c_contiguous or n * max(p, k) > 2**31 - 1:
+        # For narrow rows the extra calls can cost more than the copy.
+        if p < 256 or not x.flags.c_contiguous or n * max(p, k) > 2**31 - 1:
             return n, 1
-        # A short tail can switch the matrix product and flip near ties.
-        # Target twice the gemm_scores threshold (2**21 products) for
-        # multiclass blocks. Binary margins use the ordinary dense path.
-        rows = _QUERY_VALUES // p if k == 2 else ((1 << 22) - 1) // (p * k) + 1
-        batch = max(1, (rows + 255) // 256) * 256
+        # Keep every block eligible for gemm_scores (256 rows and 2**21
+        # products) to avoid rounding changes on near ties. Only three
+        # classes need a larger target; binary scoring uses a single margin.
+        values = 2 * _QUERY_VALUES if k == 3 else _QUERY_VALUES
+        batch = ((values - 1) // (256 * p) + 1) * 256
         return batch, batch
 
     def _training(self, X, y, sample_weight):

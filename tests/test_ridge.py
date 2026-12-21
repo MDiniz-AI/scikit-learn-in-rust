@@ -110,10 +110,10 @@ def test_large_ridge_query_keeps_near_ties_in_the_final_rows():
 
 
 def test_large_binary_ridge_query_validates_the_tail_after_restore(restore):
-    x = np.eye(64)
+    x = np.eye(256)
     labels = np.where(np.arange(len(x)) % 2, "oak", "ash")
     model = restore(rust.RidgeClassifierCV(alphas=[1.], fit_intercept=False).fit(x, labels))
-    q = np.zeros((16387, 64), dtype=np.float32)
+    q = np.zeros((4099, 256), dtype=np.float32)
     q[-2:] = x[:2]
     assert_array_equal(model.predict(q)[-3:], ["ash", "ash", "oak"])
     assert_allclose(model.decision_function(q)[-3:], [0., -.5, .5], rtol=1e-14)
