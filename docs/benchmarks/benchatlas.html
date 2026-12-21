@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=5">
-  <script src="benchatlas.js?v=16" defer></script>
+  <script src="benchatlas.js?v=17" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -43,6 +43,8 @@
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
       <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
+      <p class="key" id="gradientsOverviewNote" hidden>Nine binary fits and one multiclass control. <a href="#gradients">What did a second run confirm?</a></p>
+      <p class="key" id="recheckOverviewNote" hidden>Six more rounds on the same four inputs. <a href="#recheck">How did the CPU times change?</a></p>
       <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
       <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
       <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
@@ -157,6 +159,8 @@
           <option value="forest">Extra Trees blocks · 9 cases</option>
           <option value="paths">Isolation Forest · 6 cases</option>
           <option value="housing">Housing · 2 recipes</option>
+          <option value="gradients">Logistic gradients · 10 cases</option>
+          <option value="recheck">Logistic recheck · 4 cases</option>
           <option value="binary">Binary logistic · 5 cases</option>
           <option value="softmax">Multiclass logistic · 2 cases</option>
           <option value="query">Logistic query memory · 5 cases</option>
@@ -415,6 +419,27 @@
         </table>
         <p>Each engine tried four penalties on three training windows. The selected models use a tighter tolerance. The v6 cases keep the default settings.</p>
         <p class="key">Inspect defaults: <a href="?run=v6&amp;case=fraud-linear#results">Fraud</a> · <a href="?run=v6&amp;case=ieee-linear#results">IEEE-CIS</a></p>
+      </div>
+    </div>
+    <div class="two" id="gradients">
+      <div>
+        <h3>One gradient pass for four training rows</h3>
+        <p>Dense binary logistic regression now adds four contributions to each slope in sample order. Both Rust builds returned the same 879,182 probabilities, including the multiclass control.</p>
+        <p>Across nine binary datasets the new build used less training CPU in <b>50 of 54 pairs</b> against previous Rust, but only 16 against scikit-learn. It finished sooner in 40 and nine pairs respectively.</p>
+        <p class="key"><a href="?run=gradients&amp;case=ieee-linear&amp;vs=sklearn#results">Compare IEEE-CIS with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md">Reproduce the study</a></p>
+      </div>
+      <div id="recheck">
+        <table class="paired" id="recheck-measures">
+          <caption>Second run · median fit CPU in ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=har-linear#results">HAR</a></th><td>722.01</td><td>757.56</td><td>275.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=ieee-linear#results">IEEE-CIS</a></th><td>1,345.81</td><td>1,332.73</td><td>900.58</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=fraud-linear#results">Fraud</a></th><td>120.90</td><td>113.65</td><td>88.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=cancer-linear#results">Cancer</a></th><td>0.34</td><td>0.29</td><td>1.60</td></tr>
+          </tbody>
+        </table>
+        <p class="key">Across both runs, Fraud saved fit CPU in 12 of 12 pairs against previous Rust. IEEE-CIS split 6–6. <a href="?run=recheck&amp;case=har-linear&amp;vs=sklearn#results">HAR</a> uses a separate multiclass path and lost nine. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-tables.md#new-fits-on-resident-inputs">Check the refits on resident inputs →</a></p>
       </div>
     </div>
     <div class="two" id="binary">
@@ -705,6 +730,8 @@
       <a href="../research/benchatlas-v2/screen.jsonl" download>Version 2 ↓</a>
       <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
       <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
+      <a href="../research/ordered-gradients.jsonl" download>Logistic gradients ↓</a>
+      <a href="../research/ordered-recheck.jsonl" download>Logistic recheck ↓</a>
       <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
       <a href="../research/softmax-tiles.jsonl" download>Multiclass logistic ↓</a>
       <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
