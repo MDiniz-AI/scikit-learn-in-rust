@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-far-apart-are-two-ratings)
+  with `cohen_kappa_score` in Rust and Python. Choose equal, linear or
+  quadratic disagreement costs without allocating a square table.
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
   in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.
