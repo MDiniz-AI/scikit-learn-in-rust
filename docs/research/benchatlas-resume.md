@@ -7,14 +7,30 @@ and runner digest. It requires a local BenchAtlas checkout, both Rust
 revision labels, a baseline installation, `--three-way` and
 `--verify-screen` containing every selected case.
 
-For example, set these shell variables to your existing local paths and
-revision labels. Use a full frozen screen with the same intended selection,
-rounds, repeats and comparison settings when you want to verify the final
-screen with the report's complete-replay checks.
+For a concrete example, use the [published v8 screen](benchatlas-v8/README.md)
+as the frozen reference. Follow its environment and build instructions
+for the release wheels at the revisions below. Set `ATLAS` to the local
+verified dataset checkout and `OLD` and `NEW` to the absolute paths of the
+separate installed baseline and candidate wheels. The candidate must be
+on `PYTHONPATH`; compile both wrappers with checked source hashes.
+Use the same Python environment for every command.
 
 ```sh
-python3 benchmarks/benchatlas.py "$ATLAS" --suite local \
-  --baseline "$BASELINE" --three-way --verify-screen "$FROZEN" \
+FROZEN=docs/research/benchatlas-v8/screen.jsonl
+OLD_REVISION=fdfa44132d8e16ef243500d90043070a6d5f2d42
+NEW_REVISION=164035a9ec2fdfcbc6fab03e30f535e1496f9d63
+python3 -m compileall -q -f --invalidation-mode checked-hash \
+  "$OLD/sklearn_rust" "$NEW/sklearn_rust"
+```
+
+The frozen v8 recording is a reference, not a resumable prefix. Use the
+resume-capable runner below, not the published pinned recorder, and
+keep the complete selection, rounds, repeats and comparison settings
+fixed for the final replay.
+
+```sh
+PYTHONPATH="$NEW${PYTHONPATH:+:$PYTHONPATH}" python3 -B benchmarks/benchatlas.py "$ATLAS" \
+  --suite local --tol 1e-4 --baseline "$OLD" --three-way --verify-screen "$FROZEN" \
   --old-revision "$OLD_REVISION" --new-revision "$NEW_REVISION" \
   --rounds 1 --repeats 2 --check-ridge --check-bytecode \
   --resumable --output interrupted.jsonl
@@ -25,8 +41,8 @@ runner checkout, environment, installations, datasets and options. Replace
 `--resumable` with `--resume-from` and choose a new output path:
 
 ```sh
-python3 benchmarks/benchatlas.py "$ATLAS" --suite local \
-  --baseline "$BASELINE" --three-way --verify-screen "$FROZEN" \
+PYTHONPATH="$NEW${PYTHONPATH:+:$PYTHONPATH}" python3 -B benchmarks/benchatlas.py "$ATLAS" \
+  --suite local --tol 1e-4 --baseline "$OLD" --three-way --verify-screen "$FROZEN" \
   --old-revision "$OLD_REVISION" --new-revision "$NEW_REVISION" \
   --rounds 1 --repeats 2 --check-ridge --check-bytecode \
   --resume-from interrupted.jsonl --output completed.jsonl

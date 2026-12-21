@@ -23,7 +23,7 @@ from atlas.ridge import sparse_reference
 from benchatlas_resume import key as row_key, record_resumable, validate_case_metadata
 
 
-BENCHMARK_VERSION = 7  # Coordinate the version bump before merging resume support.
+BENCHMARK_VERSION = 8
 DEFAULT_DATASETS = ("cancer", "concrete", "bike", "housing", "bank")
 # Only the published 35-dataset screen predates the Taxi split.
 ORIGINAL_SCREEN = "d6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693"

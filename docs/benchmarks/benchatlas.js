@@ -12,6 +12,7 @@ const recordings = {
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
+  v8: '13b8ebf9a59b5dd5f857a85634083eb548c765339331c335b3b69601f5c3a917',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
   terms: '150b11f6981580fb0dee39b2fb538b5a8ec0cdc60da2aecfe0b41a10730d38a1',
@@ -24,6 +25,8 @@ const recordings = {
   query: '21f335550fb0a8f3cf0a9c26f9792bf488b9e2fefb48c9387e302df16519987a',
   blocks: '95b891986d6e09d78c4826f3c8df33869c3bbe6b6a620f9ebbeb57a8dbd09417',
   maximum: '532fcdcf7addbb9bf74ec64c4be672bb3b69998be812fc00f3debe623390ea06',
+  wide: 'f87086f25b65b8906e02a5b58752fcd46b8e3d6ad58fe6845fb7a91716a93002',
+  widecheck: 'b0d95ba48bd72fef6e0c30f9c792833883608e13e88fce6ec1f5c9cfd4825ec5',
   ridge: '4fef1c1bbaaa0aec93f3ffb5c5b5c2a6273eb206ecdd32bcf89211e9d8de3eb2',
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   scans: '600bc519157dfe25cdf486938b12e6e2d863a48f3901451f199555188d5cd468',
@@ -51,6 +54,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v8: {file: 'benchatlas-v8/screen', title: 'Version 8 · all 71 cases', reference: 'sklearn', prior: 'v7'},
   v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
   v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
@@ -69,6 +73,8 @@ const comparisons = {
   query: {file: 'logistic-query', title: 'Logistic queries · scoring and copying together', memory: true},
   blocks: {file: 'logistic-query-wrappers', title: 'Logistic queries · full copy vs blocks', memory: true},
   maximum: {file: 'first-maximum', title: 'RidgeClassifier · choosing the first maximum'},
+  wide: {file: 'ridge-query-wide', title: 'RidgeClassifier · wide queries in blocks'},
+  widecheck: {file: 'ridge-query-wide-confirm', title: 'RidgeClassifier · wide queries repeated'},
   ridge: {file: 'ridge-products', title: 'Multi-output Ridge on M5 and Energy'},
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   scans: {file: 'histogram-scans', title: 'Histogram split search · seven holdouts'},
@@ -184,13 +190,79 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (['v6', 'v7'].includes(run)) showClocks(rows, other);
-    if (run === 'v7') showRecurring(rows, other, run);
+    if (['v6', 'v7', 'v8'].includes(run)) showClocks(rows, other);
+    if (['v7', 'v8'].includes(run)) showRecurring(rows, other, run);
+    if (run === 'v8') showReuse(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
     el('gapMetric').onchange = () => showGaps(losses);
     showGaps(losses);
+  }
+}
+
+const batchCounts = [1, 10, 100];
+// Match the offline report's quarter-nanosecond units. Comparing decimal
+// milliseconds after multiplying or adding can turn a tie into a win.
+const ticksPerMs = 4_000_000;
+function projection(row, other, batches) {
+  const totals = clock => ['rust', other].map(engine =>
+    Math.round(clock(row, engine, 'fit') * ticksPerMs) +
+    batches * Math.round(clock(row, engine, 'predict') * ticksPerMs));
+  const elapsed = totals(typical);
+  const cpu = totals(cpuTime);
+  const qualifies = difference(row, other, 'quality').qualifies &&
+    elapsed[0] < elapsed[1] && cpu[0] < cpu[1];
+  return {elapsed, cpu, qualifies};
+}
+
+function showReuse(rows, other, run) {
+  const panel = el('reuse');
+  const note = el('reuseNote');
+  const prior = comparisons[run].prior;
+  const batch = rows.filter(r => r.model !== 'online');
+  const wins = (cases, n) => cases.filter(r => projection(r, other, n).qualifies).map(caseId);
+  el('reuseTitle').textContent = `One fit, many batches: when does Rust beat ${referenceName(other)}?`;
+  el('reuseRows').replaceChildren();
+  note.textContent = '';
+  panel.hidden = false;
+  const compare = async () => {
+    if (!panel.open) return;
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const previous = await recording(prior);
+      if (panel.ontoggle !== compare) return;
+      panel.ontoggle = null;
+      const before = previous.rows.filter(r => r.model !== 'online');
+      for (const n of batchCounts) {
+        const old = new Set(wins(before, n));
+        const now = wins(batch, n);
+        tableRow('reuseRows', n, [old.size, now.length, now.filter(id => old.has(id)).length], String);
+      }
+      note.textContent = `Qualifying cases out of ${batch.length} against ${referenceName(other)}.`;
+    } catch (error) {
+      if (panel.ontoggle === compare) note.textContent = error.message;
+    }
+  };
+  panel.ontoggle = compare;
+  compare();
+}
+
+function showProjection(row, other) {
+  const online = row.model === 'online';
+  el('reuseCase').value = online ? '' : caseId(row);
+  el('projection').hidden = el('projectionLink').parentElement.hidden = online;
+  el('projectionRows').replaceChildren();
+  if (online) return;
+  const pair = values => values.map(v => number(v / ticksPerMs)).join(' / ');
+  const size = row.shape[2].toLocaleString('en-US');
+  el('projectionNote').textContent = `Projected ms for new Rust / ${referenceName(other)} · ${size} queries per batch.`;
+  const url = caseURL(row);
+  url.hash = 'reuse';
+  el('projectionLink').href = url;
+  for (const n of batchCounts) {
+    const {elapsed, cpu, qualifies} = projection(row, other, n);
+    tableRow('projectionRows', n, [pair(elapsed), pair(cpu), qualifies ? 'Yes' : 'No'], String);
   }
 }
 
@@ -555,6 +627,7 @@ function display(row, host, updateURL) {
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
   const other = el('versus').value;
+  if (el('run').value === 'v8') showProjection(row, other);
   const delta = measure => change(measure(row, other), measure(row, 'rust'));
   el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
@@ -617,7 +690,8 @@ async function chooseRun(run, requested, reference) {
   el('counts').replaceChildren();
   el('legend').hidden = true;
   el('gapPhase').onchange = null;
-  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring')]) {
+  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring'), el('reuse')]) {
+    panel.ontoggle = null;
     panel.hidden = true;
     panel.open = false;
   }
@@ -657,17 +731,34 @@ async function chooseRun(run, requested, reference) {
       display(first || group[0], host, updateURL);
     };
     select.onchange = () => showVariants(null, true);
-    el('jointCase').onchange = event => {
+    const inspect = event => {
       const row = rows.find(r => caseId(r) === event.target.value);
       if (!row) return;
       select.value = row.name;
-      showVariants(row, true);
-      options.focus();
-      event.target.selectedIndex = 0;
+      const estimate = event.target === el('reuseCase');
+      showVariants(row, !estimate);
+      if (estimate) {
+        history.replaceState(null, '', el('projectionLink').href);
+      } else {
+        options.focus();
+        event.target.selectedIndex = 0;
+      }
     };
+    el('jointCase').onchange = inspect;
+    if (run === 'v8') {
+      const choices = rows.filter(r => r.model !== 'online')
+        .map(r => new Option(`${datasets[r.name]} · ${variant(r)}`, caseId(r)))
+        .sort((a, b) => a.text.localeCompare(b.text));
+      const placeholder = new Option('Choose a batch case…', '');
+      placeholder.disabled = true;
+      el('reuseCase').replaceChildren(placeholder, ...choices);
+      el('reuseCase').onchange = inspect;
+      el('projection').hidden = el('projectionLink').parentElement.hidden = true;
+    }
     select.disabled = false;
     spreadsheet(run, rows, host);
     const initial = requested ? rows.find(r => caseId(r) === requested) :
+      run === 'v8' ? rows.find(r => r.name === 'arxiv') :
       run === 'v7' ? rows.find(r => r.name === 'fraud' && r.model === 'hist') :
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
@@ -698,5 +789,13 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v7');
-chooseRun(initialRun, params.get('case'), params.get('vs'));
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v8');
+function revealTable() {
+  const panel = el(location.hash.slice(1));
+  if (panel?.matches('#reuse, #recurring') && !panel.hidden) {
+    panel.open = true;
+    panel.scrollIntoView();
+  }
+}
+window.addEventListener('hashchange', revealTable);
+chooseRun(initialRun, params.get('case'), params.get('vs')).then(revealTable);

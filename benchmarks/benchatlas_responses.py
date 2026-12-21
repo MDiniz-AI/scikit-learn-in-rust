@@ -22,7 +22,7 @@ def serve(pipe, engine, baseline, row, payload, refit):
     if engine == "sklearn":
         import sklearn
         from sklearn import ensemble, linear_model
-        api = linear_model if row["model"] == "linear" else ensemble
+        api = linear_model if row["model"] in ("linear", "ridge_class") else ensemble
         identity = {"sklearn": sklearn.__version__}
     else:
         if engine == "baseline":
@@ -41,7 +41,8 @@ def serve(pipe, engine, baseline, row, payload, refit):
     if not regression:
         y = y.astype(np.int64)
         classes = np.unique(y)
-    shape = (len(q), *y.shape[1:]) if regression else (len(q), len(classes))
+    probabilities = not regression and row["estimator"] != "RidgeClassifier"
+    shape = (len(q), len(classes)) if probabilities else (len(q), *y.shape[1:])
     expected = row["quality"][engine]["sha256"]
 
     def train():
@@ -60,7 +61,7 @@ def serve(pipe, engine, baseline, row, payload, refit):
         if row["estimator"] == "LogisticRegression":
             if any(int(model.n_iter_[0]) != t[engine]["iterations"] for t in row["trials"]):
                 raise ValueError(f"{engine} changed the number of iterations")
-        predict = model.predict if regression else model.predict_proba
+        predict = model.predict_proba if probabilities else model.predict
         check(predict(q))
         return predict
 
@@ -160,7 +161,7 @@ def main():
             row, = (r for r in cases_in_study if r["name"] == name)
             if row["nnz"] or row["estimator"] not in (
                 "HistGradientBoostingClassifier", "HistGradientBoostingRegressor",
-                "ExtraTreesClassifier", "ExtraTreesRegressor", "LogisticRegression",
+                "ExtraTreesClassifier", "ExtraTreesRegressor", "LogisticRegression", "RidgeClassifier",
             ):
                 raise ValueError("expected one supported dense estimator per dataset")
             case, = cases(args.atlas, name, [row["model"]])

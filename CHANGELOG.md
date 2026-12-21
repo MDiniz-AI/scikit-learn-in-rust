@@ -17,6 +17,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Opt in to resumable frozen three-engine BenchAtlas recordings with
   `--resumable` and recover verified prefixes with `--resume-from` into a fresh output.
   [Resume a frozen run](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-resume.md) ([#694](https://github.com/dmoliveira/scikit-learn-in-rust/issues/694)).
+- Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-far-apart-are-two-ratings)
+  with `cohen_kappa_score` in Rust and Python. Choose equal, linear or
+  quadratic disagreement costs without allocating a square table.
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
   in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.
@@ -60,10 +63,10 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
   replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.
-- [Explore BenchAtlas v7](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v7#results)
+- [Explore BenchAtlas v8](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v8#results)
   on 36 datasets. Compare scores, training time, response time and peak memory.
-  See which fits and responses took longer than scikit-learn or historical
-  Rust on both clocks in v6 and v7. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7)
+  Estimate the time for one fit and 1, 10 or 100 full batches against
+  scikit-learn or historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v8)
   or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
   and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
@@ -134,6 +137,11 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
   responses were about 1.9× faster in an eight-round repeat with the same
   labels. Rounding can affect nearly tied scores.
+- `RidgeClassifier` and `RidgeClassifierCV` now copy large, wide
+  row-major queries in aligned blocks. Predicting 10,000 [Fashion-MNIST
+  labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-query.md)
+  added 0.29 MiB of resident memory instead of 60.16 MiB in a repeat
+  run. The wrappers agreed on every label and margin.
 - Choosing the first maximum in a contiguous row now keeps the winning
   score beside its index. On [48,603 Arxiv queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md),
   `RidgeClassifier` used 24.95% less prediction CPU than previous Rust
