@@ -38,6 +38,7 @@
       <p class="key" id="v4OverviewNote" hidden>Includes the <a href="?run=v4&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v4/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v3OverviewNote" hidden>Includes the <a href="?run=v3&amp;case=taxi-ridge#results">Taxi holdout</a>. Quality ties use six decimal places. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v3/report.md#how-often-did-new-rust-win">See the original 70 separately →</a></p>
       <p class="key" id="v2OverviewNote" hidden>Original 70 cases only. Quality ties use six decimal places. <a href="?run=v2&amp;case=taxi-ridge#results">See the new Taxi case →</a></p>
+      <p class="key" id="termsOverviewNote" hidden>Two text holdouts, six rounds each. Open “All timed calls” for separate sparse input costs. <a href="#terms">Why did IMDb improve?</a></p>
       <p class="key" id="lanesOverviewNote" hidden>Eight queries at a time, six rounds per holdout. Times here are elapsed. <a href="#lanes">How much CPU did it save?</a></p>
       <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
       <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
@@ -151,6 +152,7 @@
           <option value="v3">Version 3 · 71 cases</option>
           <option value="v2">Version 2 · 71 cases</option>
           <option value="screen">Original screen · 70 cases</option>
+          <option value="terms">Sparse text counts · 2 cases</option>
           <option value="lanes">Extra Trees paths · 9 cases</option>
           <option value="forest">Extra Trees blocks · 9 cases</option>
           <option value="paths">Isolation Forest · 6 cases</option>
@@ -195,6 +197,7 @@
               <option value="cpu">Process CPU milliseconds</option>
             </select>
           </label>
+          <p class="key" id="csrNote" hidden>Fit and response already include input conversion. The two CSR columns time that step separately for the Rust wrappers. A dash means no separate measurement.</p>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Individual trial timings">
             <table><thead><tr id="callColumns"></tr></thead><tbody id="calls"></tbody></table>
           </div>
@@ -212,6 +215,25 @@
   <section id="insights" aria-labelledby="insightsTitle">
     <p class="eyebrow">02 / Follow-ups</p>
     <h2 id="insightsTitle">Which differences held up?</h2>
+    <div class="two" id="terms">
+      <div>
+        <h3>Two scores per movie review</h3>
+        <p>For two classes, sparse MultinomialNB can keep both scores local while it reads a document. Predicting probabilities for 25,000 IMDb reviews took <b>6.83 ms</b>, down from 16.62 ms. Scikit-learn took 13.39 ms.</p>
+        <p>Rust answered sooner and used less CPU in all six rounds against both references. Scikit-learn still trained faster in four rounds and used less memory in all six. On the 20-class News control, it answered faster in five.</p>
+        <p class="key"><a href="?run=terms&amp;case=imdb-nb&amp;vs=sklearn#results">Compare IMDb with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md">Paired ranges and sparse input costs</a></p>
+      </div>
+      <div>
+        <table class="paired" id="terms-measures">
+          <caption>Median response CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=terms&amp;case=imdb-nb#results">IMDb</a></th><td>16.549</td><td>6.772</td><td>13.347</td></tr>
+            <tr><th scope="row"><a href="?run=terms&amp;case=news-nb#results">News</a></th><td>5.614</td><td>5.238</td><td>4.770</td></tr>
+          </tbody>
+        </table>
+        <p class="key">The two Rust builds returned the same 200,640 probabilities. All three engines scored 0.818960 accuracy on IMDb and 0.671604 macro F1 on News.</p>
+      </div>
+    </div>
     <div class="two" id="lanes">
       <div>
         <h3>Extra Trees · when one path ends early</h3>
@@ -629,7 +651,7 @@
       </div>
       <div>
         <h3>Response and quality checks</h3>
-        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb’s response was essentially flat.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb needed a <a href="#terms">separate two-class change</a>.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/pull/597">Energy Efficiency.</a> The dependent-column fix reduced fold 3’s maximum prediction error against independent least squares to 3.55e-14.</p>
         <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-sampling.md">IsolationForest.</a> Python can now select sampling without replacement. Both modes were replayed on the same AnnThyroid and Shuttle splits.</p>
       </div>

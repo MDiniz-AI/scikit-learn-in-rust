@@ -87,6 +87,23 @@ did not change the training algorithm.
 | ECG5000 | 30.63% (−12.35 to 82.07) | 22.03% (13.59 to 24.72) | −3.45% (−8.85 to 6.26) |
 | OGBG-MolHIV | 46.44% (18.18 to 71.33) | 34.06% (29.67 to 37.36) | −0.75% (−2.08 to 1.49) |
 
+### Replay the response comparisons
+
+From the repository root, replay the archived response calls using only the
+Python standard library:
+
+```sh
+python3 -S benchmarks/benchatlas_forest_lanes_replay.py docs/research/forest-lanes.jsonl
+python3 -S -m unittest discover -s benchmarks -p 'test_benchatlas_forest_lanes_replay.py'
+```
+
+The replay recomputes medians from the individual elapsed and CPU calls,
+checks reversal of engine order within each adjacent round pair, counts
+strict wins (ties are not wins), and verifies the dataset-weighted median
+response CPU savings. It includes Bike among the nine holdouts but excludes
+the separate resident Bike experiment below. It checks archived arithmetic;
+it does not fit models or measure performance on the current machine.
+
 ### Why recheck Bike?
 
 One call took 132.45 ms elapsed but only 6.77 ms of CPU. We kept
